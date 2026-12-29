@@ -1283,12 +1283,12 @@ internal static class InvokedChecks
         }
     }
 
-    private static Fixture SwordsoulHand(int secondBook = C.Law)
+    private static Fixture SwordsoulHand(int secondBook = C.Law, int firstBook = C.Law)
     {
         // The going-second hand from stock-control 03. Impermanence was the draw.
         var f = ColumnTurn(2);
         f.Bot.LifePoints = 6800;
-        foreach (int id in new[] { C.Aleister, C.Law, C.CalledByTheGrave, C.SolemnJudgment, secondBook, C.InfiniteImpermanence })
+        foreach (int id in new[] { C.Aleister, firstBook, C.CalledByTheGrave, C.SolemnJudgment, secondBook, C.InfiniteImpermanence })
             f.Hand(id);
         f.Threat(C.Baronne, 2);
         f.Threat(Chixiao, 3);
@@ -1829,12 +1829,50 @@ internal static class InvokedChecks
         }
     }
 
-    private static void OmegaRoute(int enemyId, bool oceanus, bool reverse, bool negated)
+    private static Fixture AfterPressure(bool oceanus, bool reverse, string mode)
     {
-        var f = ColumnTurn(2);
-        var enemy = f.Threat(enemyId);
-        var aleister = f.Add(C.Aleister, CardLocation.MonsterZone, 2);
-        NormalSummon(f, aleister);
+        var f = SwordsoulHand(reverse ? C.Raigeki : C.Law, oceanus ? C.Law : C.EffectVeiler);
+        var chixiao = f.Enemy.MonsterZone[3];
+        if (mode != "live Baronne")
+        {
+            var spell = f.Bot.Hand.Single(c => c.Id == (reverse ? C.Raigeki : C.CalledByTheGrave));
+            PlaceSpell(f, spell, 2, false);
+            f.Link(spell, 0, false);
+            if (!reverse) f.Duel.CurrentChainInfo.Last().Targets.Add(f.Enemy.Graveyard.Single(c => c.Id == 20001443));
+            BaronneNegates(f, spell);
+        }
+        if (mode != "live Chixiao")
+        {
+            var trap = f.Bot.Hand.Single(c => c.Id == C.InfiniteImpermanence);
+            PlaceSpell(f, trap, 2, false);
+            f.Link(trap, 0, true);
+            f.Duel.CurrentChainInfo.Last().Targets.Add(chixiao);
+            typeof(ClientCard).GetProperty("Disabled").SetValue(chixiao, 1, null);
+            f.End(false);
+            f.Pay(trap, CardLocation.Grave);
+        }
+        if (mode == "alone")
+        {
+            f.Enemy.MonsterZone[3] = null;
+            chixiao.Location = CardLocation.Removed;
+            f.Enemy.Banished.Add(chixiao);
+            f.AI.OnMove(chixiao, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Removed);
+        }
+        return f;
+    }
+
+    private static ClientCard[] DestructionTargets(Fixture f)
+    {
+        return f.Bot.GetMonsters().Concat(f.Enemy.GetMonsters()).Concat(f.Enemy.GetSpells()).ToArray();
+    }
+
+    private static void OmegaRoute(int enemyId, bool oceanus, bool reverse, bool negated, string mode = "pair")
+    {
+        bool pressure = enemyId == C.Baronne;
+        var f = pressure ? AfterPressure(oceanus, reverse, mode) : ColumnTurn(2);
+        var enemy = pressure ? f.Enemy.MonsterZone[2] : f.Threat(enemyId);
+        var aleister = pressure ? f.Bot.Hand.Single(c => c.Id == C.Aleister) : f.Add(C.Aleister, CardLocation.MonsterZone, 2);
+        if (!pressure) NormalSummon(f, aleister);
         if (enemyId == Chixiao)
         {
             f.Link(aleister, C.Aleister * 16 + 1, false);
@@ -1844,21 +1882,42 @@ internal static class InvokedChecks
             f.AI.OnChainSolved(2);
             f.End(true, 1);
         }
-        // Resume at step 11. The drawn Invocation has recycled, even if the search failed.
+        // Resume at step 11 after Invocation recycled and Aleister was sent back to the GY.
         f.Pay(aleister, CardLocation.Grave);
         f.Add(C.Almiraj, CardLocation.Removed);
         var sorath = f.Add(C.Sorath, CardLocation.Grave);
         var gardna = f.Add(C.Gardna, CardLocation.Grave);
         var chorozo = f.Add(C.Chorozo, CardLocation.Grave);
         var baronne = f.Add(C.Baronne, CardLocation.MonsterZone, 1);
-        f.Hand(C.EffectVeiler);
-        f.Hand(C.InfiniteImpermanence);
-        f.Hand(C.AshBlossomJoyousSpring);
-        f.Hand(negated ? C.Sword : oceanus ? C.Law : C.CalledByTheGrave);
+        if (!pressure)
+        {
+            f.Hand(C.EffectVeiler);
+            f.Hand(C.InfiniteImpermanence);
+            f.Hand(C.AshBlossomJoyousSpring);
+            f.Hand(negated ? C.Sword : oceanus ? C.Law : C.CalledByTheGrave);
+        }
+        if (mode == "Maxx C")
+        {
+            var tax = Fixture.OpponentCard(C.MaxxC, CardLocation.Hand);
+            f.Link(tax, C.MaxxC * 16, true);
+            tax.Location = CardLocation.Grave;
+            f.Enemy.Graveyard.Add(tax);
+            f.End(false);
+        }
+        if (mode == "no Sorath") f.Pay(sorath, CardLocation.Removed);
         var menu = new MainPhase { CanBattlePhase = true };
-        if (reverse) Fixture.Offer(menu, sorath, C.Sorath * 16 + 1);
+        if (reverse && mode != "no Sorath") Fixture.Offer(menu, sorath, C.Sorath * 16 + 1);
         Fixture.Offer(menu, baronne, C.Baronne * 16);
-        if (!reverse) Fixture.Offer(menu, sorath, C.Sorath * 16 + 1);
+        if (!reverse && mode != "no Sorath") Fixture.Offer(menu, sorath, C.Sorath * 16 + 1);
+        if (pressure && f.Bot.HasInHand(C.CalledByTheGrave))
+            Fixture.Offer(menu, f.Bot.Hand.Single(c => c.Id == C.CalledByTheGrave), 0);
+        if (mode != "pair" && mode != "alone")
+        {
+            Check(f.Select(menu) == baronne && f.Enemy.GetMonsters().Contains(
+                f.AI.OnSelectCard(DestructionTargets(f), 1, 1, HintMsg.Destroy, false).Single()),
+                "Use Baronne on an opposing monster immediately, " + mode);
+            return;
+        }
         Check(f.Select(menu) == sorath, "Save Baronne for Omega against " + enemy.Name);
         f.Link(sorath, C.Sorath * 16 + 1, true);
         var omega = f.Extra(C.Omega);
@@ -1873,7 +1932,8 @@ internal static class InvokedChecks
         f.End(false);
         Check(f.AI.OnSelectEffectYn(omega, C.Omega * 16), "Accept Omega's two-target banish");
         var graves = reverse ? new[] { gardna, chorozo } : new[] { chorozo, gardna };
-        var field = reverse ? new[] { enemy, omega, baronne } : new[] { baronne, omega, enemy };
+        var field = f.Bot.GetMonsters().Concat(f.Enemy.GetMonsters()).ToArray();
+        if (reverse) Array.Reverse(field);
         var own = f.AI.OnSelectCard(graves, 1, 1, HintMsg.Remove, false).Single();
         Check(own == (oceanus ? chorozo : gardna) &&
             f.AI.OnSelectCard(field, 1, 1, HintMsg.Remove, false).Single() == enemy && !f.AI.HaveSelectedCards(),
@@ -1891,16 +1951,23 @@ internal static class InvokedChecks
             f.AI.OnMove(enemy, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Removed);
         }
         f.End(negated);
-        Check(f.Select(Activate(baronne, C.Baronne * 16)) == baronne, "Use the reserved Baronne destruction");
-        if (negated)
+        var after = Activate(baronne, C.Baronne * 16);
+        if (pressure)
+            foreach (var spell in f.Bot.Hand.Where(c => c.IsCode(C.Law, C.CalledByTheGrave)))
+                Fixture.Offer(after, spell, 0);
+        Check(f.Select(after) == baronne, "Use the reserved Baronne destruction");
+        if (negated && enemyId == Diabellze)
         {
             Check(f.Bot.Graveyard.Contains(own) &&
                 f.AI.OnSelectCard(field, 1, 1, HintMsg.Destroy, false).Single() == enemy,
                 "Negated Omega pays no material and Baronne must clear Diabellze for the held Sword");
             return;
         }
-        Check(f.AI.OnSelectCard(new[] { baronne, omega }, 1, 1, HintMsg.Destroy, false).Single() == omega,
-            "Destroy the Fusion Summoned Omega after clearing the opponent's monster");
+        var destroy = DestructionTargets(f);
+        if (reverse) Array.Reverse(destroy);
+        Check(f.AI.OnSelectCard(destroy, 1, 1, HintMsg.Destroy, false).Single() == omega &&
+            (!negated || f.Bot.Graveyard.Contains(own) && f.Enemy.GetMonsters().Contains(enemy)),
+            "Destroy our Fusion Summoned Omega even if its banish was interrupted");
         f.Link(baronne, C.Baronne * 16, true);
         f.Duel.CurrentChainInfo.Last().Targets.Add(omega);
         f.Pay(omega, CardLocation.Grave);
@@ -1923,6 +1990,25 @@ internal static class InvokedChecks
             OmegaRoute(Chixiao, false, reverse, false);
             OmegaRoute(Chixiao, true, reverse, false);
         }
+    }
+
+    private static void SpentPair()
+    {
+        OmegaRoute(C.Baronne, true, false, false);
+        OmegaRoute(C.Baronne, true, true, false);
+        OmegaRoute(C.Baronne, false, true, true);
+    }
+
+    private static void SpentBaronne()
+    {
+        OmegaRoute(C.Baronne, true, false, false, "alone");
+        OmegaRoute(C.Baronne, false, true, false, "alone");
+    }
+
+    private static void PressureLimits()
+    {
+        foreach (var mode in new[] { "live Chixiao", "live Baronne", "Maxx C", "no Sorath" })
+            OmegaRoute(C.Baronne, true, false, false, mode);
     }
 
     private static void ClearDiabellze()
@@ -2009,7 +2095,7 @@ internal static class InvokedChecks
             BaitBaronne, RaigekiFirst, BaronneWindows, LastChixiaoCost, LoneBaronne,
             DenyBaronneRevival, RevivalControls,
             PressureControls, SacredBeastOpening, DiabellzeDestroysSet,
-            SpentChixiao, ClearDiabellze, BaronneControl,
+            SpentChixiao, ClearDiabellze, BaronneControl, SpentPair, SpentBaronne, PressureLimits,
             SearchLock, MeltdownChoice, DuplicateStarter, MeltdownDroll, NormalPriority, PaidReminiscent,
             OceanusZones, AeonSelection, RaidjinTargets, LittleKnight, LittleKnightReplay,
             MechabaSend, MechabaNoCost, AleisterBattle, LawDodge, SpareInvocation,

@@ -1581,14 +1581,30 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
-        private bool SaveBaronneForOmega(ClientCard target)
+        private ClientCard OmegaTarget(bool beforeFusion)
         {
-            // Let Omega remove a lone threat that cannot stop Sorath. Keep
-            // Baronne's destruction for the Reminiscent summon on both routes.
-            if (Enemy.GetMonsterCount() != 1 || target.Location != CardLocation.MonsterZone ||
-                !target.IsFaceup() || target.IsShouldNotBeTarget() || target.IsShouldNotBeMonsterTarget()) return false;
-            bool spent = target.Id == CardId.Chixiao && (_chixiaoUsed || DefaultCheckWhetherCardIsNegated(target));
-            if (!spent && target.Id != _CardId.DiabellzeOfTheOriginalSin) return false;
+            int count = Enemy.GetMonsterCount();
+            if (count < 1 || count > 2) return null;
+            var monsters = Enemy.GetFaceupMonsters();
+            var chixiao = monsters.FirstOrDefault(c => c.Id == CardId.Chixiao);
+            bool spent = chixiao != null && (_chixiaoUsed || DefaultCheckWhetherCardIsNegated(chixiao));
+            if (count == 1)
+            {
+                if (chixiao != null) return !beforeFusion || spent ? chixiao : null;
+                var lockCard = monsters.FirstOrDefault(c => c.Id == _CardId.DiabellzeOfTheOriginalSin);
+                if (lockCard != null) return lockCard;
+            }
+            else if (!spent) return null;
+
+            // Banish Baronne before its Standby revival. If Chixiao is also
+            // present, save our destruction only when both negates are spent.
+            return monsters.FirstOrDefault(c => c.Id == CardId.Baronne && !LiveBaronne(c));
+        }
+
+        private bool SaveBaronneForOmega()
+        {
+            var target = OmegaTarget(true);
+            if (target == null || target.IsShouldNotBeTarget() || target.IsShouldNotBeMonsterTarget()) return false;
             if (Duel.Player != 0 || Duel.MainPhase == null || Duel.CurrentChain.Count != 0 || DrawTax() ||
                 CannotBanish() || GraveLocked() || !Grave(CardId.Aleister) || !Bot.HasInExtra(CardId.Omega) ||
                 !Bot.HasInDeck(CardId.Reminiscent) || !Hand(CardId.Sword) && !Searchable(CardId.Sword) ||
@@ -1602,9 +1618,8 @@ namespace WindBot.Game.AI.Decks
         {
             if (Card.Location != CardLocation.MonsterZone) return true;
             if (Enemy.GetMonsterCount() == 0) return false;
-            if (!Field(CardId.Baronne) || Enemy.GetMonsterCount() != 1) return true;
-            var target = Enemy.GetFaceupMonsters().FirstOrDefault(c =>
-                c.IsCode(CardId.Chixiao, _CardId.DiabellzeOfTheOriginalSin));
+            if (!Field(CardId.Baronne)) return true;
+            var target = OmegaTarget(false);
             if (target == null) return true;
             if (!Ready() || CannotBanish() || GraveLocked() || target.IsShouldNotBeTarget() ||
                 target.IsShouldNotBeMonsterTarget()) return false;
@@ -1639,7 +1654,7 @@ namespace WindBot.Game.AI.Decks
                 return true;
             }
             ClientCard target = Util.GetBestEnemyCard();
-            if (target == null || SaveBaronneForOmega(target)) return false;
+            if (target == null || SaveBaronneForOmega()) return false;
             AI.SelectCard(target);
             return true;
         }
