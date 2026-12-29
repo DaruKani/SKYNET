@@ -58,6 +58,7 @@ namespace WindBot.Game.AI.Decks
             public const int Mirrorjade = 44146295; // Mirrorjade the Iceblade Dragon
             public const int CrimsonGaia = 98173209; // Crimson Gaia
             public const int RedRisingDragon = 66141736; // Red Rising Dragon
+            public const int ScarredDragon = 87451661; // Scarred Dragon Archfiend
         }
 
         private static readonly int[] Pieces = { CardId.Kazejin, CardId.Suijin, CardId.Sanga };
@@ -80,6 +81,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Combined, GuardianEffect);
             AddExecutor(ExecutorType.Activate, CardId.WindWater, GuardianEffect);
             AddExecutor(ExecutorType.Activate, CardId.Called, StopMirrorjadeWipe);
+            AddExecutor(ExecutorType.Activate, CardId.Called, StopScarredDragon);
             AddExecutor(ExecutorType.Activate, CardId.Called, StopRedRising);
             AddExecutor(ExecutorType.Activate, CardId.Called, DefaultCalledByTheGrave);
             AddExecutor(ExecutorType.Activate, CardId.Imperm, ProtectGuardian);
@@ -525,18 +527,34 @@ namespace WindBot.Game.AI.Decks
         {
             // Called must resolve before Mirrorjade registers its End Phase
             // destruction. A pending Guardian trigger can rebuild an empty field.
-            if (!CanChainCalled() || DefaultCheckWhetherCardIdIsNegated(CardId.Mirrorjade)) return false;
+            if (!CanChainCalled()) return false;
             if (Bot.GetMonsterCount() == 0 && !Duel.CurrentChainInfo.Any(c => c.ActivatePlayer == 0
                 && c.HasLocation(CardLocation.Grave | CardLocation.Removed)
                 && c.IsActivateCode(CardId.Combined, CardId.WindWater, CardId.ThunderWind, CardId.WaterThunder))) return false;
+            return BanishGraveTrigger(CardId.Mirrorjade, 1);
+        }
+
+        private bool StopScarredDragon()
+        {
+            // The summon can also destroy our attack-position monsters when
+            // Scarred was used as material for a DARK Dragon Synchro.
+            return CanChainCalled() && !DefaultSpellWillBeNegated() && Bot.GetFaceupMonsters().Any(c => c.IsAttack())
+                && BanishGraveTrigger(CardId.ScarredDragon, 0);
+        }
+
+        private bool BanishGraveTrigger(int id, int offset)
+        {
+            if (DefaultCheckWhetherCardIdIsNegated(id)) return false;
             for (int i = 0; i < Duel.CurrentChainInfo.Count; i++)
             {
                 ChainInfo link = Duel.CurrentChainInfo[i];
                 if (link.ActivatePlayer != 1 || link.ActivateLocation != CardLocation.Grave
-                    || !link.IsActivateCode(CardId.Mirrorjade) || link.ActivateDescription != Util.GetStringId(CardId.Mirrorjade, 1)
+                    || !link.IsActivateCode(id) || link.ActivateDescription != Util.GetStringId(id, offset)
                     || Duel.NegatedChainIndexList.Contains(i + 1)) continue;
+                // Scarred's current name is Red Dragon Archfiend in the GY.
+                // Called checks original names, so keep the triggering instance.
                 ClientCard target = link.RelatedCard;
-                if (target.Controller != 1 || target.Location != CardLocation.Grave || !target.IsCode(CardId.Mirrorjade)
+                if (target.Controller != 1 || target.Location != CardLocation.Grave || !target.IsCode(id)
                     || !Enemy.Graveyard.Contains(target)) continue;
                 AI.SelectCard(target);
                 return true;

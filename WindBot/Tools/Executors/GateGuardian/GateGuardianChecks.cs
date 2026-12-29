@@ -2993,6 +2993,61 @@ internal static class GateGuardianChecks
         Check(Pick(HintMsg.Remove, targets) == tuner, "Banish the exact Resonator targeted by Red Rising");
     }
 
+    private static void CalledAgainstScarred(string state, bool reverse)
+    {
+        const int scarred = 87451661, archfiend = 70902743, vision = 98396890;
+        Start(1);
+        ClientCard called = Move(Offer(Called), Zone.SpellZone, 2);
+        called.Position = (int)CardPosition.FaceDownDefence;
+        if (state != "empty")
+        {
+            ClientCard monster = Move(Extra(Combined), Zone.MonsterZone, 3);
+            monster.IsSpecialSummoned = true;
+            if (state == "defense") monster.Position = (int)CardPosition.FaceUpDefence;
+        }
+        duel.Player = 1;
+        duel.Turn++;
+        ai.OnNewTurn();
+        Opponent(0, Zone.Extra);
+        ClientCard red = Opponent(archfiend, Zone.Grave);
+        ClientCard duplicate = Opponent(scarred, Zone.Grave);
+        Update(duplicate, Query.Alias, archfiend);
+        ClientCard material = Opponent(state == "covered" || state == "other" ? vision : 34761841, Zone.Grave);
+        ClientCard dragon = Opponent(scarred, Zone.MonsterZone);
+        dragon.IsSpecialSummoned = true;
+        Move(dragon, Zone.Grave);
+        Update(dragon, Query.Alias, archfiend);
+        Opponent(27572350, Zone.MonsterZone, 6).IsSpecialSummoned = true;
+        if (state == "other")
+        {
+            // Scarred merely being in the Graveyard does not warrant Called.
+            Link(material, vision * 16 + 1);
+        }
+        else Link(dragon, scarred * 16);
+        if (state == "covered") Link(material, vision * 16 + 1);
+        if (state == "negated") duel.NegatedChainIndexList.Add(1);
+        if (state == "late") Resolve();
+        if (state == "moved")
+        {
+            Link(Opponent(55623480, Zone.Grave), 55623480 * 16 + 1);
+            Move(dragon, Zone.Removed);
+            foreach (int id in new[] { Sanga, Suijin, Kazejin, Wall, Pot, Foolish })
+                Move(Opponent(id, Zone.Grave), Zone.Removed);
+        }
+        int result = ai.OnSelectChain(new[] { called }, new[] { 0 }, new bool[1]);
+        if (state != "King" && state != "covered")
+        {
+            Check(result == -1 && !ai.HaveSelectedCards(), "Hold Called outside the Scarred threat, " + state);
+            return;
+        }
+        Check(result == 0, "Answer Scarred in the Graveyard with an exposed attacker, " + state);
+        called.Position = (int)CardPosition.FaceUpAttack;
+        Link(called);
+        ClientCard[] targets = { duplicate, material, red, dragon };
+        if (reverse) Array.Reverse(targets);
+        Check(Pick(HintMsg.Remove, targets) == dragon, "Banish the activating Scarred despite a shared name and duplicate");
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -3243,6 +3298,11 @@ internal static class GateGuardianChecks
             {
                 CalledAgainstRising(state, false);
                 CalledAgainstRising(state, true);
+            }
+            foreach (string state in new[] { "empty", "defense", "other", "negated", "late", "moved", "King", "covered" })
+            {
+                CalledAgainstScarred(state, false);
+                CalledAgainstScarred(state, true);
             }
             Console.WriteLine("Passed {0} GateGuardian checks.", checks);
             return 0;
