@@ -119,6 +119,7 @@ namespace WindBot.Game.AI.Decks
         private bool _cityReturnTop;
         private bool _squeezeSearchMode;
         private bool _reviveWithFallen;
+        private bool _fallenActivated;
         private readonly HashSet<ClientCard> _setThisTurn = new HashSet<ClientCard>();
         private readonly Dictionary<ClientCard, int> _lightsSummons = new Dictionary<ClientCard, int>();
         private int _nibiruPower;
@@ -523,13 +524,33 @@ namespace WindBot.Game.AI.Decks
 
         private bool CanDodgeWithFallen()
         {
-            if (!CanSendExtraCost())
+            if (_fallenActivated || !CanSendExtraCost())
                 return false;
             // Albion Sets directly from the Deck. Only an older Set can
             // answer on their turn, even if both copies are face-down.
             return Bot.SpellZone.Any(c => c != null && c.IsFacedown() && c.IsCode(CardId.FallenVirtuous) &&
                 !_setThisTurn.Contains(c) && Usable(c)) || OwnTurn && Bot.GetSpellCountWithoutField() < 5 &&
                 Bot.Hand.Any(c => c.IsCode(CardId.FallenVirtuous) && Usable(c));
+        }
+
+        private bool NegatedFallenActivation(int index, ChainInfo answer)
+        {
+            // ChainNegated and ChainDisabled share one client list. Restore
+            // the activation only for a known, successful direct answer.
+            if (index < 2 || answer.ActivatePlayer != 1 || Duel.NegatedChainIndexList.Contains(index) ||
+                !Duel.NegatedChainIndexList.Contains(index - 1))
+                return false;
+            ChainInfo previous = Duel.CurrentChainInfo[index - 2];
+            if (previous.ActivatePlayer != 0 || !previous.IsActivateCode(CardId.FallenVirtuous))
+                return false;
+            if (answer.ActivateLocation == CardLocation.SpellZone)
+                return answer.IsActivateCode(_CardId.SolemnJudgment, _CardId.SolemnWarning);
+            if (answer.ActivateLocation != CardLocation.MonsterZone)
+                return false;
+            // Infinity's ignition cannot be chained and has no separate ID.
+            return answer.IsActivateCode(CardId.Infinity) ||
+                answer.IsActivateCode(CardId.Baronne, CardId.Dragite) && answer.ActivateDescription == Util.GetStringId(answer.ActivateId, 1) ||
+                answer.IsActivateCode(CardId.Herald) && answer.ActivateDescription == Util.GetStringId(CardId.Herald, 0);
         }
 
         private bool CanNegateJackpot()
@@ -3471,6 +3492,7 @@ namespace WindBot.Game.AI.Decks
             _lastTurn = Duel.Turn;
             _drawUses = _summons = _specials = 0;
             _normalUsed = _wipe = false;
+            _fallenActivated = false;
             _setThisTurn.Clear();
             _cityUsed.Clear();
             _betsDrawn.Clear();
@@ -3509,6 +3531,8 @@ namespace WindBot.Game.AI.Decks
                 _prediction = null;
                 return;
             }
+            if (card.IsCode(CardId.FallenVirtuous))
+                _fallenActivated = true;
             if (card.IsCode(ExpansionCardId.Showdown))
             {
                 _selectedDetach.Clear();
@@ -3552,6 +3576,8 @@ namespace WindBot.Game.AI.Decks
             if (chainIndex > 0 && chainIndex <= Duel.CurrentChainInfo.Count)
             {
                 ChainInfo answer = Duel.CurrentChainInfo[chainIndex - 1];
+                if (_fallenActivated && NegatedFallenActivation(chainIndex, answer))
+                    _fallenActivated = false;
                 if (answer.ActivatePlayer == 1 && answer.ActivateLocation == CardLocation.MonsterZone)
                 {
                     // Both responses share a use, including a negated one.

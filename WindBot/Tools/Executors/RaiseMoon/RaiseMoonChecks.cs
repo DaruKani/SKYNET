@@ -1081,6 +1081,120 @@ internal static class RaiseMoonChecks
         }
     }
 
+    private static void FallenOath()
+    {
+        const int judgment = 41420027, baronne = 84815190, abyss = 9753964;
+        const int herald = 79606837, infinity = 10443957, dragite = 9464441;
+        foreach (string state in new[] { "resolved", "Abyss", "Judgment", "Baronne", "Herald",
+            "Infinity", "Dragite", "next turn", "opponent only" })
+        foreach (bool reverse in new[] { false, true })
+        {
+            Open(state == "opponent only" ? new[] { Fallen } : new[] { Fallen, Fallen });
+            duel.Turn = 3;
+            SetSpellAt(bot.Hand[0], 0);
+            if (bot.Hand.Count != 0)
+                SetSpellAt(bot.Hand[0], 1);
+            NextTurn();
+            if (state == "opponent only")
+            {
+                var target = Monster(Sharna, 0);
+                var opposing = enemy.SpellZone[0] = Card(Fallen, CardLocation.SpellZone, 1);
+                Link(opposing, null);
+                enemy.Graveyard.Add(Card(Albion, CardLocation.Grave, 1));
+                duel.CurrentChainInfo[0].Targets.Add(target);
+                bot.MonsterZone[0] = null;
+                Move(target, CardLocation.Grave);
+                Finish();
+                enemy.SpellZone[0] = null;
+                opposing.Location = CardLocation.Grave;
+                enemy.Graveyard.Add(opposing);
+                LapiAgainstBeasts(state, true, reverse);
+                continue;
+            }
+
+            // CL1 City, CL2 our older Fallen. Albion is paid regardless
+            // of whether the activation or the effect is negated.
+            int id = state == "Baronne" ? baronne : state == "Abyss" ? abyss :
+                state == "Herald" ? herald : state == "Infinity" ? infinity : state == "Dragite" ? dragite : 0;
+            var responder = id == 0 ? null : Monster(id, 0, 1);
+            if (id == infinity)
+                responder.RawOverlays.AddRange(new[] { 58069384, 70095154 });
+            if (id == dragite)
+                enemy.Graveyard.Add(Card(20001443, CardLocation.Grave, 1));
+            var city = enemy.SpellZone[0] = Card(City, CardLocation.SpellZone, 1);
+            Link(city, null);
+            var first = bot.SpellZone[1];
+            Check("Use the first Fallen in response to City " + state, Offer(first));
+            first.Position = (int)CardPosition.FaceUpAttack;
+            Link(first, null);
+            Check("Send Albion for the first Fallen " + state,
+                Pick(HintMsg.ToGrave, Extra(Ecclesia), Extra(Albion)) == Extra(Albion));
+            var payment = Dump(Albion);
+            var targets = enemy.GetFaceupMonsters().Concat(new[] { city }).ToArray();
+            var chosen = Pick(HintMsg.Destroy, targets);
+            Check("Target City or the opposing monster " + state, targets.Contains(chosen));
+            duel.CurrentChainInfo[1].Targets.Add(chosen);
+            if (state == "Judgment")
+            {
+                responder = enemy.SpellZone[1] = Card(judgment, CardLocation.SpellZone, 1);
+                responder.Sequence = 1;
+                enemy.LifePoints /= 2;
+            }
+            if (responder == null)
+            {
+                enemy.SpellZone[0] = null;
+                city.Location = CardLocation.Grave;
+                enemy.Graveyard.Add(city);
+            }
+            else
+            {
+                int? offset = id == baronne || id == dragite ? 1 :
+                    id == herald || id == abyss ? 0 : (int?)null;
+                Link(responder, offset, true);
+                if (id == herald)
+                {
+                    // Its tribute moves the live object before resolution.
+                    enemy.MonsterZone[0] = null;
+                    responder.Location = CardLocation.Grave;
+                    enemy.Graveyard.Add(responder);
+                    ai.OnMove(responder, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Grave);
+                }
+                if (id == infinity)
+                {
+                    responder.RawOverlays.RemoveAt(0);
+                    enemy.Graveyard.Add(Card(58069384, CardLocation.Grave, 1));
+                }
+                // Both protocol messages mark CL2 before CL3 is solved.
+                // Abyss disables the targeted spell without negating activation.
+                duel.NegatedChainIndexList.Add(2);
+                if (id == abyss)
+                {
+                    duel.CurrentChainInfo[2].Targets.Add(first);
+                    Disable(first);
+                }
+                else
+                    Move(first, CardLocation.Grave);
+            }
+            Finish();
+            if (first.Location == CardLocation.SpellZone)
+                Move(first, CardLocation.Grave);
+            if (state == "Judgment")
+            {
+                enemy.SpellZone[1] = null;
+                responder.Location = CardLocation.Grave;
+                enemy.Graveyard.Add(responder);
+            }
+            Check("Keep the first cost paid and the other copy Set " + state,
+                bot.Graveyard.Contains(payment) && !bot.HasInExtra(Albion) && bot.SpellZone[0].IsFacedown());
+            if (state == "next turn")
+            {
+                NextTurn();
+                NextTurn();
+            }
+            LapiAgainstBeasts(state, state != "resolved" && state != "Abyss", reverse);
+        }
+    }
+
     private static void FallenLine()
     {
         Start();
@@ -3070,6 +3184,7 @@ internal static class RaiseMoonChecks
         ZeusRecovery();
         FallenLine();
         FallenSetTiming();
+        FallenOath();
         GraveRecovery();
         MatchDecisions();
         PlannerDecisions();
