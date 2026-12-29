@@ -1208,6 +1208,44 @@ internal static class TachyonChecks
         }
     }
 
+    private static void MagnamhutExtraRecovery(bool exhausted, bool loseHandTarget, bool unknownSlot = false)
+    {
+        Start(4, loseHandTarget ? new[] { Magnamhut, Lubellion } : new[] { Magnamhut });
+        duel.Player = 1;
+        var mag = bot.Hand[0];
+        var satellite = bot.ExtraDeck.First(c => c.Id == Satellite);
+        var dragluxion = bot.ExtraDeck.First(c => c.Id == Dragluxion);
+        Move(bot.ExtraDeck.First(c => c.Id == Neo), CardLocation.MonsterZone);
+        Move(satellite, CardLocation.Grave);
+        Move(dragluxion, CardLocation.Grave);
+        if (exhausted)
+        {
+            foreach (var copy in bot.ExtraDeck.Where(c => c.Id == Dragluxion).ToArray())
+                Move(copy, CardLocation.Removed);
+        }
+        if (unknownSlot) bot.ExtraDeck.First(c => c.Id == Harbinger).SetId(0);
+        if (loseHandTarget) Move(bot.Hand[1], CardLocation.Grave);
+        ResolveDroll();
+        Summoned(mag, 1);
+        bool activate = loseHandTarget || exhausted && !unknownSlot;
+        Check(ai.OnSelectEffectYn(mag, -1) == activate, loseHandTarget
+            ? "Register Magnamhut while Lubellion is recoverable"
+            : unknownSlot ? "Do not infer Dragluxion is exhausted when an Extra Deck slot is unknown"
+            : exhausted ? "Restore Dragluxion under Droll when none remain in the Extra Deck"
+            : "Decline an optional recycle when another Dragluxion is still available");
+        if (!activate) return;
+        Link(mag, 0, true);
+        EndLink();
+        if (loseHandTarget) Move(bot.Graveyard.Single(c => c.Id == Lubellion), CardLocation.Removed);
+        duel.Phase = DuelPhase.End;
+        ai.OnNewPhase();
+        var offered = loseHandTarget ? new[] { satellite, dragluxion } : new[] { dragluxion, satellite };
+        Check(ai.OnSelectCard(offered, 1, 1, HintMsg.AddToHand, false).Single() == dragluxion
+            && !ai.HaveSelectedCards(), loseHandTarget
+            ? "When Lubellion leaves, finish the mandatory recycle without losing Satellite"
+            : "Recycle the exhausted Dragluxion and leave Satellite for battle");
+    }
+
     private static void SeventhPayment(int[] opening, bool planned, bool reverse, params int[] allowed)
     {
         // Account for the three known recruits before offering Seventh.
@@ -1790,6 +1828,10 @@ internal static class TachyonChecks
         MagnamhutKeepsSatellite(Lubellion);
         MagnamhutKeepsSatellite(Druiswurm);
         MagnamhutKeepsSatellite(Lubellion, exhausted: true);
+        MagnamhutExtraRecovery(exhausted: false, loseHandTarget: true);
+        MagnamhutExtraRecovery(exhausted: false, loseHandTarget: false);
+        MagnamhutExtraRecovery(exhausted: true, loseHandTarget: false, unknownSlot: true);
+        MagnamhutExtraRecovery(exhausted: true, loseHandTarget: false);
         InterruptedMenu();
         CloudResources();
         CloudBridge();

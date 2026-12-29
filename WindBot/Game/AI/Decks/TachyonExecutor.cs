@@ -1143,6 +1143,12 @@ namespace WindBot.Game.AI.Decks
                 return false;
             if (Card.IsCode(CardId.Magnamhut) && Card.Location == CardLocation.MonsterZone)
             {
+                // A spent Dragluxion can restore its Extra Deck summon search.
+                // Keep Satellite in the GY and skip redundant copies.
+                if (!DefaultCheckWhetherBotCanDraw() && Grave(CardId.Dragluxion)
+                    && Bot.ExtraDeck.All(c => c != null && c.Id != 0 && !c.IsCode(CardId.Dragluxion)))
+                    return true;
+
                 // Droll still permits the End Phase add from our graveyard.
                 return DefaultCheckWhetherBotCanSearch() || Bot.Graveyard.Any(c =>
                     c.CurrentCode != CardId.Magnamhut && c.IsMonster() && !c.IsExtraCard()
