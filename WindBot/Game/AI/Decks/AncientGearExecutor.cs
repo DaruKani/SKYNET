@@ -115,7 +115,7 @@ namespace WindBot.Game.AI.Decks
             public List<int> Hand, Field, Grave, Deck, Extra, Spells;
             public bool Normal, Statue, StatueSpecial, Catapult, Advance, FreeGolem, Dark, Wyvern, Tanker;
             public bool CanSearch, CanDraw, DeckToGrave, FieldToGrave, GearOnly, SetLocked, NoAdvance;
-            public bool TownToGrave, TownRevive;
+            public bool TownToGrave, TownRevive, GiantReady;
             public bool Urgent, Pair, MachineAttacks, CanLink, Battle, Tax, Fuwalos, GolemName;
             public int Free, Slots, Enemies, Backrow, EnemyLP, Defense, Piercing, MinPower;
             public int Power, Summons, Exposure, Burn, Draws, Protected, Fusion, Hits, Pop;
@@ -240,6 +240,7 @@ namespace WindBot.Game.AI.Decks
                 FieldToGrave = !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone),
                 TownToGrave = TownCanTrigger(),
                 TownRevive = TownCanRevive(),
+                GiantReady = bodies.Any(ActiveGiant),
                 Tax = enemyResolvedEffectIdList.Contains(_CardId.MaxxC),
                 Fuwalos = enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos),
                 Free = Bot.MonsterZone.Take(5).Count(c => c == null),
@@ -493,7 +494,10 @@ namespace WindBot.Game.AI.Decks
         {
             if (!p.Statue && p.Field.Contains(CardId.Statue) && !p.Pair)
             {
-                int monster = p.Hand.Contains(CardId.Dark) && !p.Tanker && p.Free >= 1 && p.Deck.Contains(CardId.Tanker)
+                bool revive = p.Battle && (p.GiantReady || p.Fusion == CardId.Giant)
+                    && p.Enemies > 0 && p.TownRevive && p.Grave.Contains(CardId.Dark);
+                int monster = (p.Hand.Contains(CardId.Dark) || revive) && !p.Tanker && p.Free >= 1
+                    && (p.Deck.Contains(CardId.Tanker) || p.Hand.Contains(CardId.Tanker))
                     ? CardId.Tanker : new[] { CardId.Dark, CardId.Golem }.FirstOrDefault(id => p.Hand.Contains(id) || p.Deck.Contains(id));
                 if (monster != 0)
                 {
@@ -958,7 +962,8 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Ballista, BallistaEffect);
             AddExecutor(ExecutorType.Activate, CardId.HarpiesFeatherDuster, ClearBeforeBoost);
             AddExecutor(ExecutorType.Activate, CardId.Tanker, TankerEffect);
-            AddExecutor(ExecutorType.Activate, CardId.Statue, () => Ready() && (Live(CardId.Dark) || Live(CardId.Golem)));
+            AddExecutor(ExecutorType.Activate, CardId.Statue, () => Ready() && (Live(CardId.Dark) || Live(CardId.Golem)
+                || Live(CardId.Tanker) && StatueRevival() && Bot.MonsterZone.Take(5).Any(c => c == null)));
             AddExecutor(ExecutorType.Activate, CardId.Advance, () => (Field(CardId.Dark) || Field(CardId.Golem))
                 && Hand(CardId.Fusion) && !Field(CardId.Fortress) && Searchable(CardId.Fortress) && AdvanceEffect());
             AddExecutor(ExecutorType.Activate, CardId.Fusion, () => (Field(CardId.Golem) || Field(CardId.Dark)) && FuseNow());
@@ -1548,6 +1553,14 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool StatueRevival()
+        {
+            // After Fusion, Statue can recruit Tanker for two follow-up
+            // attackers. Recheck the opposing monster after paying the tribute.
+            return LiveBattle() && Bot.GetFaceupMonsters().Any(ActiveGiant) && Enemy.GetMonsterCount() > 0
+                && Grave(CardId.Dark) && TownCanRevive() && !tankerUsed && !DefaultCheckWhetherCardIdIsNegated(CardId.Tanker);
+        }
+
         private bool TankerAfterGiant()
         {
             // The Giant is already on board. Convert the remaining normal
@@ -1677,7 +1690,8 @@ namespace WindBot.Game.AI.Decks
                 return Prefer(cards, min, max, TankerTargets(!town, Hand(CardId.Fusion)));
             }
             if ((source == CardId.Statue || source == CardId.Catapult) && hint == HintMsg.SpSummon
-                && Hand(CardId.Dark) && !tankerUsed && !DefaultCheckWhetherCardIdIsNegated(CardId.Tanker)
+                && (Hand(CardId.Dark) && !tankerUsed && !DefaultCheckWhetherCardIdIsNegated(CardId.Tanker)
+                    || source == CardId.Statue && StatueRevival())
                 && Bot.MonsterZone.Take(5).Count(c => c == null) >= 2)
                 return Prefer(cards, min, max, CardId.Tanker, CardId.Dark);
             if (source == CardId.Statue || source == CardId.Catapult || source == CardId.Tanker || source == CardId.Town

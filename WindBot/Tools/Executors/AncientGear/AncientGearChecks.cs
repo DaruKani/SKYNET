@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -486,10 +487,8 @@ internal static class AncientGearChecks
         FinishChain();
     }
 
-    private static void CalledTanker(int source, int turns)
+    private static void BanishTanker()
     {
-        Start(4 - turns, Id.Dark, Id.Tanker, source, Id.Advance);
-        duel.Player = duel.Turn % 2;
         ClientCard prior = LeaveHand(Id.Tanker, CardLocation.Grave);
         ClientCard called = Make(Id.CalledByTheGrave, CardLocation.SpellZone);
         called.Controller = 1;
@@ -500,6 +499,13 @@ internal static class AncientGearChecks
         ai.OnMove(prior, 0, (int)CardLocation.Grave, 0, (int)CardLocation.Removed);
         ai.OnChainSolved(1);
         FinishChain();
+    }
+
+    private static void CalledTanker(int source, int turns)
+    {
+        Start(4 - turns, Id.Dark, Id.Tanker, source, Id.Advance);
+        duel.Player = duel.Turn % 2;
+        BanishTanker();
         while (duel.Turn < 4)
         {
             duel.Turn++;
@@ -652,6 +658,80 @@ internal static class AncientGearChecks
         bot.MonsterZone[statue.Sequence] = null;
         duel.AddCard(CardLocation.Grave, statue, 0, bot.Graveyard.Count, (int)CardPosition.FaceUpAttack, statue.RawId);
         ai.OnMove(statue, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Grave);
+    }
+
+    private static void StatueAfterGiant(string condition, bool recruit)
+    {
+        bool held = condition == "Dark held";
+        bool depleted = condition == "last Golems spent";
+        Start(2, Id.Statue, Id.Dark, depleted ? Id.Dark : Id.Wyvern, depleted ? Id.Golem : Id.Fusion,
+            condition == "Called By" || condition == "spent Tanker" ? Id.Tanker : Id.Catapult);
+        if (condition == "Called By") BanishTanker();
+        if (condition == "spent Tanker")
+        {
+            BeginLink(LeaveHand(Id.Tanker, CardLocation.MonsterZone, 2), Id.Tanker * 16);
+            duel.SolvingChainIndex = 1;
+            ai.OnChainSolved(1);
+            FinishChain();
+        }
+        ClientCard dark = held ? bot.Hand.Single(c => c.Id == Id.Dark)
+            : LeaveHand(Id.Dark, condition == "Dark banished" ? CardLocation.Removed : CardLocation.Grave);
+        if (depleted)
+        {
+            LeaveHand(Id.Dark, CardLocation.Removed);
+            LeaveHand(Id.Golem, CardLocation.Removed, 1);
+        }
+        if (condition == "Necrovalley")
+            duel.AddCard(CardLocation.SpellZone, 47355498, 1, 5, (int)CardPosition.FaceUpAttack);
+        Opponent(69248256, 0);
+        Opponent(84815190, 1);
+        ClientCard giant = Body(Id.Giant, 0);
+        if (condition == "disabled Giant") Disable(giant);
+        if (condition == "open")
+        {
+            var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+            menu.SpecialSummonableCards.Add(bot.Hand.Single(c => c.Id == Id.Statue));
+            Check(ai.OnSelectIdleCmd(menu).Action == Action.SpSummon, "Two defenders still allow Statue beside Giant");
+        }
+        ClientCard statue = LeaveHand(Id.Statue, CardLocation.MonsterZone, 1);
+        duel.LastSummonPlayer = 0;
+        duel.LastSummonedCards.Add(statue);
+        ai.OnSpSummoned();
+        duel.LastSummonedCards.Clear();
+        Check(ai.OnSelectIdleCmd(Ignition(statue, 0)).Action == Action.Activate, "Use Statue after Giant with " + condition);
+        TributeStatue(statue);
+        BeginLink(statue, Id.Statue * 16);
+        // Recheck the board at resolution. Statue's own special summon required both defenders.
+        if (condition == "one left" || condition == "none left" || held) duel.Fields[1].MonsterZone[1] = null;
+        if (condition == "none left" || held) duel.Fields[1].MonsterZone[0] = null;
+        if (condition == "one zone")
+        {
+            Body(Id.Box, 2);
+            Body(Id.Hound, 3);
+            Body(Id.Wyvern, 4);
+        }
+        duel.SolvingChainIndex = 1;
+        ClientCard tanker = DeckCard(Id.Tanker);
+        ClientCard second = DeckCard(Id.Dark);
+        var offers = new List<ClientCard>();
+        if (!depleted) offers.Add(second);
+        if (held) offers.Add(dark);
+        if (condition != "no Tanker offer") offers.Add(tanker);
+        if (condition == "reversed") offers.Reverse();
+        Check(ai.OnSelectCard(offers, 1, 1, HintMsg.SpSummon, false).Single() == (recruit ? tanker : second)
+            && !ai.HaveSelectedCards(), "Select the live Statue follow-up after Giant with " + condition);
+        if (!recruit) return;
+        duel.AddCard(CardLocation.MonsterZone, tanker, 0, 1, (int)CardPosition.FaceUpAttack, tanker.RawId);
+        ai.OnMove(tanker, 0, (int)CardLocation.Deck, 0, (int)CardLocation.MonsterZone);
+        ai.OnChainSolved(1);
+        FinishChain();
+        Check(ai.OnSelectChain(new[] { tanker }, new[] { Id.Tanker * 16 }, new[] { false }) == 0,
+            "Tanker accepts the available Dark Golem with " + condition);
+        BeginLink(tanker, Id.Tanker * 16);
+        duel.SolvingChainIndex = 1;
+        var partners = held ? new[] { bot.Hand.Single(c => c.Id == Id.Wyvern), dark } : new[] { statue, dark };
+        Check(ai.OnSelectCard(partners, 1, 1, HintMsg.SpSummon, false).Single() == dark,
+            "Tanker summons the original Dark Golem with " + condition);
     }
 
     private static void BattleChecks()
@@ -1808,6 +1888,11 @@ internal static class AncientGearChecks
             TankerAlternatives(condition, Id.Statue);
         TankerAlternatives("Geartown", Id.Wyvern);
         TankerAlternatives("reversed", Id.Wyvern);
+        foreach (string condition in new[] { "none left", "Dark banished", "Called By", "spent Tanker",
+            "Necrovalley", "one zone", "disabled Giant", "no Tanker offer" })
+            StatueAfterGiant(condition, false);
+        foreach (string condition in new[] { "Dark held", "open", "reversed", "one left", "last Golems spent" })
+            StatueAfterGiant(condition, true);
         BattleChecks();
         foreach (MegatonBoard board in Enum.GetValues(typeof(MegatonBoard)))
             MegatonChecks(board);
