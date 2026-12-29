@@ -82,6 +82,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpellSet, () => !Card.IsCode(CardId.CalledBy) && SetBlazeFuel());
             AddExecutor(ExecutorType.SpellSet, CardId.CalledBy, SetBlazeFuel);
             AddExecutor(ExecutorType.GoToBattlePhase, ReadyToBattle);
+            AddExecutor(ExecutorType.SpellSet, CardId.Ankh, SetDelayedAnkh);
             AddExecutor(ExecutorType.SpellSet, CardId.Fires, SetDefense);
             AddExecutor(ExecutorType.SpellSet, CardId.Imperm, SetDefense);
             AddExecutor(ExecutorType.SpellSet, CardId.CalledBy, SetDefense);
@@ -474,6 +475,15 @@ namespace WindBot.Game.AI.Decks
             // another summon. Sweep a live pair or a Synchro setup immediately.
             return monsters.Count == 2 && (monsters.All(c => !c.IsFaceup() || !c.IsDisabled())
                 || monsters.Any(c => c.IsFaceup() && c.IsTuner()));
+        }
+
+        private bool SetDelayedAnkh()
+        {
+            // Fragrance still permits revealing Ankh for free summons first.
+            // Reserve a lane before other Sets so it can resolve next turn.
+            return (Enemy.HasInSpellZone(_CardId.AntiSpellFragrance, true, true)
+                    || Bot.HasInSpellZone(_CardId.AntiSpellFragrance, true, true))
+                && !Bot.HasInSpellZone(CardId.Ankh) && CanPayTowardAnkh(0);
         }
 
         private bool SetDefense()

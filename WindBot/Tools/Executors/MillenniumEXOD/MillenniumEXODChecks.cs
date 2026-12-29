@@ -1576,6 +1576,95 @@ internal static class MillenniumEXODChecks
         Check(ChainFires(fires), "Only our revival conflicts with Fires, enemy=" + enemy + ", cost first=" + costFirst);
     }
 
+    private static MainPhase SetOffers(params ClientCard[] cards)
+    {
+        var menu = duel.MainPhase = new MainPhase
+        {
+            CanBattlePhase = duel.Turn > 1 && duel.Phase == DuelPhase.Main1,
+            CanEndPhase = true
+        };
+        foreach (var card in cards)
+        {
+            card.ActionIndex[(int)Command.SetSpell] = menu.SpellSetableCards.Count;
+            menu.SpellSetableCards.Add(card);
+        }
+        return menu;
+    }
+
+    private static void FragranceLastZone(bool reverse)
+    {
+        Start(2, Fires, Fires, 24224830, Blaze, Blaze, Ankh);
+        Make(58921041, CardLocation.SpellZone, 0, 1);
+        int slot = 0;
+        foreach (int id in new[] { Fires, Fires, 24224830, Blaze })
+            Move(InHand(id), CardLocation.SpellZone, slot++).Position = (int)CardPosition.FaceDownDefence;
+        var ankh = InHand(Ankh);
+        var choices = new[] { InHand(Blaze), ankh };
+        if (reverse) Array.Reverse(choices);
+        var action = ai.OnSelectIdleCmd(SetOffers(choices));
+        Check(action.Action == Command.SetSpell && choices[action.Index] == ankh && !ai.HaveSelectedCards(),
+            "Use the last zone for Ankh under Anti-Spell Fragrance, reverse=" + reverse);
+        Move(ankh, CardLocation.SpellZone, 4).Position = (int)CardPosition.FaceDownDefence;
+
+        // The core offers activation only after the opposing turn has ended.
+        NextOwnTurn();
+        Check(Picks(ankh, ankh), "Activate the earlier Set Ankh when legally offered under Fragrance");
+        ankh.Position = (int)CardPosition.FaceUpAttack;
+        Link(ankh);
+        duel.SolvingChainIndex = 1;
+        var pieces = Pieces.Select(FromDeck).ToArray();
+        var shown = ai.OnSelectCard(pieces, 5, 5, HintMsg.Confirm, false);
+        var boss = ai.OnSelectCard(bot.ExtraDeck.ToArray(), 1, 1, HintMsg.SpSummon, false).Single();
+        Check(shown.Count == 5 && pieces.All(shown.Contains) && boss.Id == Incarnate && bot.ExtraDeck.Contains(boss),
+            "Use the five offered pieces and an offered fusion after the delayed activation");
+    }
+
+    private static void FragranceChoice(string scenario)
+    {
+        Start(3, Ankh, Ankh, Imperm, Arm);
+        if (scenario == "unknown")
+            duel.AddCard(CardLocation.SpellZone, 0, 1, 0, (int)CardPosition.FaceDownDefence);
+        else
+            Update(Make(58921041, CardLocation.SpellZone, 0, 1), scenario == "disabled");
+        if (scenario == "already set")
+            Move(InHand(Ankh), CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+        if (scenario == "missing piece") Move(InHand(Arm), CardLocation.Removed);
+        var imperm = InHand(Imperm);
+        var menu = scenario == "not offered" ? SetOffers(imperm) : SetOffers(imperm, InHand(Ankh));
+        var action = ai.OnSelectIdleCmd(menu);
+        int expected = scenario == "active" ? Ankh : Imperm;
+        Check(action.Action == Command.SetSpell && menu.SpellSetableCards[action.Index].Id == expected,
+            "Give priority only to the first live Ankh under active Fragrance, " + scenario);
+    }
+
+    private static void FragranceReveal()
+    {
+        Start(2, Golem, Ankh, Imperm);
+        Make(58921041, CardLocation.SpellZone, 0, 1);
+        var golem = Move(InHand(Golem), CardLocation.SpellZone);
+        var ankh = InHand(Ankh);
+        var menu = SetOffers(InHand(Imperm), ankh);
+        menu.ActivableIndexes.Add(0);
+        menu.ActivableCards.Add(golem);
+        menu.ActivableDescs.Add(Desc(Golem, 1));
+        Check(ai.OnSelectIdleCmd(menu).Action == Command.Activate, "Keep the hand reveal for Golem before setting Ankh");
+        Link(golem, Desc(Golem, 1));
+        Check(ai.OnSelectYesNo(Desc(Golem, 2)) &&
+            ai.OnSelectCard(new[] { ankh }, 1, 1, HintMsg.Confirm, false).Single() == ankh,
+            "Fragrance does not prevent the free continuous effect");
+        duel.SolvingChainIndex = 1;
+        Move(golem, CardLocation.MonsterZone);
+        EndChain();
+        Check(ai.OnSelectIdleCmd(SetOffers(ankh)).Action == Command.ToBattlePhase,
+            "Allow the live attack before Main Phase 2");
+        duel.Phase = DuelPhase.Main2;
+        ai.OnNewPhase();
+        menu = SetOffers(InHand(Imperm), ankh);
+        var action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == Command.SetSpell && menu.SpellSetableCards[action.Index] == ankh,
+            "Set Ankh in Main Phase 2 after the reveal and battle");
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -1735,6 +1824,11 @@ internal static class MillenniumEXODChecks
         OtherHeartLinks(true, false);
         OtherHeartLinks(false, true);
         OtherHeartLinks(false, false);
+        FragranceLastZone(false);
+        FragranceLastZone(true);
+        foreach (string scenario in new[] { "active", "disabled", "unknown", "already set", "missing piece", "not offered" })
+            FragranceChoice(scenario);
+        FragranceReveal();
         Console.WriteLine("Passed {0} MillenniumEXOD checks.", passed);
         return 0;
     }
