@@ -674,6 +674,47 @@ internal static class VanquishSoulChecks
         Check(blocked.Offer(razen, 2) < 0, "Hold the destruction effect when it would remove our own Rock");
     }
 
+    private static void RazenReveal(bool reverse, bool shared)
+    {
+        var f = new Fixture(Id.Jiao, Id.Crow, Id.AshBlossomJoyousSpring);
+        ClientCard razen = f.Put(Id.Razen, CardLocation.MonsterZone, 1);
+        f.Put(Chixiao, CardLocation.MonsterZone, 3, 1);
+        if (shared) f.Put(Id.Rock, CardLocation.MonsterZone, 5);
+        int[] offsets = reverse ? new[] { 2, 1 } : new[] { 1, 2 };
+        int expected = shared ? 1 : 2;
+        Check(f.Offer(razen, offsets) == Array.IndexOf(offsets, expected),
+            "Enable Jiaolong without destroying Rock, but clear an unshared enemy column");
+    }
+
+    private static void RazenBackRow(bool maxx)
+    {
+        // Route 01 after searching Jiaolong. No opposing monster shares Razen's column.
+        var f = new Fixture(Id.Jiao, Id.Crow, Id.AshBlossomJoyousSpring, Id.InfiniteImpermanence, Id.CalledByTheGrave);
+        f.Duel.AddCard(CardLocation.SpellZone, 0, 1, 0, (int)CardPosition.FaceDownDefence);
+        ClientCard razen = f.Put(Id.Razen, CardLocation.MonsterZone, 1);
+        if (maxx)
+        {
+            f.OpponentLink(f.Put(Id.MaxxC, CardLocation.Grave, player: 1));
+            f.Duel.SolvingChainIndex = 1;
+            f.AI.OnChainSolved(1);
+            f.End();
+            Check(f.Offer(razen, 1) < 0 && !f.AI.HaveSelectedCards(), "Hold the extension under Maxx C");
+            f.Duel.Turn += 2;
+            f.AI.OnNewTurn();
+            f.AI.OnNewPhase();
+        }
+        Check(f.Offer(razen, 1) == 0, "A DARK in hand and opposing back row do not make a column target");
+        var fires = new[] { f.InHand(Id.Jiao), f.InHand(Id.AshBlossomJoyousSpring) };
+        Check(fires.Contains(f.AI.OnSelectCard(fires, 1, 1, HintMsg.Confirm, false).Single()),
+            "Use one offered FIRE for Razen's protection");
+        f.Begin(razen, Id.Razen * 16 + 1);
+        f.Duel.SolvingChainIndex = 1;
+        f.AI.OnChainSolved(1);
+        f.End();
+        Check(f.Offer(f.InHand(Id.Jiao), 0) == 0 && !f.AI.HaveSelectedCards(),
+            "Continue with the offered Jiaolong hand trigger after the reveal");
+    }
+
     private static void SueColumns()
     {
         var f = new Fixture(Id.Sue, Id.Mad, Id.AshBlossomJoyousSpring);
@@ -909,6 +950,13 @@ internal static class VanquishSoulChecks
         RazenColumns(1, 3, 6);
         RazenColumns(6, 1, 5);
         RazenColumns(5, 3, 6);
+        RazenBackRow(false);
+        RazenBackRow(true);
+        foreach (bool reverse in new[] { false, true })
+        {
+            RazenReveal(reverse, false);
+            RazenReveal(reverse, true);
+        }
         SueColumns();
         Battle();
         Budget();

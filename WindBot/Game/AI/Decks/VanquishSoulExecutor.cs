@@ -871,8 +871,12 @@ namespace WindBot.Game.AI.Decks
         {
             if (!Ready()) return false;
             if (AI.SelectingEffectYn || Offset(0)) return DefaultCheckWhetherBotCanSearch();
-            if (Offset(1)) return DefaultOnBecomeTarget() || Hand(CardId.Jiao) && Duel.Player == 0 && !MaxxActive
-                && (RevealCount(CardAttribute.Dark) == 0 || !EnemyBoard());
+            // Either reveal triggers Jiaolong. Save the shared use for destruction
+            // only when there is a safe monster in Razen's actual column.
+            if (Offset(1)) return DefaultOnBecomeTarget() || Hand(CardId.Jiao) && !usedJiao
+                && Duel.Player == 0 && !MaxxActive && !DefaultCheckWhetherCardIdIsNegated(CardId.Jiao)
+                && Bot.MonsterZone.Take(5).Any(c => c == null)
+                && (RevealCount(CardAttribute.Dark) == 0 || RazenColumn(Card.Sequence) < 0);
             return Offset(2) && RazenColumn(Card.Sequence) >= 0;
         }
 
