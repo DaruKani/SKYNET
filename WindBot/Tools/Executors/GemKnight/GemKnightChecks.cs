@@ -120,7 +120,8 @@ internal static class GemKnightChecks
             if (from == CardLocation.MonsterZone) Bot.MonsterZone[card.Sequence] = null;
             card.LastLocation = from;
             card.Location = destination;
-            card.Position = (int)CardPosition.FaceUpAttack;
+            card.Position = (int)(destination == CardLocation.Hand ? CardPosition.FaceDownDefence : CardPosition.FaceUpAttack);
+            if (destination == CardLocation.Hand) Bot.Hand.Add(card);
             if (destination == CardLocation.Grave) Bot.Graveyard.Add(card);
             if (destination == CardLocation.Removed) Bot.Banished.Add(card);
             if (destination == CardLocation.Deck)
@@ -2103,7 +2104,7 @@ internal static class GemKnightChecks
         }
     }
 
-    private static void LowLifeDispersion(int opponent, int target, string state)
+    private static void LowLifeDispersion(int opponent, int target, string state, bool bounced = false)
     {
         var f = new Fixture();
         f.GoSecond(opponent);
@@ -2129,7 +2130,21 @@ internal static class GemKnightChecks
         f.Bot.SpellZone[held.Sequence = 1] = held;
         f.Link(held, C.Dispersion * 16, true);
         bool removed = state == "lost material";
-        if (removed || state == "lost spell")
+        if (bounced)
+        {
+            // Compulsory returns the monster from the field, so Droll
+            // permits the move and both Fusion materials remain in hand.
+            var trap = Card(94192409, CardLocation.SpellZone, 1);
+            f.Enemy.SpellZone[0] = trap;
+            f.Link(trap, 0, true);
+            f.Duel.CurrentChainInfo.Last().Targets.Add(nep);
+            f.Pay(nep, CardLocation.Hand);
+            f.AI.OnChainSolved(2);
+            f.Duel.SolvingChainIndex = 1;
+            Check(f.Bot.GetMonsterCount() == 0 && f.Bot.Hand.Contains(nep) && f.Bot.Hand.Contains(spare),
+                "Compulsory leaves both offered Gem-Knights in hand");
+        }
+        else if (removed || state == "lost spell")
         {
             // Raigeki Break can remove a material or the resolving Normal
             // Spell. Only the former changes the legal Fusion choices.
@@ -2151,8 +2166,9 @@ internal static class GemKnightChecks
         Check(f.AI.OnSelectCard(offers, 1, 1, HintMsg.SpSummon, false).Single() == f.Extra(target),
             "Choose " + f.Extra(target).Name + " against " + f.Enemy.MonsterZone[0].Name + ", " + state);
         if (state == "extra normal" || state == "small") return;
-        var options = state == "duplicate" ? new[] { spare, nep } :
+        var options = bounced || state == "duplicate" ? new[] { spare, nep } :
             new[] { removed ? light : target == C.Rose ? spare : nep };
+        if (bounced && state == "reverse") Array.Reverse(options);
         var first = f.AI.OnSelectCard(options, 1, 1, HintMsg.FusionMaterial, false).Single();
         var partner = removed ? light : nep;
         var other = first == spare ? partner : spare;
@@ -2160,6 +2176,36 @@ internal static class GemKnightChecks
         Check(first != second && new[] { first, second }.Contains(partner) && new[] { first, second }.Contains(spare) &&
             f.Bot.LifePoints == 1000 && !f.AI.HaveSelectedCards(),
             "Use the two remaining offered instances with no LP payment or stale selection");
+        if (!bounced) return;
+        f.Pay(first, CardLocation.Grave);
+        f.Pay(second, CardLocation.Grave);
+        var fusion = f.Add(target, CardLocation.MonsterZone, 1);
+        f.AI.OnMove(fusion, 0, (int)CardLocation.Extra, 0, (int)CardLocation.MonsterZone);
+        f.Pay(held, CardLocation.Grave);
+        f.End(false, 1);
+        Check(nep.LastLocation == CardLocation.Hand && f.AI.OnSelectEffectYn(nep, C.Nepyrim * 16 + 2),
+            "The returned Nepyrim can revive after Dispersion sends it from hand");
+        f.Link(nep, C.Nepyrim * 16 + 2, true);
+        var sent = f.AI.OnSelectCard(f.Bot.Hand.ToList(), 1, 1, HintMsg.ToGrave, false).Single();
+        Check(sent == light, "Send the offered Veiler for Nepyrim at resolution");
+        f.Pay(sent, CardLocation.Grave);
+        Revive(f, nep, 2, CardPosition.FaceUpAttack);
+        f.End(false);
+        Check(f.Bot.MonsterZone[1] == fusion && f.Bot.MonsterZone[2] == nep &&
+            f.Bot.Graveyard.Contains(spare) && f.Bot.LifePoints == 1000,
+            "Keep both attackers, the other material in the Graveyard and all remaining LP");
+    }
+
+    private static void ReturnedNepyrimLady()
+    {
+        foreach (string state in new[] { "live", "reverse", "duplicate" })
+            LowLifeDispersion(46986414, C.Rose, state, true);
+    }
+
+    private static void ReturnedNepyrimZirconia()
+    {
+        foreach (string state in new[] { "live", "reverse" })
+            LowLifeDispersion(65957473, C.Zirconia, state, true);
     }
 
     private static void LowLifeLady()
@@ -2179,6 +2225,8 @@ internal static class GemKnightChecks
         LowLifeDispersion(69247929, C.Seraphinite, "small");
         LowLifeDispersion(46986414, C.Seraphinite, "extra normal");
         LowLifeDispersion(65957473, C.Seraphinite, "lost material");
+        LowLifeDispersion(46986414, C.Seraphinite, "extra normal", true);
+        LowLifeDispersion(69247929, C.Seraphinite, "small", true);
     }
 
     public static void Main(string[] args)
@@ -2194,6 +2242,7 @@ internal static class GemKnightChecks
             HoldBeforeBattle, HoldAfterBattle, LiveDispersion, DispersionFinish,
             SprindThroughDroll, CrystalPairGuards, QuartzAfterAsh,
             LowLifeLady, LowLifeZirconia, LowLifeSeraphinite, DrollAfterDrawEffect, DrawEffectReset,
+            ReturnedNepyrimLady, ReturnedNepyrimZirconia,
             PhantomCost, DrollLock, PaidHollow, DispersionMode, BrilliantFirst, HollowNegate,
             SprindBounce, LittleKnight, RoseStart, QuartzResolution, PhantomResolution,
             TractWithLurrie, EngraverWithLurrie, ZoneAnnouncements, SeraphiniteNormal,
