@@ -520,6 +520,14 @@ namespace WindBot.Game.AI.Decks
             return false;
         }
 
+        private bool MirrorjadeCanRespond(ClientCard card)
+        {
+            return card.IsCode(CardId.Mirrorjade) && card != _spentMirrorjade && Enemy.ExtraDeck.Count > 0
+                && !DefaultCheckWhetherCardIsNegated(card) && !card.IsShouldNotBeTarget()
+                && !card.IsShouldNotBeSpellTrapTarget()
+                && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Extra);
+        }
+
         private bool Impermanence()
         {
             // Mo Ye can still become Synchro Material with another token.
@@ -554,9 +562,8 @@ namespace WindBot.Game.AI.Decks
             // Extra Deck leaves the Fusion cost possible but unconfirmed.
             // A set response can replace the target with another Fusion.
             // Keep the trap for the new threat in that case.
-            if (target == null && (special || NormalStarterOffered()) && !EnemyHasSetBackrow() && Enemy.ExtraDeck.Count > 0
-                && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Extra))
-                target = targets.FirstOrDefault(c => c.IsCode(CardId.Mirrorjade) && c != _spentMirrorjade);
+            if (target == null && (special || NormalStarterOffered()) && !EnemyHasSetBackrow())
+                target = targets.FirstOrDefault(MirrorjadeCanRespond);
             if (target == null) return false;
             AI.SelectCard(target);
             return true;
@@ -839,12 +846,29 @@ namespace WindBot.Game.AI.Decks
             return free >= 0 ? free : base.OnSelectOption(options);
         }
 
+        private bool DelayMirrorjadeRemoval()
+        {
+            // Destroying Mirrorjade now can let a set Fusion spell replace it
+            // before Combined arrives. With all three pieces placed, save the
+            // removal for Double Attack so a banished Combined can bring out
+            // Wind and Water in time to answer the follow-up spell.
+            return Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 && Enemy.GetMonsterCount() == 1
+                && EnemyHasSetBackrow() && CanBanish() && !Enemy.GetSpells().Any(LiveGravityBind)
+                && Enemy.GetFaceupMonsters().Any(c => c.IsSpecialSummoned && MirrorjadeCanRespond(c))
+                && Observe().Field == Trio && !Bot.GetFaceupMonsters().Any(c => c.IsCode(Guardians))
+                && Bot.HasInExtra(CardId.Combined) && Bot.HasInExtra(CardId.WindWater)
+                && Util.GetBotAvailZonesFromExtraDeck(CardType.Fusion) != 0
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Combined)
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.WindWater)
+                && Bot.Hand.Any(c => c.IsCode(CardId.DoubleAttack) && !DefaultSpellWillBeNegated(c));
+        }
+
         public override bool OnSelectYesNo(int desc)
         {
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
             if (link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Tank, CardId.Prey)
                 && desc == Util.GetStringId(link.ActivateId, 2))
-                return Enemy.GetMonsterCount() > 0;
+                return Enemy.GetMonsterCount() > 0 && !(link.IsActivateCode(CardId.Tank) && DelayMirrorjadeRemoval());
             return base.OnSelectYesNo(desc);
         }
 

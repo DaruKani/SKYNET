@@ -2326,6 +2326,112 @@ internal static class GateGuardianChecks
         Choose(Action.Activate, 0, "Commit Wall once Combined protects the activation");
     }
 
+    // In impPair the opponent can recycle a destroyed Mirrorjade through
+    // Branded in Red before a Guardian reaches play. Wait for Combined to
+    // enter play and let its leave-field trigger provide Wind and Water.
+    private static void TankMirrorjade(string state, bool reverse)
+    {
+        const int mirrorjade = 44146295;
+        Start(2, Tank, DoubleAttack);
+        if (state == "no spell") Move(Hand(DoubleAttack), Zone.Removed);
+        ClientCard tragedy = Opponent(36577931, Zone.Grave);
+        ClientCard ice = Opponent(state == "hidden" ? 0 : mirrorjade, Zone.MonsterZone);
+        ice.IsSpecialSummoned = true;
+        if (state != "clear") Opponent(0, Zone.SpellZone);
+        if (state != "empty Extra") Opponent(0, Zone.Extra);
+        if (state == "disabled") Update(ice, Query.Status, 1);
+        if (state == "second") Opponent(Manju, Zone.MonsterZone, 1);
+        if (state == "Gravity Bind") Opponent(85742772, Zone.SpellZone, 1);
+        if (state == "locked") Opponent(30459350, Zone.SpellZone, 1);
+        if (state == "spent")
+        {
+            ClientCard victim = Opponent(Manju, Zone.MonsterZone, 1);
+            Link(ice, mirrorjade * 16);
+            Opponent(87746184, Zone.Grave);
+            duel.SolvingChainIndex = 1;
+            Move(victim, Zone.Removed);
+            Resolve();
+        }
+        Move(Offer(Wall), Zone.SpellZone, 5);
+        ClientCard water = Move(Offer(Suijin), Zone.SpellZone);
+        ClientCard thunder = state == "short" ? null : Move(Offer(Sanga), Zone.SpellZone, 1);
+        ClientCard tank = Move(Hand(Tank), Zone.MonsterZone);
+        Menu();
+        if (state == "Prey")
+        {
+            Move(Offer(Kazejin), Zone.SpellZone, 2);
+            ClientCard prey = Move(Offer(Prey), Zone.SpellZone, 4);
+            Link(prey, Prey * 16);
+            duel.SolvingChainIndex = 1;
+            Move(prey, Zone.MonsterZone, 4);
+            Update(prey, Query.Type, (int)(CardType.Normal | CardType.Trap | CardType.Monster));
+            Check(ai.OnSelectYesNo(Prey * 16 + 2), "Preserve Prey's distinct optional column destruction");
+            return;
+        }
+        Link(tank, Tank * 16 + 1);
+        if (reverse)
+        {
+            Link(Opponent(23434538, Zone.Grave));
+            duel.SolvingChainIndex = 2;
+            ai.OnChainSolved(2);
+        }
+        duel.SolvingChainIndex = 1;
+        ClientCard wind = Offer(Kazejin);
+        ClientCard[] offered = { Offer(Sanga), wind, Offer(Suijin) };
+        if (reverse) Array.Reverse(offered);
+        ClientCard placed = Pick(HintMsg.ToField, offered);
+        Check(thunder == null || placed == wind, "Tank places the third piece before considering optional removal");
+        Move(placed, Zone.SpellZone, 2);
+        bool use = state != "defer";
+        Check(ai.OnSelectYesNo(Tank * 16 + 2) == use && !ai.HaveSelectedCards(),
+            "Choose whether to destroy the opposing monster during Tank resolution (" + state + ")");
+        Resolve();
+        if (use) return;
+
+        Menu();
+        Special(Extra(WindWater), Extra(Combined), Extra(ThunderWind), Extra(WaterThunder));
+        Choose(Action.SpSummon, 1, "Put Combined in play before challenging Mirrorjade");
+        ClientCard[] pieces = { water, wind, thunder };
+        Materials(HintMsg.FusionMaterial, pieces, pieces);
+        foreach (ClientCard piece in pieces) Move(piece, Zone.Removed);
+        ClientCard boss = Move(Extra(Combined), Zone.MonsterZone, 1);
+        boss.IsSpecialSummoned = true;
+        ClientCard spell = Hand(DoubleAttack);
+        Check(ai.OnSelectChain(new[] { spell }, new[] { DoubleAttack * 16 }, new bool[1]) == 0,
+            "With Combined on the board, use the offered Double Attack");
+        Link(Move(spell, Zone.SpellZone), DoubleAttack * 16);
+        Check(Pick(HintMsg.Destroy, boss, tank, ice, bot.SpellZone[5], duel.Fields[1].SpellZone[0]) == ice,
+            "Force Mirrorjade's response with Double Attack");
+        duel.CurrentChainInfo.Last().Targets.Add(ice);
+        Link(ice, mirrorjade * 16);
+        Opponent(87746184, Zone.Grave);
+        duel.SolvingChainIndex = 2;
+        Move(boss, Zone.Removed);
+        ai.OnChainSolved(2);
+        duel.SolvingChainIndex = 1;
+        Move(ice, Zone.Grave);
+        Resolve();
+        Move(spell, Zone.Grave);
+        Link(boss, Combined * 16 + 1);
+        Link(ice, mirrorjade * 16 + 1);
+        duel.SolvingChainIndex = 2;
+        ai.OnChainSolved(2);
+        duel.SolvingChainIndex = 1;
+        ClientCard pair = Extra(WindWater);
+        Check(Pick(HintMsg.SpSummon, Extra(ThunderWind), Extra(WaterThunder), pair) == pair,
+            "When Mirrorjade banishes Combined, float into the spell negate");
+        Move(pair, Zone.MonsterZone, 1);
+        Resolve();
+        ClientCard red = duel.Fields[1].SpellZone[0];
+        red.SetId(82738008);
+        red.Position = (int)CardPosition.FaceUpAttack;
+        Update(red, Query.Type, red.Data.Type);
+        Link(red);
+        duel.CurrentChainInfo.Last().Targets.Add(tragedy);
+        Check(ai.OnSelectChain(new[] { pair }, new[] { WindWater * 16 + 1 }, new bool[1]) == 0,
+            "Stop Branded in Red before it can enable the next Fusion");
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -2517,6 +2623,12 @@ internal static class GateGuardianChecks
             }
             DeploymentBeforeWall(Kazejin, "open", true);
             DeploymentBeforeWall(Sanga, "open", false);
+            foreach (string state in new[] { "Prey", "clear", "disabled", "hidden", "locked", "spent", "no spell",
+                "short", "second", "Gravity Bind", "empty Extra", "defer" })
+            {
+                TankMirrorjade(state, false);
+                TankMirrorjade(state, true);
+            }
             Console.WriteLine("Passed {0} GateGuardian checks.", checks);
             return 0;
         }
