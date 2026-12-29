@@ -336,6 +336,7 @@ namespace WindBot.Game.AI.Decks
             public Dictionary<int, Unit> Printed;
             public int Turn, EnemyCards, EnemyMonsters, EnemyLife, EnemyBeasts, EnemyArrows, BlockedExtra;
             public int FieldSpell, Summons, Draws, Risk, Breaks, FlipTargets, Life;
+            public int PairDefense = -1;
             public bool Normal, Battle, DirectLocked, Search, NoSpecial, NoGrave, NoHandGrave, NoSpellGrave;
             public bool Revived, Bounced, CatReturned, ElfUsed, SkillDrain, GraveLocked, CanLinkElf;
             public bool Maxx, Fuwalos, Purulia, Nyalus, ThreateningMonster;
@@ -487,6 +488,13 @@ namespace WindBot.Game.AI.Decks
                 Nyalus = enemyResolvedEffectIdList.Contains(_CardId.MulcharmyNyalus),
                 CanLinkElf = Duel.MainPhase.SpecialSummonableCards.Any(c => c.Id == CardId.Elf)
             };
+            if (state.Battle && !state.Pressure && state.Grave.Contains(CardId.Herald)
+                && state.EnemyMonsters == 2 && state.FlipTargets == 2)
+            {
+                var defenders = Enemy.GetFaceupMonsters();
+                if (defenders.All(c => c.Data != null && !c.IsMonsterInvincible() && !c.IsMonsterDangerous()))
+                    state.PairDefense = defenders.Max(c => c.Defense);
+            }
             for (int zone = 0; zone < Bot.MonsterZone.Length; zone++)
             {
                 ClientCard card = Bot.MonsterZone[zone];
@@ -1047,6 +1055,16 @@ namespace WindBot.Game.AI.Decks
                 score += s.Grave.Any(YummyMonster) && !s.GraveLocked ? 48 : 16;
             if (s.Live(CardId.Snatchy) && s.Field.Any(c => c.One) && s.Life > 100 && s.Extra.Any(Ways.Contains))
                 score += s.Pressure ? 95 : 28;
+            // After Cooky Way flips both monsters, clearing them in either order
+            // beats recycling Herald at the cost of the second attack. Surprise
+            // only prevents direct attacks, and face-down Beasts lose Mignon's boost.
+            if (s.PairDefense >= 0 && s.FlipTargets == 0)
+            {
+                int boost = s.Mignon ? 500 * s.Field.Count(c => c.Beast && c.FaceUp) : 0;
+                if (s.Field.Count(c => c.FaceUp && c.CanAttack
+                    && c.Attack + (YummyMonster(c.Id) ? boost - c.AppliedBoost : 0) > s.PairDefense) >= 2)
+                    score += 220;
+            }
             if (s.Battle && !s.DirectLocked && s.EnemyMonsters == 0)
             {
                 int boost = s.Mignon ? 500 * (s.EnemyBeasts + s.Field.Count(c => c.Beast && c.FaceUp)) : 0;

@@ -118,7 +118,12 @@ internal static class YummyChecks
 
     private static int Special(params int[] offers)
     {
-        var main = duel.MainPhase = new MainPhase { CanEndPhase = true };
+        return Special(false, offers);
+    }
+
+    private static int Special(bool battle, params int[] offers)
+    {
+        var main = Idle(battle);
         foreach (var id in offers)
         {
             var card = bot.ExtraDeck.First(c => c.Id == id);
@@ -1345,6 +1350,68 @@ internal static class YummyChecks
         }
     }
 
+    private static void CookyWayBattleRecovery()
+    {
+        const int Frostosaurus = 6631034, LusterDragon = 11091375, UltimateDragon = 23995346;
+        const int Ash = 14558127, Fuwalos = 42141493, Nibiru = 27204311, Called = 24224830, Imperm = 10045474;
+        foreach (string state in new[] { "battle", "reversed", "main 2", "one monster", "high DEF" })
+        {
+            // Turn 11 of the short Cupsy opening. The last Snatchy revived
+            // Cupsy through Mignon, and Cupsy found another Surprise.
+            Start(Cupsy, Snatchy);
+            duel.Turn = 11;
+            duel.Phase = state == "main 2" ? DuelPhase.Main2 : DuelPhase.Main1;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            bot.LifePoints = 6200;
+            duel.Fields[1].LifePoints = 7300;
+            // Account for all 15 cards that left the Main Deck, including
+            // the seven now on the field or in the graveyard.
+            DrawHand(Ash, Ash, Ash, Fuwalos, Fuwalos, Fuwalos, Nibiru, Surprise,
+                Cupsy, Cooky, Marshmao, Surprise, Mignon, Called, Imperm);
+            while (bot.Hand.Count > 8)
+                bot.Hand.RemoveAt(8);
+            bot.SpellZone[1] = Card(Called, CardLocation.SpellZone);
+            bot.SpellZone[3] = Card(Imperm, CardLocation.SpellZone);
+            bot.SpellZone[1].Position = bot.SpellZone[3].Position = (int)CardPosition.FaceDownDefence;
+            var mignon = bot.SpellZone[5] = Card(Mignon, CardLocation.SpellZone);
+            mignon.Sequence = 5;
+            var cupsy = bot.MonsterZone[0];
+            var snatchy = bot.MonsterZone[5] = bot.MonsterZone[1];
+            snatchy.Sequence = 5;
+            bot.MonsterZone[1] = null;
+            ObservedStats(snatchy, 1600, 0);
+            ObservedStats(cupsy, 1000, 1600);
+            bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == Snatchy));
+            foreach (int id in new[] { Snatchy, Snatchy, CupsyWay, LollipoWay, Marcher, Herald, Elf, LittleKnight })
+                bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == id));
+            foreach (int id in new[] { Snatchy, Cooky, Snatchy, Marcher, Elf, Herald, CupsyWay,
+                Surprise, LittleKnight, LollipoWay, Marshmao })
+                bot.Graveyard.Add(Card(id, CardLocation.Grave));
+            ai.OnMove(snatchy, 0, (int)CardLocation.Extra, 0, (int)CardLocation.MonsterZone);
+            Chain(mignon, 1);
+            duel.SolvingChainIndex = 1;
+            ai.OnMove(cupsy, 0, (int)CardLocation.Grave, 0, (int)CardLocation.MonsterZone);
+            Finish();
+            Chain(cupsy, 1);
+            Finish();
+            var enemy = duel.Fields[1];
+            var luster = enemy.MonsterZone[1] = Card(LusterDragon, CardLocation.MonsterZone, 1);
+            luster.Sequence = 1;
+            ObservedStats(luster, 1900, 1600);
+            if (state != "one monster")
+            {
+                bool high = state == "high DEF";
+                var other = enemy.MonsterZone[0] = Card(high ? UltimateDragon : Frostosaurus, CardLocation.MonsterZone, 1);
+                ObservedStats(other, high ? 4500 : 2600, high ? 3800 : 1700);
+            }
+            int choice = state == "reversed" ? Special(true, CookyWay, CupsyWay)
+                : Special(state != "main 2", CupsyWay, CookyWay);
+            bool clearBoth = state == "battle" || state == "reversed";
+            Check(choice == (clearBoth ? CookyWay : CupsyWay), "compare two attacks against rebuilding Herald in " + state);
+        }
+    }
+
     private static void CookyAttackTarget()
     {
         const int Nibiru = 27204311, PrimalToken = 27204312, DracoBerserker = 5041348;
@@ -1747,6 +1814,7 @@ internal static class YummyChecks
             CupsyDrawUnderSearchLock();
             SimultaneousRemoval();
             BounceAfterCookyWay();
+            CookyWayBattleRecovery();
             CookyAttackTarget();
             CookySummonSources();
             CookySpellSummons();
