@@ -1045,6 +1045,104 @@ internal static class YummyChecks
         }
     }
 
+    private static void CalledOnPaidHerald()
+    {
+        const int Called = 24224830, MacroCosmos = 30241314, Necrovalley = 47355498, Acroquey = 93360904;
+        foreach (string state in new[] { "Cupsy", "Snatchy", "redirected", "disabled starter", "Necrovalley",
+            "quick Synchro", "ritual search", "already Called" })
+        {
+            bool snatchy = state == "Snatchy" || state == "quick Synchro";
+            Start(snatchy ? Snatchy : Cupsy);
+            duel.Turn = 2;
+            ai.OnNewPhase();
+            DrawHand(Called, 10045474);
+            var called = bot.Hand[0];
+            var enemy = duel.Fields[1];
+            var marcher = Card(Marcher, CardLocation.Grave, 1);
+            enemy.Graveyard.Add(marcher);
+            if (state == "already Called")
+            {
+                ChainWithDescription(Card(Called, CardLocation.SpellZone, 1), 0);
+                duel.SolvingChainIndex = 1;
+                var previous = SpentSynchro(Herald);
+                bot.Graveyard.Remove(previous);
+                duel.AddCard(CardLocation.Removed, previous, 0, 0, (int)CardPosition.FaceUpAttack, Herald);
+                ai.OnMove(previous, 0, (int)CardLocation.Grave, 0, (int)CardLocation.Removed);
+                Finish();
+            }
+            if (state == "redirected")
+                enemy.SpellZone[0] = Card(MacroCosmos, CardLocation.SpellZone, 1);
+            if (state == "Necrovalley")
+                enemy.SpellZone[5] = Card(Necrovalley, CardLocation.SpellZone, 1);
+            if (state == "disabled starter")
+                bot.MonsterZone[0] = Card(Cupsy, CardLocation.MonsterZone, 0, true);
+            if (state == "quick Synchro")
+            {
+                bot.MonsterZone[1] = Card(Marshmao, CardLocation.MonsterZone);
+                bot.LifePoints -= 100;
+            }
+            var herald = enemy.MonsterZone[0] = Card(Herald, CardLocation.MonsterZone, 1);
+            if (state != "ritual search")
+            {
+                Chain(bot.MonsterZone[0], state == "Snatchy" ? 0 : 1);
+                Chain(herald, 0);
+            }
+            enemy.MonsterZone[0] = null;
+            var destination = state == "redirected" ? CardLocation.Removed : CardLocation.Grave;
+            duel.AddCard(destination, herald, 1, 0, (int)CardPosition.FaceUpAttack, Herald);
+            ai.OnMove(herald, 1, (int)CardLocation.MonsterZone, 1, (int)destination);
+            if (state == "ritual search")
+                Chain(herald, 1);
+            int pick = ai.OnSelectChain(new[] { called }, new[] { 0 }, new[] { false });
+            if (state != "Cupsy" && state != "Snatchy")
+            {
+                Check(pick < 0 && !ai.HaveSelectedCards(), "hold Called against Herald in " + state);
+                continue;
+            }
+            Check(pick == 0, "protect " + state + " from Herald after its tribute");
+            bot.Hand.Remove(called);
+            duel.AddCard(CardLocation.SpellZone, called, 0, 0, (int)CardPosition.FaceUpAttack, Called);
+            ChainWithDescription(called, 0);
+            var offers = snatchy ? new[] { herald, marcher } : new[] { marcher, herald };
+            Check(Select(HintMsg.Remove, 1, 1, offers).Single() == herald && !ai.HaveSelectedCards(),
+                "Called targets the tributed Herald for " + state);
+            duel.CurrentChainInfo.Last().Targets.Add(herald);
+            duel.SolvingChainIndex = 3;
+            enemy.Graveyard.Remove(herald);
+            duel.AddCard(CardLocation.Removed, herald, 1, 0, (int)CardPosition.FaceUpAttack, Herald);
+            ai.OnMove(herald, 1, (int)CardLocation.Grave, 1, (int)CardLocation.Removed);
+            ai.OnChainSolved(3);
+            duel.SolvingChainIndex = 2;
+            duel.NegatedChainIndexList.Add(2);
+            ai.OnChainSolved(2);
+            duel.SolvingChainIndex = 1;
+            var preferred = Card(snatchy ? Mignon : Surprise, CardLocation.Deck);
+            Check(Select(snatchy ? HintMsg.ToField : HintMsg.AddToHand, 1, 1,
+                Card(snatchy ? Acroquey : Cooky, CardLocation.Deck), preferred).Single() == preferred,
+                "resolve protected " + state + " after Called");
+            Finish();
+            bot.SpellZone[0] = null;
+            duel.AddCard(CardLocation.Grave, called, 0, 0, (int)CardPosition.FaceUpAttack, Called);
+
+            // Probe a later Herald offer directly, independent of the summon planner.
+            bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == Herald));
+            var own = bot.MonsterZone[1] = Card(Herald, CardLocation.MonsterZone);
+            for (int turn = 2; turn <= 4; turn++)
+            {
+                if (turn > 2)
+                {
+                    duel.Turn = turn;
+                    duel.Player = turn % 2;
+                    ai.OnNewTurn();
+                    ai.OnNewPhase();
+                }
+                Chain(Card(Cupsy, CardLocation.MonsterZone, 1), 1);
+                Check(Accept(own, 0) == (turn == 4), "Called suppression on own Herald on turn " + turn);
+                Finish();
+            }
+        }
+    }
+
     private static void ClearVisibleLock()
     {
         foreach (int threat in new[] { 7894706, 42009836, 59509952, 47084486, 15291624, 71564252 })
@@ -2033,6 +2131,7 @@ internal static class YummyChecks
             RescueAshOnCupsy();
             SecondVeilerBeforeCalled();
             CalledAfterHandCost();
+            CalledOnPaidHerald();
             ClearVisibleLock();
             SearchBudget();
             ConserveUnderDrawTax();

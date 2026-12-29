@@ -260,15 +260,44 @@ namespace WindBot.Game.AI.Decks
                 _noDirectAttack = card;
         }
 
+        private bool CupsySearch(ChainInfo link)
+        {
+            return link.IsActivateCode(CardId.Cupsy) && link.ActivateDescription == Util.GetStringId(CardId.Cupsy, 1);
+        }
+
+        private bool SnatchyPlacement(ChainInfo link)
+        {
+            return link.IsActivateCode(CardId.Snatchy) && link.ActivateDescription == Util.GetStringId(CardId.Snatchy, 0);
+        }
+
         private bool CalledByTheGrave()
         {
             // Herald can banish a discarded Ash. Check the name and the ID
             // the inherited selector will request before it queues a target.
-            ChainInfo link = Duel.CurrentChainInfo.LastOrDefault();
-            return Respond() && link != null && link.ActivatePlayer == 1
-                && Enemy.Graveyard.Any(c => c.Controller == 1 && c.Location == CardLocation.Grave && c.IsMonster()
-                    && c.OriginalCodeRule == link.ActivateOriginalCodeRule && c.IsCode(link.ActivateId))
-                && DefaultCalledByTheGrave();
+            var links = Duel.CurrentChainInfo;
+            ChainInfo link = links.LastOrDefault();
+            if (!Respond() || link == null || link.ActivatePlayer != 1
+                || !Enemy.Graveyard.Any(c => c.Controller == 1 && c.Location == CardLocation.Grave && c.IsMonster()
+                    && c.OriginalCodeRule == link.ActivateOriginalCodeRule && c.IsCode(link.ActivateId)))
+                return false;
+            if (!link.IsActivateCode(CardId.Herald))
+                return DefaultCalledByTheGrave();
+
+            // Herald tributes itself as cost. Banish it before its negate
+            // resolves on the starter immediately below it in the chain.
+            if (links.Count < 2 || link.ActivateLocation != CardLocation.MonsterZone
+                || link.ActivateDescription != Util.GetStringId(CardId.Herald, 0)
+                || !UniqueFaceupSpell() || !Ready() || DefaultCheckWhetherSpellActivateWillBeNegated(Card)
+                || DefaultCheckWhetherCardIdIsNegated(CardId.Herald) || Enemy.HasInSpellZone(CardId.Necrovalley, true, true))
+                return false;
+            ChainInfo starter = links[links.Count - 2];
+            if (starter.ActivatePlayer != 0 || starter.ActivateLocation != CardLocation.MonsterZone
+                || (!CupsySearch(starter) && !SnatchyPlacement(starter))
+                || starter.RelatedCard == null || !Bot.MonsterZone.Contains(starter.RelatedCard)
+                || DefaultCheckWhetherCardIsNegated(starter.RelatedCard))
+                return false;
+            AI.SelectCard(CardId.Herald);
+            return true;
         }
 
         private bool CoverStarterBeforeCalled()
@@ -284,15 +313,12 @@ namespace WindBot.Game.AI.Decks
                 || starter.ActivateLocation != CardLocation.MonsterZone)
                 return false;
             ClientCard target = starter.RelatedCard;
-            bool cupsy = starter.IsActivateCode(CardId.Cupsy)
-                && starter.ActivateDescription == Util.GetStringId(CardId.Cupsy, 1);
+            bool cupsy = CupsySearch(starter);
             if (answer.IsActivateCode(CardId.EffectVeiler))
             {
                 // A second Veiler resolves before Called negates the name.
                 // Snatchy with a partner can Synchro away the target first.
-                bool snatchy = starter.IsActivateCode(CardId.Snatchy)
-                    && starter.ActivateDescription == Util.GetStringId(CardId.Snatchy, 0)
-                    && Enemy.GetMonsterCount() == 1;
+                bool snatchy = SnatchyPlacement(starter) && Enemy.GetMonsterCount() == 1;
                 if (Card.Id != CardId.EffectVeiler || Card.Location != CardLocation.Hand || Card == answer.RelatedCard
                     || !answer.Targets.Contains(target) || (!cupsy && !snatchy)
                     || (cupsy && Enemy.LifePoints > 100 && Enemy.HasInMonstersZone(CardId.Snatchy, notDisabled: true, faceUp: true)))
