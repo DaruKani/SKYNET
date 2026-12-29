@@ -951,6 +951,63 @@ internal static class VanquishSoulChecks
             "Prefer Borger unless Crow already provides DARK, then recover EARTH");
     }
 
+    private static void ContinueLocked(int lockId, bool disabled, bool rocksOnly = false, bool summoned = false)
+    {
+        var f = new Fixture();
+        f.Duel.Turn++;
+        f.Duel.Player = 1;
+        f.Duel.Phase = DuelPhase.BattleStep;
+        f.Duel.Fields[0].LifePoints = 1500;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        ClientCard spell = f.Put(Id.Continue, CardLocation.SpellZone);
+        spell.Position = (int)CardPosition.FaceDownDefence;
+        ClientCard target = f.Put(rocksOnly ? Id.Rocks : Id.Caesar, CardLocation.Grave);
+        if (summoned) typeof(ClientCard).GetProperty("ProcCompleted").SetValue(target, 1);
+        ClientCard lockCard = f.Put(lockId, lockId == Dyna ? CardLocation.MonsterZone : CardLocation.SpellZone, 0, 1);
+        if (disabled) typeof(ClientCard).GetProperty("Disabled").SetValue(lockCard, 1);
+        ClientCard attacker = lockId == Dyna ? lockCard : f.Put(Id.Mad, CardLocation.MonsterZone, 0, 1);
+        f.Duel.Fields[1].BattlingMonster = attacker;
+        f.Duel.Fields[0].UnderAttack = true;
+        Check(attacker.Attack == 1200, "The attack is survivable before paying 500 LP");
+        if (!disabled || rocksOnly && !summoned)
+        {
+            Check(f.Offer(spell, 0) < 0 && !f.AI.HaveSelectedCards(),
+                "Do not make 1200 damage lethal under a summon lock or with only an unsummoned Xyz in the graveyard");
+            return;
+        }
+        Check(f.Offer(spell, 0) == 0, "Use Continue when the visible summon lock is disabled");
+        spell.Position = (int)CardPosition.FaceUpAttack;
+        f.Begin(spell);
+        f.Duel.Fields[0].LifePoints -= 500;
+        Check(f.AI.OnSelectCard(new[] { target }, 1, 1, HintMsg.Target, false).Single() == target,
+            "Target the revivable fighter");
+        f.Duel.CurrentChainInfo[0].Targets.Add(target);
+        f.Duel.SolvingChainIndex = 1;
+        Check(f.AI.OnSelectOption(new[] { 1190, 1152 }) == 1, "Revive the defender after payment");
+    }
+
+    private static void ContinueBeforeBattle(bool disabled)
+    {
+        var f = new Fixture();
+        f.Duel.Turn++;
+        f.Duel.Player = 1;
+        f.Duel.Fields[0].LifePoints = 1500;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        ClientCard spell = f.Put(Id.Continue, CardLocation.SpellZone);
+        spell.Position = (int)CardPosition.FaceDownDefence;
+        ClientCard dyna = f.Put(Dyna, CardLocation.MonsterZone, 0, 1);
+        if (disabled) typeof(ClientCard).GetProperty("Disabled").SetValue(dyna, 1);
+        // Card Destruction discarded Borger before Dyna declared its attack.
+        f.Put(Id.Borger, CardLocation.Grave);
+        f.Put(Id.Crow, CardLocation.Grave);
+        f.Put(Id.HarpiesFeatherDuster, CardLocation.Grave);
+        f.Put(Id.Raigeki, CardLocation.Grave);
+        Check((f.Offer(spell, 0) == 0) == disabled,
+            "Preserve 1500 LP in Main Phase 1 when Dyna prevents a defender from reviving");
+    }
+
     private static void ContinueGuard()
     {
         var f = AfterSnowBlock(Id.Borger, false, false);
@@ -1736,6 +1793,14 @@ internal static class VanquishSoulChecks
         SnowReveals(false);
         SnowReveals(true);
         ContinueGuard();
+        ContinueBeforeBattle(false);
+        ContinueBeforeBattle(true);
+        ContinueLocked(Dyna, false);
+        ContinueLocked(Emptiness, false);
+        ContinueLocked(Dyna, true);
+        ContinueLocked(Emptiness, true);
+        ContinueLocked(Dyna, true, true);
+        ContinueLocked(Dyna, true, true, true);
         GraveLock(false, false, false);
         GraveLock(false, true, false);
         GraveLock(true, false, false);

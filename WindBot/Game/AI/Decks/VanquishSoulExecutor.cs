@@ -1334,10 +1334,28 @@ namespace WindBot.Game.AI.Decks
                 && (Duel.Phase == DuelPhase.Main2 || Duel.Phase == DuelPhase.End);
         }
 
+        private bool SummonLocked()
+        {
+            return Enemy.HasInSpellZone(CardId.VanitysEmptiness, true, true)
+                || Bot.HasInSpellZone(CardId.VanitysEmptiness, true, true)
+                || Enemy.HasInMonstersZone(new[] { CardId.FossilDyna, CardId.Kristya, CardId.VanitysFiend,
+                    CardId.VanitysRuler, CardId.Jowgen, CardId.LastWarrior }, notDisabled: true, faceUp: true);
+        }
+
+        private bool NeedsBlocker(int cost)
+        {
+            return Duel.Player == 1 && Duel.Phase <= DuelPhase.BattleStep && Bot.GetMonsterCount() == 0
+                && Enemy.GetFaceupMonsters().Where(c => c.IsAttack()).Sum(c => Math.Max(0, c.Attack))
+                    >= Bot.LifePoints - cost;
+        }
+
         private bool ContinueEffect()
         {
-            if (Bot.LifePoints <= 500 || !Ready() || Respond() || ValleyActive()
-                || DefaultCheckWhetherSpellActivateWillBeNegated(Card)) return false;
+            if (Bot.LifePoints <= 500 || !SpellEnabled(Card) || Respond() || ValleyActive()) return false;
+            // Under a summon lock the hand-only option can still be offered.
+            // Do not pay into lethal damage if nothing can actually defend.
+            if (NeedsBlocker(500) && (SummonLocked() || !Bot.Graveyard.Any(c =>
+                (Fighters.Contains(c.Id) || c.Id == CardId.Rocks) && c.IsCanRevive()))) return false;
             if (Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0
                 && link.IsActivateCode(CardId.Rock) && link.ActivateDescription == Util.GetStringId(CardId.Rock, 1)))
                 return false;
@@ -1382,12 +1400,8 @@ namespace WindBot.Game.AI.Decks
         // inflict the first 400 before the hand summon is offered.
         private bool SnowBlock()
         {
-            if (!LethalDirectAttack() || Enemy.LifePoints <= 400 || !Bot.Hand.Any(c => Fighters.Contains(c.Id))
-                || Enemy.HasInSpellZone(CardId.VanitysEmptiness, true, true)
-                || Bot.HasInSpellZone(CardId.VanitysEmptiness, true, true)) return false;
-            return !Enemy.HasInMonstersZone(new[] { CardId.FossilDyna, CardId.Kristya, CardId.VanitysFiend,
-                CardId.VanitysRuler, CardId.Jowgen, CardId.LastWarrior },
-                notDisabled: true, faceUp: true);
+            return LethalDirectAttack() && Enemy.LifePoints > 400 && !SummonLocked()
+                && Bot.Hand.Any(c => Fighters.Contains(c.Id));
         }
 
         public override CardPosition OnSelectPosition(int cardId, IList<CardPosition> positions)
@@ -1553,7 +1567,7 @@ namespace WindBot.Game.AI.Decks
                         && RevealCount(CardAttribute.Fire) > 0
                         || target.HasAttribute(CardAttribute.Fire) && RevealCount(CardAttribute.Fire) == 0
                         && RevealCount(CardAttribute.Dark) > 0);
-                bool add = !LethalDirectAttack() && (recoverColor || RecoverForSnow() && MissingReveal(target)
+                bool add = !NeedsBlocker(0) && (recoverColor || RecoverForSnow() && MissingReveal(target)
                     || Bot.MonsterZone.Take(5).All(c => c != null) || MaxxActive
                     || Duel.Player == 0 && Bot.GetMonsterCount() == 0 && !normalSpent && target != null
                         && target.Level <= 4 && (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2));
