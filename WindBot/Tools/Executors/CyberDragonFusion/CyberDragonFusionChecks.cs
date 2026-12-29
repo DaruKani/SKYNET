@@ -1078,6 +1078,104 @@ internal static class CyberDragonFusionChecks
             "Target the offered 2100 ATK Machine for the revived line");
     }
 
+    private static void RampageTargets(bool chain)
+    {
+        Start(2, Id.Herz, Id.Luminous, Id.AshBlossomJoyousSpring, Id.InfiniteImpermanence,
+            Id.EffectVeiler, Id.CalledByTheGrave);
+        ClientCard rampage;
+        bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == Id.Rampage));
+        duel.AddCard(CardLocation.SpellZone, 0, 1, 1, (int)CardPosition.FaceDownDefence);
+        duel.AddCard(CardLocation.SpellZone, 0, 1, 2, (int)CardPosition.FaceDownDefence);
+        ClientCard left = duel.Fields[1].SpellZone[1];
+        ClientCard right = duel.Fields[1].SpellZone[2];
+        ClientCard[] offered;
+        if (chain)
+        {
+            ClientCard luminous = LeaveHand(Id.Luminous, CardLocation.MonsterZone);
+            BeginLink(luminous, Id.Luminous * 16 + 1);
+            duel.SolvingChainIndex = 1;
+            ClientCard material = LeaveHand(Id.Herz, CardLocation.Grave);
+            duel.RemoveCard(CardLocation.MonsterZone, luminous, 0, luminous.Sequence);
+            duel.AddCard(CardLocation.Grave, luminous, 0, 0, luminous.Position, luminous.RawId);
+            ai.OnMove(luminous, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Grave);
+            rampage = Body(Id.Rampage, 2);
+            ai.OnMove(rampage, 0, (int)CardLocation.Extra, 0, (int)CardLocation.MonsterZone);
+            ai.OnChainSolved(1);
+            FinishChain();
+            // Both triggers are offered. Save Herz for the Core recovery after the mill.
+            Check(ai.OnSelectChain(new[] { material, rampage }, new[] { Id.Herz * 16 + 2, 0 },
+                new[] { false, false }, 32896) == 1, "Use Rampage first when Herz is also offered");
+            offered = new[] { left, right };
+        }
+        else
+        {
+            Body(Id.Wurm, 0);
+            Body(Id.Regulus, 1);
+            rampage = Body(Id.Rampage, 2);
+            ClientCard equip = LeaveHand(Id.Herz, CardLocation.SpellZone, 2);
+            Check(ai.OnSelectEffectYn(rampage, -1), "Accept Rampage's optional back row removal");
+            offered = new[] { equip, right, left };
+        }
+        BeginLink(rampage);
+        var targets = ai.OnSelectCard(offered, 1, 2, HintMsg.Destroy, false);
+        Check(targets.Count == 2 && targets.Contains(left) && targets.Contains(right) && !ai.HaveSelectedCards(),
+            chain ? "Target both unidentified opposing sets after the Luminous Fusion"
+                : "Select both reordered opposing sets and spare the equipped Herz");
+        duel.SolvingChainIndex = 1;
+        duel.RemoveCard(CardLocation.SpellZone, left, 1, left.Sequence);
+        duel.RemoveCard(CardLocation.SpellZone, right, 1, right.Sequence);
+        ai.OnChainSolved(1);
+        FinishChain();
+
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        menu.ActivableIndexes.Add(0);
+        menu.ActivableCards.Add(rampage);
+        menu.ActivableDescs.Add(0);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Use Rampage's ignition after clearing the back row");
+        BeginLink(rampage);
+        duel.SolvingChainIndex = 1;
+        ClientCard herz = Make(Id.Herz, CardLocation.Deck);
+        ClientCard core = Make(Id.Core, CardLocation.Deck);
+        ClientCard nachster = Make(Id.Nachster, CardLocation.Deck);
+        ClientCard light = Make(66664204, CardLocation.Deck); // Luminous Overframe
+        var sent = ai.OnSelectCard(new[] { nachster, core, light, herz }, 1, 2, HintMsg.ToGrave, false);
+        Check(sent.Count == 2 && sent.Contains(chain ? herz : nachster) && sent.Contains(chain ? core : light),
+            chain ? "Send Herz and Core for recovery" : "Send Luminous and Nachster for Nova");
+        ai.OnChainSolved(1);
+        FinishChain();
+    }
+
+    private static void RampageLimits()
+    {
+        Start(2, Id.Realm);
+        ClientCard rampage = Body(Id.Rampage, 2);
+        ClientCard realm = LeaveHand(Id.Realm, CardLocation.SpellZone);
+        Check(!ai.OnSelectEffectYn(rampage, -1)
+            && ai.OnSelectChain(new[] { rampage }, new[] { 0 }, new[] { false }, 0) == -1 && !ai.HaveSelectedCards(),
+            "Decline both trigger prompts when only our Realm could be destroyed");
+        duel.AddCard(CardLocation.SpellZone, 0, 1, 1, (int)CardPosition.FaceDownDefence);
+        ClientCard set = duel.Fields[1].SpellZone[1];
+        BeginLink(rampage);
+        Check(ai.OnSelectCard(new[] { realm, set }, 1, 2, HintMsg.Destroy, false).Single() == set,
+            "Leave the optional second target unused when it would be our Realm");
+        FinishChain();
+        duel.AddCard(CardLocation.SpellZone, 30241314, 1, 2, (int)CardPosition.FaceUpAttack); // Macro Cosmos
+        ClientCard macro = duel.Fields[1].SpellZone[2];
+        BeginLink(rampage);
+        var offered = new[] { set, realm, macro };
+        Check(ai.OnSelectCard(offered, 1, 1, HintMsg.Destroy, false).Single() == macro,
+            "Respect a one-target cap and remove the public floodgate first");
+        FinishChain();
+        Check(ai.OnSelectCard(offered, 1, 2, HintMsg.Destroy, false).Single() == set,
+            "A retired Rampage link cannot expand an unrelated destruction prompt");
+        ClientCard enemy = Make(Id.Rampage, CardLocation.MonsterZone);
+        enemy.Controller = 1;
+        BeginLink(enemy);
+        Check(ai.OnSelectCard(offered, 1, 2, HintMsg.Destroy, false).Single() == set,
+            "Leave an opposing Rampage link to normal selection");
+        FinishChain();
+    }
+
     private static void BudgetChecks()
     {
         Start(1, Id.Future, Id.Core);
@@ -1170,6 +1268,9 @@ internal static class CyberDragonFusionChecks
         CoreRecovery();
         CoreAfterNachster(false);
         CoreAfterNachster(true);
+        RampageTargets(true);
+        RampageTargets(false);
+        RampageLimits();
         BudgetChecks();
         Console.WriteLine("Passed {0} CyberDragonFusion checks.", checks);
         return 0;

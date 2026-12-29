@@ -1511,12 +1511,13 @@ namespace WindBot.Game.AI.Decks
 
         private bool RampageEffect()
         {
-            if (!Ready()) return false;
-            if (!AI.SelectingEffectYn) return true;
-            ClientCard spell = Util.GetBestEnemySpell();
-            if (spell == null) return false;
-            AI.SelectCard(spell);
-            return true;
+            if (!Ready() || Card.Location != CardLocation.MonsterZone) return false;
+            // Both effects have description zero. The Main Phase ignition mills,
+            // while either trigger prompt must have an opposing card to destroy.
+            if (!AI.SelectingEffectYn && CurrentTiming == -1 && Duel.CurrentChain.Count == 0
+                && Duel.MainPhase != null && Duel.MainPhase.ActivableCards.Contains(Card)) return true;
+            return Enemy.GetSpells().Concat(Enemy.GetFaceupMonsters().Where(c => c.HasType(CardType.Trap)))
+                .Any(c => c.IsFacedown() || !c.IsShouldNotBeTarget() && !c.IsShouldNotBeMonsterTarget());
         }
 
         private bool NovaEffect()
@@ -1763,6 +1764,19 @@ namespace WindBot.Game.AI.Decks
             if (source == CardId.Chimera && hint == HintMsg.ToGrave) return Prefer(cards, min, max, CardId.Wurm);
             if (source == CardId.Herz) return Prefer(cards, min, max, Grave(CardId.Core) && !Monster(CardId.Wurm) ? CardId.Core : CardId.Dragon, CardId.Dragon, CardId.Core);
             if (source == CardId.Wurm) return Prefer(cards, min, max, CardId.Realm, CardId.Emergency, CardId.Rev);
+            if (source == CardId.Rampage && hint == HintMsg.Destroy)
+            {
+                ChainInfo link = RouteLink();
+                if (Duel.SolvingChainIndex != 0 || link == null || link.ActivateLocation != CardLocation.MonsterZone
+                    || link.RelatedCard != Duel.GetCurrentChainCard()) return null;
+                // The offered maximum already reflects the number of materials.
+                // Face-down cards need only a public zone and controller.
+                var targets = cards.Where(c => c.Controller == 1 && (c.Location == CardLocation.SpellZone
+                    || c.Location == CardLocation.MonsterZone && c.IsFaceup() && c.HasType(CardType.Trap)))
+                    .Distinct().OrderByDescending(c => c.IsFaceup() && !c.IsDisabled() && c.IsFloodgate())
+                    .ThenByDescending(c => c.IsFaceup()).Take(max).ToList();
+                return targets.Count >= min && targets.Count > 0 ? targets : null;
+            }
             if (source == CardId.Rampage && hint == HintMsg.ToGrave)
             {
                 if (Monster(CardId.Knuckle) && Grave(CardId.Jizukiru) && Grave(CardId.Luminous))
