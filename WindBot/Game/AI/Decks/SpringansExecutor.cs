@@ -1755,6 +1755,16 @@ namespace WindBot.Game.AI.Decks
                 && Bot.HasInExtra(CardId.GungHo) && Bot.MonsterZone.Take(5).Count(c => c == null) >= freeZones;
         }
 
+        private bool CaptainFollowup(int freeZones)
+        {
+            return cheatedHost && !properHost && CanExtendWithKitt(freeZones)
+                && Body(CardId.Champion).Overlays.Contains(CardId.Merrymaker)
+                && !Hand(CardId.Regulus) && !GraveLocked() && !disconnected.IsCancellationRequested
+                && !enemyResolvedEffectIdList.Contains(_CardId.MaxxC)
+                && !enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos)
+                && !enemyResolvedEffectIdList.Contains(_CardId.MulcharmyPurulia);
+        }
+
         private bool SpringKittEffect()
         {
             if (!Ready()) return false;
@@ -1765,6 +1775,7 @@ namespace WindBot.Game.AI.Decks
             ClientCard rockey = Body(CardId.Rockey);
             if (spent.Contains(CardId.Tally) && rockey != null && LevelFourMaterial(rockey)
                 && CanExtendWithKitt(1) && !disconnected.IsCancellationRequested) return true;
+            if (spent.Contains(CardId.Tally) && Body(CardId.Captain) != null && CaptainFollowup(1)) return true;
             if (Field(CardId.Merrymaker) && !Field(CardId.GungHo)) return false;
             return Planned(Field(CardId.GungHo) || Field(CardId.Zexal) || !Field(CardId.Champion) && (Field(CardId.Rockey) || Field(CardId.Brothers)
                 || Field(CardId.Fraktall) && !Field(CardId.Bearbrumm) && TriFuel() < 2));
@@ -1982,11 +1993,21 @@ namespace WindBot.Game.AI.Decks
             bool grave = !GraveLocked();
             Func<ClientCard, bool> legal = c => bearLock ? c.Id == CardId.SpringKitt : SpringBody(c.Id);
             int available = Bot.Hand.Count(legal) + (grave ? Bot.Graveyard.Count(legal) : 0);
-            if (DefaultCheckWhetherBotCanSearch() && (!bearLock || Bot.HasInDeck(CardId.SpringKitt))) available++;
             var own = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Overlay).Distinct();
+            bool toGrave = grave && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Overlay);
+            // If Merry's mill was stopped, Captain can still enable Kitt
+            // from hand. Leave Merry attached to pay for Captain next turn.
+            if (min <= 1 && available == 0 && toGrave && Bot.GetMonsterCount() == 1
+                && champion.OverlayCount == 2 && champion.Overlays.Contains(CardId.Captain)
+                && Searchable(CardId.SpringKitt) && CaptainFollowup(2))
+            {
+                var captain = own.FirstOrDefault(c => c.IsCode(CardId.Captain) && c.OwnTargets.Contains(champion));
+                if (captain != null) return new List<ClientCard> { captain };
+            }
+            if (DefaultCheckWhetherBotCanSearch() && (!bearLock || Bot.HasInDeck(CardId.SpringKitt))) available++;
             var pick = TallyMaterials(own, c => c.Id, Math.Max(1, min), max,
                 Bot.MonsterZone.Take(5).Count(c => c == null), SingleSummonsOnly(), available, proper,
-                grave && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Overlay), bearLock);
+                toGrave, bearLock);
             return pick.Count > 0 && pick.Count >= min && pick.Count <= max ? pick : null;
         }
 
@@ -2074,6 +2095,9 @@ namespace WindBot.Game.AI.Decks
                         if (min == 1 && max == 1 && Body(CardId.Rockey) == null && Hand(CardId.SpringKitt)
                             && CanExtendWithKitt(2) && distinct.Any(c => c.IsCode(CardId.Rockey)))
                             return Prefer(distinct, min, max, CardId.Rockey);
+                        if (min == 1 && max == 1 && Hand(CardId.SpringKitt) && CaptainFollowup(2)
+                            && distinct.Count == 2 && distinct.Any(c => c.IsCode(CardId.Captain) && c.Location == CardLocation.Grave))
+                            return Prefer(distinct, min, max, CardId.Captain);
                         var group = Prefer(distinct, min, max, CardId.SpringKitt, CardId.Rockey,
                             CardId.Merrymaker, CardId.Brothers, CardId.Captain);
                         if (group != null) return group;
