@@ -1800,6 +1800,96 @@ internal static class SpringansChecks
             "Use Kitt and the revived " + body.Name + " for Gung-Ho after Magia");
     }
 
+    private static void TyrantBattle(string scenario)
+    {
+        const int tyrantId = 11443677, whiteDragon = 89631139, sifrId = 26268488, majestyId = 43219114;
+        Start(2);
+        ClientField enemy = duel.Fields[1];
+        ClientCard tyrant = Opponent(tyrantId, 0);
+        ClientCard sifr = scenario == "no Sifr" ? null : Opponent(sifrId, 1, true);
+        ClientCard ultimate = Opponent(89604813, 2, true);
+        bool grave = scenario == "grave" || scenario == "pass";
+        ClientCard safer = scenario == "pass" ? null
+            : Opponent(grave || scenario == "unknown" ? Id.Dragite : whiteDragon, 3, true);
+        if (grave) duel.AddCard(CardLocation.Grave, whiteDragon, 1, 0, (int)CardPosition.FaceUpAttack);
+        if (scenario == "unknown") duel.AddCard(CardLocation.Hand, 0, 1, 0, 0);
+        if (scenario != "no trap" && scenario != "replay")
+            duel.AddCard(CardLocation.Grave, majestyId, 1, enemy.Graveyard.Count, (int)CardPosition.FaceUpAttack);
+        if (scenario == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(tyrant, 1, null);
+        if (scenario == "disabled Sifr") typeof(ClientCard).GetProperty("Disabled").SetValue(sifr, 1, null);
+        if (scenario == "Necrovalley") duel.AddCard(CardLocation.SpellZone, Id.Necrovalley, 1, 5, (int)CardPosition.FaceUpAttack);
+        if (scenario == "full")
+            for (int i = 0; i < 5; i++) duel.AddCard(CardLocation.SpellZone, 0, 1, i, (int)CardPosition.FaceDownDefence);
+        if (scenario == "lethal") enemy.LifePoints = 100;
+        if (scenario == "survives") enemy.LifePoints = 101;
+        if (scenario == "spent" || scenario == "other copy" || scenario == "flip" || scenario == "new turn")
+            ResolveSetup(scenario == "other copy" ? Opponent(tyrantId, 4) : tyrant, 0);
+        if (scenario == "other copy")
+        {
+            ClientCard other = enemy.MonsterZone[4];
+            duel.RemoveCard(CardLocation.MonsterZone, other, 1, 4);
+            duel.AddCard(CardLocation.Grave, other, 1, enemy.Graveyard.Count, other.Position, other.Id);
+            ai.OnMove(other, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Grave);
+        }
+        if (scenario == "flip")
+        {
+            int before = tyrant.Position;
+            tyrant.Position = (int)CardPosition.FaceDownDefence;
+            ai.OnPosChange(tyrant, before, tyrant.Position);
+            tyrant.Position = before;
+            ai.OnPosChange(tyrant, (int)CardPosition.FaceDownDefence, before);
+        }
+        if (scenario == "new turn")
+        {
+            duel.Turn = 4;
+            ai.OnNewTurn();
+        }
+        duel.AddCard(CardLocation.SpellZone, Id.Golgonda, 0, 5, (int)CardPosition.FaceUpAttack);
+        ClientCard gung = Body(Id.GungHo, 1);
+        typeof(ClientCard).GetProperty("Attack").SetValue(gung, gung.Attack + 1000, null);
+        duel.Phase = DuelPhase.BattleStep;
+        ai.OnNewPhase();
+        duel.BattlePhase.CanMainPhaseTwo = true;
+        if (scenario == "stock" || scenario == "reversed")
+        {
+            duel.BattlePhase.AttackableCards.Add(Body(Id.Champion, 0));
+            duel.BattlePhase.AttackableCards.Add(Body(Id.Regulus, 2));
+        }
+        duel.BattlePhase.AttackableCards.Add(gung);
+        for (int i = 0; i < duel.BattlePhase.AttackableCards.Count; i++)
+            duel.BattlePhase.AttackableCards[i].ActionIndex[(int)BattlePhaseAction.BattleAction.Attack] = i;
+        BattlePhaseAction attack = ai.OnSelectBattleCmd(duel.BattlePhase);
+        if (scenario == "pass")
+        {
+            Check(attack.Action == BattlePhaseAction.BattleAction.ToMainPhaseTwo,
+                "Pass when the only winning attack would let Tyrant set Majesty");
+            return;
+        }
+        Check(attack.Action == BattlePhaseAction.BattleAction.Attack && duel.BattlePhase.AttackableCards[attack.Index] == gung,
+            "Lead with Golgonda's 3500 ATK Gung-Ho, " + scenario);
+        if (scenario == "replay") duel.AddCard(CardLocation.Grave, majestyId, 1, 0, (int)CardPosition.FaceUpAttack);
+        if (scenario == "cancel" || scenario == "mandatory")
+        {
+            var forced = ai.OnSelectCard(new[] { tyrant }, 1, 1, HintMsg.AttackTarget, scenario == "cancel");
+            if (scenario == "mandatory") Check(forced.Single() == tyrant, "Respect the only mandatory attack target");
+            else Check(forced.Count == 0 && ai.OnSelectBattleCmd(duel.BattlePhase).Action == BattlePhaseAction.BattleAction.ToMainPhaseTwo,
+                "Cancel the newly restricted attack once without retrying it");
+            return;
+        }
+        bool avoid = scenario == "stock" || scenario == "reversed" || scenario == "survives" || scenario == "grave"
+            || scenario == "other copy" || scenario == "flip" || scenario == "new turn" || scenario == "replay";
+        var offers = new[] { tyrant, ultimate, sifr, safer }.Where(c => c != null).ToList();
+        if (scenario == "reversed") offers.Reverse();
+        Check(ai.OnSelectCard(offers, 1, 1, HintMsg.AttackTarget, true).Single() == (avoid ? safer : tyrant),
+            (avoid ? "Avoid resetting Majesty" : "Keep the winning attack on Tyrant") + ", " + scenario);
+        if (scenario != "stock") return;
+        duel.BattlePhase.AttackableCards.Remove(gung);
+        gung.Attacked = true;
+        Check(ai.OnSelectBattleCmd(duel.BattlePhase).Action == BattlePhaseAction.BattleAction.Attack
+            && ai.OnSelectCard(offers, 1, 1, HintMsg.AttackTarget, true).Single() == safer,
+            "Follow up on the same 2500 DEF Blue-Eyes after Sifr protected it once");
+    }
+
     private static void TallyRecovery()
     {
         foreach (int loaded in new[] { 1, 2, 0 })
@@ -2878,6 +2968,10 @@ internal static class SpringansChecks
         foreach (int material in new[] { Id.Captain, Id.Rockey, Id.Brothers }) MagiaWindow("discard", material);
         GolgondaAttachment("early");
         GolgondaAttachment("fallback");
+        foreach (string scenario in new[] { "no Sifr", "no trap", "disabled", "disabled Sifr", "unknown", "spent", "full",
+            "Necrovalley", "lethal", "stock", "reversed", "survives", "grave", "other copy", "flip", "new turn",
+            "replay", "cancel", "mandatory", "pass" })
+            TyrantBattle(scenario);
         Console.WriteLine("Passed {0} Springans checks.", checks);
         return 0;
     }

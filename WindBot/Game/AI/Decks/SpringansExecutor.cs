@@ -59,6 +59,10 @@ namespace WindBot.Game.AI.Decks
             public const int Qixing = 47710198; // Swordsoul Sinister Sovereign - Qixing Longyuan
             public const int Chengying = 96633955; // Swordsoul Supreme Sovereign - Chengying
             public const int Magia = 12381100; // Dragon Master Magia
+            public const int Tyrant = 11443677; // Blue-Eyes Tyrant Dragon
+            public const int Sifr = 26268488; // Stardust Sifr Divine Dragon
+            public const int Majesty = 43219114; // Majesty of the White Dragons
+            public const int BlueEyes = 89631139; // Blue-Eyes White Dragon
         }
 
         private static readonly int[] MainList =
@@ -106,6 +110,7 @@ namespace WindBot.Game.AI.Decks
         private Plan choice;
         private Step expected;
         private readonly HashSet<ClientCard> hosts = new HashSet<ClientCard>();
+        private readonly HashSet<ClientCard> spentTyrants = new HashSet<ClientCard>();
         private readonly HashSet<int> spent = new HashSet<int>();
         private bool normalUsed, fieldUsed, bearLock, hammerLock, bearUsed, springUsed;
         private bool enemyChixiaoUsed, enemyDragiteUsed, enemyChengyingUsed;
@@ -970,6 +975,7 @@ namespace WindBot.Game.AI.Decks
             pendingGolgondaCost = null;
             gungHoRegulus = null;
             spent.Clear();
+            spentTyrants.Clear();
             hosts.Clear();
             expected = null;
             RetireMenu();
@@ -1022,12 +1028,20 @@ namespace WindBot.Game.AI.Decks
             int currentControler, int currentLocation)
         {
             base.OnMove(card, previousControler, previousLocation, currentControler, currentLocation);
+            if (previousLocation == (int)CardLocation.MonsterZone
+                && currentLocation != (int)CardLocation.MonsterZone) spentTyrants.Remove(card);
             if (previousControler != 0 || previousLocation != (int)CardLocation.MonsterZone || card == null
                 || currentControler == 0 && currentLocation == (int)CardLocation.MonsterZone) return;
             hosts.Remove(card);
             if (card.Id == CardId.Champion) properHost = cheatedHost = false;
             if (cheatedMerry == card && currentLocation != (int)CardLocation.Overlay) cheatedMerry = null;
             if (properMerry == card && currentLocation != (int)CardLocation.Overlay) properMerry = null;
+        }
+
+        public override void OnPosChange(ClientCard card, int previousPosition, int currentPosition)
+        {
+            base.OnPosChange(card, previousPosition, currentPosition);
+            if ((currentPosition & (int)CardPosition.FaceDown) != 0) spentTyrants.Remove(card);
         }
 
         public override void OnChaining(int player, ClientCard card)
@@ -1083,6 +1097,10 @@ namespace WindBot.Game.AI.Decks
                 int id = link.ActivateId;
                 if (link.ActivatePlayer == 0 && CanAttach(id)
                     && link.ActivateDescription == Util.GetStringId(id, id == CardId.Captain ? 0 : 1)) spent.Add(id);
+                if (link.ActivatePlayer == 1 && id == CardId.Tyrant && link.ActivateLocation == CardLocation.MonsterZone
+                    && link.ActivateDescription == Util.GetStringId(id, 0)
+                    && link.RelatedCard.Location == CardLocation.MonsterZone && link.RelatedCard.IsFaceup())
+                    spentTyrants.Add(link.RelatedCard);
             }
             hammerForShuraig = null;
             gungHoRegulus = null;
@@ -1178,6 +1196,25 @@ namespace WindBot.Game.AI.Decks
                 || attackers.Any(c => BestVictim(c, Enemy.GetFaceupMonsters()) != null);
         }
 
+        private bool TyrantCanResetMajesty(ClientCard defender)
+        {
+            // Sifr can keep Tyrant on the board through a winning attack.
+            // Check the visible trap and its fuel before giving Tyrant a battle.
+            return Duel.Player == 0 && defender != null && defender.Controller == 1 && defender.IsFaceup()
+                && defender.IsCode(CardId.Tyrant) && !spentTyrants.Contains(defender)
+                && !DefaultCheckWhetherCardIsNegated(defender) && !GraveLocked()
+                && Enemy.GetFaceupMonsters().Any(c => c.IsCode(CardId.Sifr) && !DefaultCheckWhetherCardIsNegated(c))
+                && Enemy.SpellZone.Take(5).Any(c => c == null) && Enemy.HasInGraveyard(CardId.Majesty)
+                && Enemy.GetFaceupMonsters().Concat(Enemy.Graveyard).Any(c => c.CurrentCode == CardId.BlueEyes);
+        }
+
+        public override bool OnPreBattleBetween(ClientCard attacker, ClientCard defender)
+        {
+            if (!base.OnPreBattleBetween(attacker, defender)) return false;
+            return defender.IsAttack() && attacker.RealPower - defender.RealPower >= Enemy.LifePoints
+                || !TyrantCanResetMajesty(defender);
+        }
+
         private ClientCard BestVictim(ClientCard attacker, IList<ClientCard> legal)
         {
             foreach (var target in legal.Where(c => c.Controller == 1 && c.IsFaceup() && c.IsAttack())
@@ -1211,6 +1248,17 @@ namespace WindBot.Game.AI.Decks
             ClientCard preferred, IList<ClientCard> legalTargets, bool cancelable)
         {
             var target = attacker == null ? null : BestVictim(attacker, legalTargets);
+            if (target == null && attacker != null && TyrantCanResetMajesty(preferred))
+            {
+                foreach (var other in legalTargets.Where(c => c.Controller == 1 && c.IsFaceup()).OrderByDescending(GetBattleTargetPower))
+                {
+                    attacker.RealPower = attacker.GetAttackPower();
+                    other.RealPower = GetBattleTargetPower(other);
+                    if (OnPreBattleBetween(attacker, other) && attacker.RealPower > other.RealPower)
+                        return new List<ClientCard> { other };
+                }
+                if (cancelable) return new List<ClientCard>();
+            }
             return target == null ? base.OnSelectLegalAttackTarget(attacker, preferred, legalTargets, cancelable)
                 : new List<ClientCard> { target };
         }
