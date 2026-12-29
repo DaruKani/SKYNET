@@ -226,19 +226,24 @@ namespace WindBot.Game.AI.Decks
             if (card == _battleCooky && (currentControler != 0 || previousLocation != currentLocation
                 || currentLocation != (int)CardLocation.MonsterZone))
                 _battleCooky = null;
+            ChainInfo link = Duel.GetCurrentSolvingChainInfo();
             if (currentControler == 0 && currentLocation == (int)CardLocation.MonsterZone && previousLocation != currentLocation)
             {
                 _summonCount++;
-                // A Synchro effect can give Cooky a destruction choice.
-                // Only a proven ordinary hand summon gets the ATK-only plan.
-                if (card != null && card.Id == CardId.Cooky && previousControler == 0
-                    && previousLocation == (int)CardLocation.Hand && Duel.SolvingChainIndex == 0
-                    && Duel.CurrentChain.Count == 0)
-                    _battleCooky = card;
+                if (card != null && card.Id == CardId.Cooky && previousControler == 0)
+                {
+                    // A Spell can revive Cooky from the same graveyard as a Way,
+                    // but only the Synchro effect grants the destruction choice.
+                    bool fromHand = previousLocation == (int)CardLocation.Hand
+                        && Duel.SolvingChainIndex == 0 && Duel.CurrentChain.Count == 0;
+                    bool fromSpell = link != null && link.ActivatePlayer == 0 && !Duel.IsCurrentSolvingChainNegated()
+                        && link.IsActivateCode(CardId.Mignon, CardId.Surprise, CardId.OneForOne);
+                    if (fromHand || fromSpell)
+                        _battleCooky = card;
+                }
             }
             if (card == _noDirectAttack && currentLocation != (int)CardLocation.MonsterZone)
                 _noDirectAttack = null;
-            ChainInfo link = Duel.GetCurrentSolvingChainInfo();
             if (currentControler == 0 && currentLocation == (int)CardLocation.MonsterZone
                 && link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Surprise))
                 _noDirectAttack = card;

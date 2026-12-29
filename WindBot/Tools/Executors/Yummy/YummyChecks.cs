@@ -83,9 +83,14 @@ internal static class YummyChecks
 
     private static void Chain(ClientCard card, int offset)
     {
+        ChainWithDescription(card, card.Id * 16 + offset);
+    }
+
+    private static void ChainWithDescription(ClientCard card, int description)
+    {
         ai.OnChaining(card, card.Controller);
         duel.CurrentChain.Add(card);
-        duel.CurrentChainInfo.Add(new ChainInfo(card, card.Controller, card.Id * 16 + offset));
+        duel.CurrentChainInfo.Add(new ChainInfo(card, card.Controller, description));
         duel.LastChainPlayer = card.Controller;
     }
 
@@ -1260,6 +1265,57 @@ internal static class YummyChecks
         }
     }
 
+    private static void CookySpellSummons()
+    {
+        const int OneForOne = 2295440, Nibiru = 27204311, DracoBerserker = 5041348, UltimateDragon = 23995346;
+        foreach (int id in new[] { Mignon, Surprise, OneForOne })
+        {
+            foreach (bool fromHand in new[] { false, true })
+            {
+                if (id == Mignon && fromHand)
+                    continue;
+                Start(Nibiru, Snatchy);
+                duel.Turn = 3;
+                ai.OnNewPhase();
+                Idle(true);
+                var small = duel.Fields[1].MonsterZone[0] = Card(DracoBerserker, CardLocation.MonsterZone, 1);
+                var large = duel.Fields[1].MonsterZone[1] = Card(UltimateDragon, CardLocation.MonsterZone, 1);
+                large.Sequence = 1;
+                int zone = id == Mignon ? 5 : 0;
+                var spell = bot.SpellZone[zone] = Card(id, CardLocation.SpellZone);
+                spell.Sequence = zone;
+                CardLocation from = fromHand ? CardLocation.Hand : id == OneForOne ? CardLocation.Deck : CardLocation.Grave;
+                if (id == OneForOne)
+                    ChainWithDescription(spell, fromHand ? -1 : 0);
+                else
+                    Chain(spell, id == Mignon ? 1 : 0);
+                if (!fromHand)
+                {
+                    // The newest link is not the Spell summoning Cooky.
+                    Chain(Card(23434538, CardLocation.Grave, 1), 0);
+                    duel.SolvingChainIndex = 2;
+                    ai.OnChainSolved(2);
+                }
+                duel.SolvingChainIndex = 1;
+                var cooky = bot.MonsterZone[2] = Card(Cooky, CardLocation.MonsterZone);
+                cooky.Sequence = 2;
+                ai.OnMove(cooky, 0, (int)from, 0, (int)CardLocation.MonsterZone);
+                cooky.IsSpecialSummoned = true;
+                Finish();
+
+                Chain(cooky, 1);
+                var offers = fromHand ? new[] { small, large } : new[] { large, small };
+                Check(Select(HintMsg.Target, 1, 1, offers).Single() == small,
+                    "Cooky opens a winning Nibiru attack after " + id + " from " + from);
+                Finish();
+                Check(ai.Executor.OnSelectBattleDirectAttack(cooky, true) == (id != Surprise),
+                    "only Surprise prevents Cooky's direct attack");
+                ai.OnNewTurn();
+                Check(ai.Executor.OnSelectBattleDirectAttack(cooky, true), "Surprise restriction expires for Cooky");
+            }
+        }
+    }
+
     private static void CookyProtection()
     {
         const int Phantasmal = 7894706, Beelzeus = 8763963, UltimateFalcon = 86221741;
@@ -1507,6 +1563,7 @@ internal static class YummyChecks
             BounceAfterCookyWay();
             CookyAttackTarget();
             CookySummonSources();
+            CookySpellSummons();
             CookyProtection();
             CookyDestructionChoice();
             SpentWay();
