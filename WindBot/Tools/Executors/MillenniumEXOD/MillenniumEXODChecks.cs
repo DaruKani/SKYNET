@@ -1020,6 +1020,33 @@ internal static class MillenniumEXODChecks
             "After Temple's ignition was spent, do not prioritize a replacement Field Spell");
     }
 
+    // One active Incarnate and a face-up Shield to destroy. The opposing
+    // continuous Trap is public, and its controller can afford Order's upkeep.
+    private static void EndPhaseDisruption(int life, int floodgate, bool disabled, bool reverse)
+    {
+        const int order = 61740673, decree = 51452091;
+        Start(4, Shield);
+        duel.Player = 1;
+        duel.Phase = DuelPhase.End;
+        ai.OnNewPhase();
+        bot.LifePoints = life;
+        var body = Move(bot.ExtraDeck[0], CardLocation.MonsterZone);
+        Move(InHand(Shield), CardLocation.SpellZone);
+        if (floodgate != 0) Update(Make(floodgate, CardLocation.SpellZone, 0, 1), disabled);
+        Link(body, Desc(Incarnate, 2));
+        duel.SolvingChainIndex = 1;
+        var choices = new[] { FromDeck(Fires), FromDeck(Blaze) };
+        if (reverse) Array.Reverse(choices);
+
+        bool spellNegated = floodgate == order && !disabled;
+        bool trapNegated = floodgate == decree && !disabled;
+        int expected = life > 1000 && !spellNegated && (life <= 2000 || trapNegated) ? Blaze : Fires;
+        var result = ai.OnSelectCard(choices, 1, 1, HintMsg.Set, false);
+        string gate = floodgate == 0 ? "no disruption" : NamedCard.Get(floodgate).Name + (disabled ? " disabled" : " active");
+        Check(result.Single() == choices.Single(c => c.Id == expected) && !ai.HaveSelectedCards(),
+            "Choose " + NamedCard.Get(expected).Name + " at " + life + " LP with " + gate + ", reverse=" + reverse);
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -1104,6 +1131,18 @@ internal static class MillenniumEXODChecks
             LoneStarter(starter, true);
         }
         TemplePriorityControls();
+        foreach (bool reverse in new[] { false, true })
+        {
+            foreach (int life in new[] { 1000, 1001, 2000, 2001 })
+            {
+                EndPhaseDisruption(life, 0, false, reverse);
+                foreach (int gate in new[] { 61740673, 51452091 })
+                {
+                    EndPhaseDisruption(life, gate, false, reverse);
+                    EndPhaseDisruption(life, gate, true, reverse);
+                }
+            }
+        }
         Console.WriteLine("Passed {0} MillenniumEXOD checks.", passed);
         return 0;
     }

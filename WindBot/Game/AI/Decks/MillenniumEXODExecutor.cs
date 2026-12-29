@@ -491,7 +491,18 @@ namespace WindBot.Game.AI.Decks
             return 4;
         }
 
-        private bool NeedBlazeNextTurn()
+        private int EndPhaseSet()
+        {
+            // Only a face-up, enabled floodgate is evidence about the next
+            // activation. If neither choice is clearly live, keep the usual order.
+            var active = Enemy.GetSpells().Concat(Bot.GetSpells()).Where(c => c.IsFaceup() && !c.IsDisabled());
+            bool order = active.Any(c => c.IsCode(_CardId.ImperialOrder));
+            bool decree = active.Any(c => c.IsCode(_CardId.RoyalDecreel));
+            if (order && !decree) return CardId.Fires;
+            return Bot.HasInSpellZone(CardId.Fires) || NeedBlazeNextTurn(decree && !order) ? CardId.Blaze : CardId.Fires;
+        }
+
+        private bool NeedBlazeNextTurn(bool firesBlocked)
         {
             if (Duel.Player != 1 || Duel.Phase != DuelPhase.End || Bot.HasInHandOrInSpellZone(CardId.Blaze))
                 return false;
@@ -499,9 +510,9 @@ namespace WindBot.Game.AI.Decks
             var bosses = monsters.Where(c => c.IsCode(CardId.Exodia) && !c.IsDisabled()).ToList();
             int upkeep = 1000 * bosses.Count;
             int nextLife = Bot.LifePoints - upkeep;
-            // Prioritize a finish only when we can survive exactly one more
-            // Standby. An empty field may already be lethal without halving LP.
-            if (nextLife <= 0 || nextLife > upkeep || bosses.All(_piercing.Contains)) return false;
+            // With more than one Standby left, normally keep the sweep. If
+            // Decree blocks it, Blaze can instead clear the opposing back row.
+            if (nextLife <= 0 || nextLife > upkeep && !firesBlocked || bosses.All(_piercing.Contains)) return false;
             if (Enemy.IsFieldEmpty() && monsters.Where(c => c.IsAttack()).Sum(c => c.Attack)
                 + nextLife * bosses.Count >= Enemy.LifePoints) return false;
 
@@ -543,7 +554,7 @@ namespace WindBot.Game.AI.Decks
                 return cards.OrderByDescending(c => c.IsCode(CardId.Exodia)).Take(1).ToList();
             if (link.IsActivateCode(CardId.Exodia) && hint == HintMsg.Set)
             {
-                int preferred = Bot.HasInSpellZone(CardId.Fires) || NeedBlazeNextTurn() ? CardId.Blaze : CardId.Fires;
+                int preferred = EndPhaseSet();
                 return cards.OrderByDescending(c => c.IsCode(preferred)).Take(1).ToList();
             }
             if (link.IsActivateCode(CardId.Blaze) && hint == HintMsg.Faceup)
