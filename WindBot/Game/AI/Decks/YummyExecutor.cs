@@ -79,6 +79,7 @@ namespace WindBot.Game.AI.Decks
         private readonly HashSet<int> _enemyReturnedWays = new HashSet<int>();
         private readonly HashSet<int> _usedTriggers = new HashSet<int>();
         private bool _surpriseRevived, _surpriseBounced, _surpriseReturned;
+        private bool _mignonRecycleUsed;
         private int _surpriseOption;
         private ClientCard _noDirectAttack, _battleCooky;
 
@@ -210,6 +211,8 @@ namespace WindBot.Game.AI.Decks
             }
             if (link.IsActivateCode(CardId.Mignon) && link.ActivateDescription == Util.GetStringId(CardId.Mignon, 1))
                 _usedTriggers.Add(CardId.Mignon);
+            if (link.IsActivateCode(CardId.Mignon) && link.ActivateDescription == Util.GetStringId(CardId.Mignon, 2))
+                _mignonRecycleUsed = true;
             // A Way returns to the Extra Deck as its cost. Its two limits
             // are independent, and a negated activation still consumes a use.
             if (link.IsActivateCode(Ways) && link.ActivateDescription == Util.GetStringId(link.ActivateId, 1))
@@ -238,6 +241,7 @@ namespace WindBot.Game.AI.Decks
             _summonCount = 0;
             _handSpecials.Clear();
             _surpriseBounced = _surpriseRevived = _surpriseReturned = false;
+            _mignonRecycleUsed = false;
             _surpriseOption = 0;
             _noDirectAttack = _battleCooky = null;
             _usedTriggers.Clear();
@@ -510,6 +514,7 @@ namespace WindBot.Game.AI.Decks
             public int FieldSpell, Summons, Draws, Risk, Breaks, FlipTargets, Life;
             public int PairDefense = -1;
             public bool Normal, Battle, DirectLocked, Search, NoSpecial, NoGrave, NoHandGrave, NoSpellGrave;
+            public bool NoHandSpellGrave, MignonRecycleUsed;
             public bool Revived, Bounced, CatReturned, ElfUsed, SkillDrain, GraveLocked, CanLinkElf, HeraldCalledNextTurn;
             public bool Maxx, Fuwalos, Purulia, Nyalus, ThreateningMonster;
 
@@ -655,6 +660,8 @@ namespace WindBot.Game.AI.Decks
                 NoGrave = BanishMaterials(),
                 NoSpellGrave = DefaultCheckWhetherBotWillBeBanished(CardType.Spell, CardLocation.SpellZone),
                 NoHandGrave = DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand),
+                NoHandSpellGrave = DefaultCheckWhetherBotWillBeBanished(CardType.Spell, CardLocation.Hand),
+                MignonRecycleUsed = _mignonRecycleUsed,
                 GraveLocked = Enemy.HasInSpellZone(CardId.Necrovalley, true, true),
                 SkillDrain = Enemy.HasInSpellZone(_CardId.SkillDrain, true, true),
                 HeraldCalledNextTurn = HeraldSuppressedNextTurn(),
@@ -988,6 +995,11 @@ namespace WindBot.Game.AI.Decks
                 return 17;
             if (Starters.Contains(id))
                 return s.Hand.Any(h => h != id && h != CardId.Marshmao && Starters.Contains(h)) ? 5 : 90;
+            // A spare Mignon can restock both spent Snatchys once the last
+            // copy leaves the Extra Deck. Its revival has a separate limit.
+            if (id == CardId.Mignon && s.Mignon && !s.MignonRecycleUsed && !s.GraveLocked
+                && !s.NoHandSpellGrave && !s.Suppressed.Contains(id) && s.Grave.Count(i => i == CardId.Snatchy) >= 2)
+                return 9;
             if (id == CardId.Engage || id == CardId.Drones || id == CardId.Mignon || id == CardId.Acroquey
                 || id == CardId.Assist || id == CardId.Fuwalos || id == CardId.OneForOne)
                 return 10;
@@ -1022,7 +1034,8 @@ namespace WindBot.Game.AI.Decks
                     || id == CardId.Nibiru || id == CardId.CalledByTheGrave);
             action.Cost = preserve ? CardId.Marshmao : s.Hand.OrderBy(id => DiscardPrice(s, id)).First();
             s.Hand.Remove(action.Cost);
-            Send(s, action.Cost, s.NoHandGrave || (s.Live(CardId.Herald) && s.Printed[action.Cost].Effect));
+            Send(s, action.Cost, action.Cost == CardId.Mignon ? s.NoHandSpellGrave
+                : s.NoHandGrave || (s.Live(CardId.Herald) && s.Printed[action.Cost].Effect));
             return true;
         }
 
@@ -2284,6 +2297,11 @@ namespace WindBot.Game.AI.Decks
                 return Bot.Hand.Any(h => h != c && h.IsCode(CardId.Cupsy, CardId.Cooky, CardId.Lollipo)) ? 5 : 90;
             if (c.Id == CardId.Marshmao)
                 return 80;
+            if (c.Id == CardId.Mignon && Bot.HasInSpellZone(CardId.Mignon, true, true) && !_mignonRecycleUsed
+                && !Enemy.HasInSpellZone(CardId.Necrovalley, true, true) && !DefaultCheckWhetherCardIdIsNegated(c.Id)
+                && !DefaultCheckWhetherBotWillBeBanished(CardType.Spell, CardLocation.Hand)
+                && Bot.Graveyard.Count(g => g.Id == CardId.Snatchy) >= 2)
+                return 9;
             if (c.IsCode(CardId.Engage, CardId.Drones, CardId.Mignon, CardId.Acroquey, CardId.Assist, CardId.Fuwalos, CardId.OneForOne))
                 return 10;
             return 20;

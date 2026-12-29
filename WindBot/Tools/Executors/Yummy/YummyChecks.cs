@@ -2257,6 +2257,123 @@ internal static class YummyChecks
         }
     }
 
+    private static void SpareMignonDiscard()
+    {
+        const int Fuwalos = 42141493, Necrovalley = 47355498, MacroCosmos = 30241314, Nibiru = 27204311;
+        foreach (bool planned in new[] { true, false })
+        {
+            foreach (string state in new[] { "Fuwalos first", "Mignon first", "duplicate", "absent offer", "one Snatchy",
+                "no field copy", "unused revival", "spent recycling", "Necrovalley", "Macro Cosmos", "Herald" })
+            {
+                string path = state + (planned ? " planned" : " fallback");
+                Start(Snatchy, Cupsy);
+                duel.Turn = 4;
+                ai.OnNewTurn();
+                ai.OnNewPhase();
+                if (!planned)
+                    ((System.Threading.CancellationTokenSource)PlannerField("_lifetime")).Cancel();
+                var enemy = duel.Fields[1];
+                enemy.MonsterZone[0] = Card(Nibiru, CardLocation.MonsterZone, 1);
+                bool reverse = state == "Mignon first";
+                DrawHand(reverse ? Mignon : Fuwalos, reverse ? Fuwalos : Mignon, Surprise, Cupsy, Mignon);
+                bot.Hand.RemoveAt(4);
+                bot.Hand.RemoveAt(3);
+                if (state == "duplicate")
+                    bot.Hand.Add(Card(Fuwalos, CardLocation.Hand));
+                var spare = bot.Hand.Single(c => c.Id == Mignon);
+                var mignon = bot.SpellZone[5] = Card(Mignon, CardLocation.SpellZone);
+                mignon.Sequence = 5;
+                var snatchy = bot.MonsterZone[5] = bot.MonsterZone[0];
+                snatchy.Sequence = 5;
+                bot.MonsterZone[0] = null;
+                var cupsy = bot.MonsterZone[1];
+                bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == Snatchy));
+                if (state != "one Snatchy")
+                {
+                    var spent = bot.ExtraDeck.First(c => c.Id == Snatchy);
+                    bot.ExtraDeck.Remove(spent);
+                    duel.AddCard(CardLocation.Grave, spent, 0, 0, (int)CardPosition.FaceUpAttack, Snatchy);
+                }
+                if (state == "spent recycling")
+                {
+                    Chain(Card(Mignon, CardLocation.Grave), 2);
+                    Finish(true);
+                }
+                Chain(Card(Marshmao, CardLocation.Hand), 0);
+                Finish(true);
+                Chain(Card(Cooky, CardLocation.MonsterZone), 1);
+                Finish(true);
+                duel.LastSummonPlayer = 0;
+                ai.OnSummoning();
+                Chain(snatchy, 0);
+                Finish();
+                if (state != "unused revival")
+                {
+                    Chain(mignon, 1);
+                    Finish();
+                }
+                Chain(cupsy, 1);
+                Finish();
+                if (state == "no field copy")
+                    bot.SpellZone[5] = null;
+                if (state == "Necrovalley")
+                    enemy.SpellZone[5] = Card(Necrovalley, CardLocation.SpellZone, 1);
+                if (state == "Herald")
+                    enemy.MonsterZone[1] = Card(Herald, CardLocation.MonsterZone, 1);
+                Check(Special(true, CupsyWay) == CupsyWay && (PlannerField("_pending") != null) == planned,
+                    "commit the offered Cupsy Way in " + path);
+                var materials = Select(HintMsg.SynchroMaterial, 2, 2, snatchy, cupsy);
+                ai.CleanSelectMaterials();
+                foreach (var card in materials)
+                {
+                    bot.MonsterZone[card.Sequence] = null;
+                    duel.AddCard(CardLocation.Grave, card, 0, 0, (int)CardPosition.FaceUpAttack, card.Id);
+                    ai.OnMove(card, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Grave);
+                }
+                bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == CupsyWay));
+                var way = bot.MonsterZone[0] = Card(CupsyWay, CardLocation.MonsterZone);
+                ai.OnMove(way, 0, (int)CardLocation.Extra, 0, (int)CardLocation.MonsterZone);
+                Chain(way, 0);
+                if (state == "Macro Cosmos")
+                {
+                    ChainWithDescription(enemy.SpellZone[0] = Card(MacroCosmos, CardLocation.SpellZone, 1), 0);
+                    duel.SolvingChainIndex = 2;
+                    ai.OnChainSolved(2);
+                }
+                duel.SolvingChainIndex = 1;
+                var pair = Select(HintMsg.AddToHand, 2, 2, Card(Cupsy, CardLocation.Deck),
+                    Card(Cooky, CardLocation.Deck), Card(Marshmao, CardLocation.Deck));
+                Check(pair.Any(c => c.Id == Cooky) && pair.Any(c => c.Id == Marshmao), "search before discard in " + path);
+                foreach (var card in pair)
+                    duel.AddCard(CardLocation.Hand, card, 0, 0, (int)CardPosition.FaceUpAttack, card.Id);
+                var offers = bot.Hand.Where(c => state != "absent offer" || c != spare).ToArray();
+                var discard = Select(HintMsg.Discard, 1, 1, offers).Single();
+                bool recycle = state == "Fuwalos first" || reverse || state == "unused revival" || state == "Herald";
+                Check(recycle ? discard == spare : discard.Id == Fuwalos, "break only the live Mignon discard tie in " + path);
+                if (!recycle)
+                    continue;
+                bot.Hand.Remove(discard);
+                duel.AddCard(CardLocation.Grave, discard, 0, 0, (int)CardPosition.FaceUpAttack, Mignon);
+                Finish();
+                Check(bot.Graveyard.Count(c => c.Id == Snatchy) == 2 && bot.HasInExtra(Snatchy),
+                    "two spent Snatchy with one remaining in " + path);
+                // Later in the line the final Snatchy also becomes Synchro material.
+                var last = bot.ExtraDeck.Single(c => c.Id == Snatchy);
+                bot.ExtraDeck.Remove(last);
+                duel.AddCard(CardLocation.Grave, last, 0, 0, (int)CardPosition.FaceUpAttack, Snatchy);
+                var main = Idle();
+                main.ActivableCards.Add(discard);
+                main.ActivableIndexes.Add(0);
+                main.ActivableDescs.Add(Mignon * 16 + 2);
+                Check(ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.Activate,
+                    "Mignon can still recycle after its field revival in " + path);
+                Chain(discard, 2);
+                var targets = Select(HintMsg.ToDeck, 2, 2, bot.Graveyard.Where(c => c.IsMonster()).Reverse().ToArray());
+                Check(targets.All(c => c.Id == Snatchy), "return two distinct Snatchy with Mignon in " + path);
+            }
+        }
+    }
+
     private static void KeepFourthSummon()
     {
         const int Imperm = 10045474, Called = 24224830, Veiler = 97268402;
@@ -2860,6 +2977,7 @@ internal static class YummyChecks
             SimultaneousRemoval();
             BounceAfterCookyWay();
             CookyWayBattleRecovery();
+            SpareMignonDiscard();
             KeepFourthSummon();
             CookyAttackTarget();
             CookySummonSources();
