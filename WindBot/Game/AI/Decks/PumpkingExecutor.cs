@@ -2358,7 +2358,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.GhostBelle, GhostBelleActivate);
             AddExecutor(ExecutorType.Activate, CardId.MaxxC, MaxxCActivate);
             AddExecutor(ExecutorType.Activate, CardId.AshBlossom, DefaultAshBlossomAndJoyousSpring);
-            AddExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, InfiniteImpermanenceActivate);
+            AddExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, () => InfiniteImpermanenceActivate(earlierLink: false));
             AddExecutor(ExecutorType.Activate, CardId.DominusImpulse, DominusImpulseActivate);
             AddExecutor(ExecutorType.Activate, CardId.VortexOfTime, VortexOfTimeActivate);
             AddExecutor(ExecutorType.Activate, CardId.DoomkingBalerdroch, DoomkingBalerdrochActivate);
@@ -2439,6 +2439,8 @@ namespace WindBot.Game.AI.Decks
             RegisterMain(ExecutorType.Activate, CardId.FallenAngelOfTheGoldenLand, FallenAngelActivate);
             AddExecutor(ExecutorType.Activate, CardId.EldlichTheMadGoldenLord, EldlichTheMadGoldenLordActivate);
             RegisterMain(ExecutorType.Activate, CardId.FlyingMary, FlyingMaryActivate);
+            // Let direct responses to the latest link take priority.
+            AddExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, () => InfiniteImpermanenceActivate(earlierLink: true));
 
             AddExecutor(ExecutorType.Repos, MonsterRepos);
             AddExecutor(ExecutorType.SpellSet, SpellSet);
@@ -6215,7 +6217,36 @@ namespace WindBot.Game.AI.Decks
             return result.Take(take).ToList();
         }
 
-        private ClientCard GetBestInfiniteImpermanenceTarget()
+        private ClientCard GetPendingImpermanenceTarget()
+        {
+            // A GY trigger above a field effect does not prevent Impermanence
+            // from negating the earlier link. Only the activating copy counts.
+            var links = Duel.CurrentChainInfo;
+            if (Duel.Player != 1 || Duel.SolvingChainIndex != 0 || links.Count < 2
+                || links[links.Count - 1].ActivatePlayer != 1 || DefaultCheckWhetherSpellActivateWillBeNegated(Card))
+                return null;
+            for (int i = links.Count - 2; i >= 0; --i)
+            {
+                var link = links[i];
+                var target = link.RelatedCard;
+                if (link.ActivatePlayer != 1 || link.ActivateLocation != Monster
+                    || Duel.NegatedChainIndexList.Contains(i + 1) || !IsLiveEnemyMonster(target)
+                    || !Enemy.MonsterZone.Contains(target) || !IsOpponentChainWorthNegating(target)
+                    || DefaultCheckWhetherCardIsNegated(target) || target.IsMonsterImmuneTrap()
+                    || target.IsShouldNotBeTarget() || target.IsShouldNotBeSpellTrapTarget()
+                    || HasPendingTarget(target, Stare, Monster)
+                    || HasPendingTarget(target, CardId.InfiniteImpermanence, Spell | Hand))
+                    continue;
+                var response = links[i + 1];
+                if (response.ActivatePlayer == 0 && response.IsActivateCode(Ash, Belle, Varudras, CardId.DominusImpulse)
+                    && !Duel.NegatedChainIndexList.Contains(i + 2))
+                    continue;
+                return target;
+            }
+            return null;
+        }
+
+        private ClientCard GetBestInfiniteImpermanenceTarget(bool earlierLink)
         {
             if (Duel.Player == 0 && Duel.CurrentChain.Count == 0
                 && (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2)
@@ -6232,6 +6263,8 @@ namespace WindBot.Game.AI.Decks
             if (last != null && (last.IsCode(_CardId.GalaxySoldier) && Enemy.Hand.Count >= 3
                 || last.IsCode(_CardId.EffectVeiler, _CardId.InfiniteImpermanence)))
                 return null;
+            if (earlierLink)
+                return GetPendingImpermanenceTarget();
             if (DefaultGetDisableMonsterTarget() == null)
                 return null;
             if (last != null
@@ -7339,12 +7372,12 @@ namespace WindBot.Game.AI.Decks
             return DefaultMaxxC();
         }
 
-        private bool InfiniteImpermanenceActivate()
+        private bool InfiniteImpermanenceActivate(bool earlierLink)
         {
             if (IsCardEffectNegated())
                 return false;
 
-            ClientCard target = GetBestInfiniteImpermanenceTarget();
+            ClientCard target = GetBestInfiniteImpermanenceTarget(earlierLink);
             if (target == null)
                 return false;
 
@@ -7736,7 +7769,7 @@ namespace WindBot.Game.AI.Decks
             for (int i = 0; i < Duel.CurrentChainInfo.Count; ++i)
             {
                 var link = Duel.CurrentChainInfo[i];
-                if (link.ActivatePlayer == 0 && link.IsActivateCode(source) && link.ActivateLocation == from
+                if (link.ActivatePlayer == 0 && link.IsActivateCode(source) && link.HasLocation(from)
                     && link.Targets.Contains(target) && !Duel.NegatedChainIndexList.Contains(i + 1)
                     && !DefaultCheckWhetherCardIsNegated(link.RelatedCard))
                     return true;

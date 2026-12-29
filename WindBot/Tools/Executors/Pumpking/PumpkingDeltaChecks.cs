@@ -1475,6 +1475,85 @@ internal static class PumpkingDeltaChecks
             "preserve Impermanence when the Golden Lord cannot be Special Summoned");
     }
 
+    private enum ImpermanenceWindow
+    {
+        Beast, Reversed, Reinoheart, Falco, Disabled, Negated, LeftField, Immune, Covered, Ashed
+    }
+
+    // Pumpking seat, S_735226692 prompt 74. Kitkallos in lane 1 activated,
+    // the copy in lane 3 did not. Beast's draw sits above the search.
+    private static void ImpermanenceUnderTrigger(ImpermanenceWindow window)
+    {
+        const int kit = 92731385, beast = 3717252, scheiren = 572850, reinoheart = 73956664;
+        const int meshachrer = 32467459, mst = 5318639, droplet = 24299458;
+        Start();
+        duel.Player = 1;
+        duel.Turn = 3;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        var imperm = Put(CardId.InfiniteImpermanence, S, 4);
+        imperm.Position = (int)CardPosition.FaceDown;
+        var call = Put(Call, S);
+        call.AddCardTarget(Put(Snake, M));
+        var source = Put(window == ImpermanenceWindow.Immune ? meshachrer : kit, M, 1, 1);
+        var middle = Put(window == ImpermanenceWindow.Reinoheart ? reinoheart : scheiren, M, 2, 1);
+        var copy = Put(kit, M, 3, 1);
+        Put(6767771, S, 0, 1); // Tearlaments Scream opposite the set Impermanence
+        AddLink(source, source.Id == kit ? 0 : 1);
+        if (window == ImpermanenceWindow.Falco)
+        {
+            AddLink(Put(37445295, G, 0, 1), 1); // Shaddoll Falco revives itself
+            var impulse = Put(40366668, S, 3); // stock Dominus Impulse printing
+            impulse.Position = (int)CardPosition.FaceDown;
+            Check(ai.OnSelectChain(new[] { imperm, impulse }, new[] { 0, CardId.DominusImpulse * 16 },
+                new[] { false, false }, 0) == 1, "keep the immediate Dominus Impulse response to Falco");
+            return;
+        }
+        if (window == ImpermanenceWindow.Reinoheart)
+            AddLink(middle);
+        else if (window == ImpermanenceWindow.LeftField)
+        {
+            AddLink(Put(droplet, S, 2, 1));
+            Move(source, G);
+        }
+        else if (window == ImpermanenceWindow.Covered || window == ImpermanenceWindow.Ashed
+            || window == ImpermanenceWindow.Immune)
+        {
+            if (window == ImpermanenceWindow.Covered)
+            {
+                AddLink(Put(CardId.InfiniteImpermanence, S, 3));
+                duel.CurrentChainInfo.Last().Targets.Add(source);
+            }
+            if (window == ImpermanenceWindow.Ashed)
+                AddLink(Put(Ash, G));
+            AddLink(Put(mst, S, 2, 1));
+            duel.CurrentChainInfo.Last().Targets.Add(call);
+        }
+        else
+        {
+            AddLink(Put(beast, G, 0, 1), 1);
+            if (window == ImpermanenceWindow.Disabled)
+                typeof(ClientCard).GetProperty("Disabled").SetValue(source, 1);
+            if (window == ImpermanenceWindow.Negated)
+                duel.NegatedChainIndexList.Add(1);
+        }
+        int answer = ai.OnSelectChain(new[] { imperm }, new[] { 0 }, new[] { false }, 0);
+        if (window != ImpermanenceWindow.Beast && window != ImpermanenceWindow.Reversed
+            && window != ImpermanenceWindow.Reinoheart)
+        {
+            Check(answer == -1, "preserve Impermanence when the lower link is unavailable or covered: " + window);
+            return;
+        }
+        Check(answer == 0, "activate the set Impermanence against the pending field effect: " + window);
+        imperm.Position = (int)CardPosition.FaceUp;
+        AddLink(imperm, description: 0);
+        var choices = window == ImpermanenceWindow.Beast
+            ? new[] { source, middle, copy } : new[] { copy, middle, source };
+        var target = Select(HintMsg.Disable, 1, 1, choices).Single();
+        Check(target == (window == ImpermanenceWindow.Reinoheart ? middle : source),
+            "prefer an actionable latest link or the exact earlier Kitkallos: " + window);
+    }
+
     private static void MirrorTargets(bool sendFirst)
     {
         Start();
@@ -2216,6 +2295,8 @@ internal static class PumpkingDeltaChecks
         MirrorTargets(false);
         MirrorTargets(true);
         StareBeforePendingSend();
+        foreach (ImpermanenceWindow window in Enum.GetValues(typeof(ImpermanenceWindow)))
+            ImpermanenceUnderTrigger(window);
         LastBlocker();
         NormalAfterReverie();
         DirectAttackCall(2300, false, false, false);
