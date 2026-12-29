@@ -1519,6 +1519,79 @@ internal static class RaiseMoonChecks
         }
     }
 
+    private static void VillageLapi()
+    {
+        const int village = 68462976, veiler = 97268402, compulsory = 94192409;
+        foreach (string state in new[] { "only Cielo", "Veiler", "disabled Veiler", "face-down Veiler",
+            "no enemy caster", "disabled Village", "Veiler bounced", "Magician bounced",
+            "spare Carol", "spent Cielo", "disabled Cielo", "second Cielo" })
+        foreach (bool reverse in new[] { false, true })
+        {
+            Open(Fallen);
+            duel.Turn = 3;
+            SetSpellAt(bot.Hand.Single(), 2);
+            NextTurn();
+            var field = EnemyFieldCard(village, CardLocation.SpellZone, 5);
+            if (state == "disabled Village")
+                Disable(field);
+            var magician = state == "no enemy caster" ? null : EnemyFieldCard(Magician, CardLocation.MonsterZone, 3);
+            EnemyFieldCard(7894706, CardLocation.MonsterZone, 1);
+            var lapi = Monster(Lapi, 0);
+            var cielo = Monster(Cielo, 3);
+            var support = state.Contains("Veiler") ? Monster(veiler, 4) : null;
+            if (state == "disabled Veiler")
+                Disable(support);
+            if (state == "face-down Veiler")
+                support.Position = (int)CardPosition.FaceDownDefence;
+            bool spare = state == "spare Carol" || state == "spent Cielo" || state == "disabled Cielo" || state == "second Cielo";
+            var third = spare ? Monster(state == "second Cielo" ? Cielo : Carol, 2) : null;
+            if (state == "spent Cielo")
+            {
+                Link(cielo, 2, true);
+                ai.OnDraw(0);
+                Finish();
+            }
+            if (state == "disabled Cielo")
+                Disable(cielo);
+
+            duel.Phase = DuelPhase.End;
+            ai.OnNewPhase();
+            string label = state + " reverse=" + reverse;
+            Check("Use Lapi in the Village End Phase " + label,
+                ai.OnSelectChain(new[] { lapi }, new[] { Desc(Lapi, 2) }, new[] { false }, 0) == 0);
+            Link(lapi, 2);
+            if (state == "Veiler bounced" || state == "Magician bounced")
+            {
+                var trap = EnemyFieldCard(compulsory, CardLocation.SpellZone, 0);
+                Link(trap, null, true);
+                var target = support ?? magician;
+                duel.CurrentChainInfo[1].Targets.Add(target);
+                var owner = duel.Fields[target.Controller];
+                owner.MonsterZone[target.Sequence] = null;
+                target.Location = CardLocation.Hand;
+                owner.Hand.Add(target.Controller == 0 ? target : Card(0, CardLocation.Hand, 1));
+                ai.OnMove(target, target.Controller, (int)CardLocation.MonsterZone, target.Controller, (int)CardLocation.Hand);
+                Executor.OnChainSolved(2);
+            }
+
+            // Village checks face-up Spellcasters after overlay. Disabled
+            // monsters count, and JACKPOT itself is a Machine.
+            bool blocked = state == "only Cielo" || state == "face-down Veiler" || state == "Veiler bounced";
+            duel.SolvingChainIndex = 1;
+            var offers = reverse ? new[] { Extra(Bets), Extra(Jackpot) } : new[] { Extra(Jackpot), Extra(Bets) };
+            Check("Forecast Fallen access after the Village overlay " + label,
+                Pick(HintMsg.SpSummon, offers) == Extra(blocked ? Bets : Jackpot));
+            var materials = spare ? new[] { cielo, third, lapi } : new[] { cielo, lapi };
+            if (reverse)
+                Array.Reverse(materials);
+            var pair = ai.OnSelectCard(materials, 2, materials.Length, HintMsg.XyzMaterial, false);
+            Check("Keep a face-up Spellcaster when possible " + label,
+                pair.Count == 2 && pair.Contains(lapi) && pair.All(materials.Contains) &&
+                (spare ? pair.Count(c => c.IsCode(Cielo)) == (state == "second Cielo" ? 1 : 0) : pair.Contains(cielo)));
+            Finish(remaining: 1);
+        }
+    }
+
     private static void FallenSpellLocks()
     {
         const int order = 61740673, fragrance = 58921041;
@@ -3915,6 +3988,7 @@ internal static class RaiseMoonChecks
         MudragonAndFallen();
         FallenSpellLocks();
         FragranceSetTiming();
+        VillageLapi();
         OgreOrFallen();
         GraveRecovery();
         MatchDecisions();

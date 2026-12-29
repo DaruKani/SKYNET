@@ -83,6 +83,7 @@ namespace WindBot.Game.AI.Decks
             public const int Lupis = 91025875; // K9-ØØ Lupis
             public const int DragonKnight = 41721210; // Dark Magician the Dragon Knight
             public const int SacredBeasts = 7894706; // The Chaotic Phantasmal Sacred Beasts
+            public const int SecretVillage = 68462976; // Secret Village of the Spellcasters
             public const int DisPater = 27572350; // Bystial Dis Pater
             public const int Baronne = 84815190; // Baronne de Fleur
             public const int Dragite = 9464441; // Adamancipator Risen - Dragite
@@ -133,6 +134,7 @@ namespace WindBot.Game.AI.Decks
         private int _nibiruPower;
         private ClientCard _spentCielo;
         private ClientCard _dodgeTarget;
+        private ClientCard _villageKeeper;
         private bool _sentAlbion;
 
         private bool _enemyMonsterEffect, _addedWithoutDraw, _twinklingOath;
@@ -639,10 +641,36 @@ namespace WindBot.Game.AI.Decks
                 answer.IsActivateCode(CardId.Herald) && answer.ActivateDescription == Util.GetStringId(CardId.Herald, 0);
         }
 
+        private bool ActiveVillage(ClientCard field)
+        {
+            return field != null && field.IsFaceup() && field.IsCode(CardId.SecretVillage) &&
+                !DefaultCheckWhetherCardIsNegated(field);
+        }
+
+        private bool VillageLimitsFallen()
+        {
+            // Village checks face-up races even on disabled monsters.
+            if (!_stockMoon || !(ActiveVillage(Bot.GetFieldSpellCard()) ||
+                ActiveVillage(Enemy.GetFieldSpellCard()) && Enemy.GetFaceupMonsters().Any(c => c.HasRace(CardRace.SpellCaster))))
+                return false;
+            return Enemy.GetFaceupMonsters().Any(c => c.IsCode(CardId.SacredBeasts) &&
+                !DefaultCheckWhetherCardIsNegated(c) && ReadyBeasts(c));
+        }
+
+        private ClientCard VillageCasterToKeep()
+        {
+            // JACKPOT is a Machine. A non-material caster already keeps
+            // Fallen live. With three Sevens we can spare one of them.
+            var sevens = LevelSevens();
+            var other = Bot.GetFaceupMonsters().FirstOrDefault(c => c.HasRace(CardRace.SpellCaster) && !sevens.Contains(c));
+            return other ?? (sevens.Count > 2 ? sevens.LastOrDefault(c => c.HasRace(CardRace.SpellCaster)) : null);
+        }
+
         private bool CanNegateJackpot()
         {
             var threats = Enemy.GetFaceupMonsters();
-            return OtherJackpotNegate(threats) || Bot.Banished.Count != 0 && threats.Any(ReadyDisPater);
+            return OtherJackpotNegate(threats) || Bot.Banished.Count != 0 && threats.Any(ReadyDisPater) ||
+                !OwnTurn && VillageLimitsFallen() && VillageCasterToKeep() == null;
         }
 
         private Position Capture()
@@ -3137,7 +3165,10 @@ namespace WindBot.Game.AI.Decks
                 order.AddRange(new[] { CardId.Gradielle, CardId.Ptolemy });
             order.Add(CardId.Jackpot);
             order.Add(ExpansionCardId.Showdown);
-            return order.Select(id => extra.FirstOrDefault(c => c.IsCode(id))).FirstOrDefault(c => c != null);
+            ClientCard choice = order.Select(id => extra.FirstOrDefault(c => c.IsCode(id))).FirstOrDefault(c => c != null);
+            _villageKeeper = !lights && choice != null && choice.IsCode(CardId.Jackpot) && VillageLimitsFallen() &&
+                CanDodgeWithFallen() ? VillageCasterToKeep() : null;
+            return choice;
         }
 
         private IList<ClientCard> ChooseMaterials(IList<ClientCard> cards, int min, int max)
@@ -3153,7 +3184,7 @@ namespace WindBot.Game.AI.Decks
             }
             int count = Math.Min(max, Math.Max(min, 2));
             List<ClientCard> choices = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.MonsterZone && c.Level == 7)
-                .OrderBy(MaterialPriority)
+                .OrderBy(c => c == _villageKeeper).ThenBy(MaterialPriority)
                 .Take(count).ToList();
             return choices.Count >= min ? choices : null;
         }
@@ -3555,6 +3586,7 @@ namespace WindBot.Game.AI.Decks
             _squeezeSearchMode = false;
             _reviveWithFallen = false;
             _dodgeTarget = null;
+            _villageKeeper = null;
         }
 
         public override void OnNewPhase()
@@ -3698,6 +3730,8 @@ namespace WindBot.Game.AI.Decks
             if (chainIndex > 0 && chainIndex <= Duel.CurrentChainInfo.Count)
             {
                 ChainInfo answer = Duel.CurrentChainInfo[chainIndex - 1];
+                if (answer.ActivatePlayer == 0 && answer.IsActivateCode(CardId.Lapi))
+                    _villageKeeper = null;
                 if (_fallenActivated && NegatedFallenActivation(chainIndex, answer))
                     _fallenActivated = false;
                 if (answer.ActivatePlayer == 1 && answer.ActivateLocation == CardLocation.MonsterZone)
