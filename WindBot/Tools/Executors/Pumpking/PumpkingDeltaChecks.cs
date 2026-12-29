@@ -1582,6 +1582,95 @@ internal static class PumpkingDeltaChecks
             "choose the 2200 ATK Mammoth when a negated Stare would take lethal damage");
     }
 
+    private static void OfferRanks(MainPhase menu, bool reverse)
+    {
+        foreach (int id in reverse ? new[] { Great, Samuel } : new[] { Samuel, Great })
+        {
+            var rank = bot.ExtraDeck.FirstOrDefault(c => c.Id == id);
+            if (rank == null)
+                continue;
+            rank.ActionIndex[1] = id == Samuel ? 4 : 2;
+            menu.SpecialSummonableCards.Add(rank);
+        }
+    }
+
+    // Stock openings 7 and 11. The controls replace Ash with a second
+    // Impermanence or remove Samuel from the available Extra Deck.
+    private static void ChangshiOpening(bool hubrow, bool reverse, bool control = false)
+    {
+        Start();
+        var third = Put(hubrow ? Hubrow : Reverie, H);
+        var pumpkin = hubrow ? null : Put(Ghost, H);
+        if (hubrow)
+            Put(control ? CardId.InfiniteImpermanence : Ash, H);
+        else if (control)
+            bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == Samuel));
+        Put(CardId.GhostBelle, H);
+        Put(CardId.MaxxC, H);
+        Put(CardId.InfiniteImpermanence, H);
+        var menu = Menu();
+        if (hubrow)
+        {
+            third.ActionIndex[0] = 3;
+            menu.SummonableCards.Add(third);
+            var summon = ai.OnSelectIdleCmd(menu);
+            Check(summon.Action == MainPhaseAction.MainAction.Summon && summon.Index == 3,
+                "start with Hubrow before recovering Pumpking");
+            Move(third, M, 2);
+            duel.LastSummonPlayer = 0;
+            ai.OnSummoning();
+            AddLink(third, 1);
+            duel.SolvingChainIndex = 1;
+            Pick(Ghost, HintMsg.ToGrave, D, Army, Changshi, Ghost, Eldlich);
+            pumpkin = Put(Ghost, G);
+            Check(ai.OnSelectYesNo(Hubrow * 16 + 3) && Select(HintMsg.AddToHand, 1, 1, pumpkin).Single() == pumpkin,
+                "recover the offered Pumpking from the graveyard");
+            Move(pumpkin, H);
+            Solve(1);
+            menu = Menu();
+        }
+        else
+            Offer(menu, third, 6, Reverie * 16);
+        Offer(menu, pumpkin, 9, Ghost * 16);
+        var action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 9,
+            "use Pumpking before committing another body");
+        AddLink(pumpkin);
+        duel.SolvingChainIndex = 1;
+        var call = Put(Call, S);
+        call.Position = (int)CardPosition.FaceDown;
+        Move(pumpkin, G);
+        Solve(1);
+        AddLink(call);
+        call.Position = (int)CardPosition.FaceUp;
+        Move(pumpkin, M);
+        call.AddCardTarget(pumpkin);
+        Solve(1);
+        Check(ai.OnSelectEffectYn(pumpkin, Ghost * 16 + 1), "accept Pumpking's recruit before Changshi");
+        AddLink(pumpkin, 1);
+        var changshi = Put(Changshi, M, 1);
+        Solve(1);
+        menu = Menu();
+        OfferRanks(menu, reverse);
+        if (!hubrow)
+            Offer(menu, third, 6, Reverie * 16);
+        Offer(menu, changshi, 5, Changshi * 16);
+        action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 5,
+            "use Changshi before the offered Xyz or Reverie");
+        AddLink(changshi);
+        duel.SolvingChainIndex = 1;
+        int expected = control ? (hubrow ? Ash : Bloom) : Army;
+        var offers = new[] { Ash, Bloom, Army, CardId.VampireGrace, Eldlich, Reverie, CardId.Mezuki }
+            .Where(id => bot.HasInDeck(id)).Select(id => C(id, D))
+            .Concat(bot.Hand.Where(c => c.Race == (int)CardRace.Zombie)).ToArray();
+        var mill = Select(HintMsg.ToGrave, 1, 1, reverse ? offers.Reverse().ToArray() : offers).Single();
+        Check(mill.Id == expected && mill.Location == D,
+            "Changshi with " + third.Name + " expects deck " + expected + " and chose " + mill.Id);
+        Put(mill.Id, G);
+        Solve(1);
+    }
+
     private static void StareWithoutSearchSlot()
     {
         Start();
@@ -1604,6 +1693,10 @@ internal static class PumpkingDeltaChecks
             Check(CostObserved(), "observe the Stare payment even when the planner timed out");
             StareAfterUni(UniInterruption.Mill, true);
             RecoverUniDiscard(BloomRecovery.Live, true);
+            ChangshiOpening(true, true);
+            ChangshiOpening(false, true);
+            ChangshiOpening(true, false, true);
+            ChangshiOpening(false, false, true);
         }
         finally
         {
@@ -1787,6 +1880,8 @@ internal static class PumpkingDeltaChecks
         StareAfterUni(UniInterruption.CallSet, true);
         StareAfterUni(UniInterruption.CallsBanished);
         StareAfterUni(UniInterruption.Macro);
+        ChangshiOpening(true, false);
+        ChangshiOpening(false, false);
         StareWithoutSearchSlot();
         DirectAttackCall(SkillDrain, 1);
         DirectAttackCall(SkillDrain, 0);

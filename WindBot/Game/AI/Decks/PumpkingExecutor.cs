@@ -805,14 +805,25 @@ namespace WindBot.Game.AI.Decks
         // The extra Rank 6 costs a further summon from the GY and Extra
         // Deck. Use the shorter Vortex branch under draw pressure, or when
         // the additional Spell/Trap can fuel a stranded Eldlich.
-        private static bool ArmyBridgeAvailable(Position p)
+        private static bool ArmyBridgeAvailable(Position p, bool allowHubrow = false)
         {
             return p.Calls > 0 && p.Has(Pumpkin) && p.Has(Changshi) && !p.Has(Samuel)
                 && p.Extra.Contains(Samuel) && p.Extra.Contains(Great)
                 && p.CanUse(Samuel) && p.CanUse(Army) && !p.Spent(Use.ArmySummon | Use.SamuelRevive)
                 && !p.Rules.Banish && !p.Rules.NoGrave && !p.Rules.Drain && !p.Rules.Winda
                 && (p.Grave.Contains(Army) || p.Deck.Contains(Army)) && !p.Hand.Contains(Army)
-                && !p.Has(Hubrow) && !p.Field.Any(b => b.Level == 6 && b.Id != Pumpkin && b.Id != Changshi);
+                && (allowHubrow || !p.Has(Hubrow))
+                && !p.Field.Any(b => b.Level == 6 && b.Id != Pumpkin && b.Id != Changshi
+                    && !(allowHubrow && b.Id == Hubrow));
+        }
+
+        private static bool PreferBloomForVortex(Position p)
+        {
+            return (p.Hand.Contains(Lord) || p.Hand.Contains(Pumpkin))
+                && !p.Available(Vortex) && p.Deck.Contains(Vortex) && !p.Hand.Contains(Stare)
+                && p.Deck.Contains(Stare) && !p.Available(Forgotten) && p.Deck.Contains(Forgotten)
+                && !p.Spent(Use.BloomEffect | Use.StareHand) && p.Deck.Contains(Bloom)
+                && p.Rules.Search && p.CanUse(Bloom) && !p.Rules.NoRemove && !RankTenOpen(p);
         }
 
         // Give Grace a trigger only if there are enough open zones and
@@ -1342,12 +1353,7 @@ namespace WindBot.Game.AI.Decks
                     if (m.Effect == Use.Mill && ArmyBridgeAvailable(p) && p.Deck.Contains(Army)
                         && !p.Rules.Fuwalos && !p.Rules.Maxx && !p.Rules.Meowls)
                     {
-                        bool shorter = (p.Hand.Contains(Lord) || p.Hand.Contains(Pumpkin))
-                            && !p.Available(Vortex) && p.Deck.Contains(Vortex) && !p.Hand.Contains(Stare)
-                            && p.Deck.Contains(Stare) && !p.Available(Forgotten) && p.Deck.Contains(Forgotten)
-                            && !p.Spent(Use.BloomEffect | Use.StareHand) && p.Deck.Contains(Bloom)
-                            && p.Rules.Search && p.CanUse(Bloom) && !p.Rules.NoRemove && !RankTenOpen(p);
-                        if (m.Target != (shorter ? Bloom : Army)) p.Risk += 235;
+                        if (m.Target != (PreferBloomForVortex(p) ? Bloom : Army)) p.Risk += 235;
                     }
                     if (m.Effect == Use.Mill && m.Target == Bloom && RankTenOpen(p)) p.Risk += 320;
                     if (m.Effect != Use.Mill)
@@ -4874,6 +4880,18 @@ namespace WindBot.Game.AI.Decks
                 if (logDecision)
                     DebugRoute("Changshi Grace route target: Eldlich from Deck");
                 return CardId.EldlichTheGoldenLord;
+            }
+
+            // After a timeout or response, keep Samuel's revival available.
+            // With Ash already in hand, Hubrow need not recover a second copy.
+            if (available(Army) && HasFaceupCall() && !HasGreatPumpkingOnField())
+            {
+                Position p = Capture(null);
+                bool keepAsh = p.Has(Hubrow) && p.Hand.Contains(Ash) && !RankTenOpen(p);
+                if (ArmyBridgeAvailable(p, keepAsh) && p.CanSpecial(Samuel, Extra)
+                    && p.CanSpecial(Great, Extra) && p.CanSpecial(Army, Grave, true)
+                    && !p.Rules.Maxx && !p.Rules.Fuwalos && !p.Rules.Meowls && !PreferBloomForVortex(p))
+                    return Army;
             }
 
             if (!HasHublotOnField() && HasSmallPumpkingOnField() && HasFaceupCall()
