@@ -125,6 +125,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Riryoku, () => Card.Location == CardLocation.Grave && Recover());
             AddExecutor(ExecutorType.Activate, CardId.Foolish, Foolish);
             AddExecutor(ExecutorType.SpSummon, CardId.ThunderWind, () => CanFinish() && StartProcedure());
+            AddExecutor(ExecutorType.SpSummon, CardId.WindWater, WindWaterBeforeSecondCombined);
             AddExecutor(ExecutorType.SpSummon, CardId.Combined, StartProcedure);
             AddExecutor(ExecutorType.Activate, CardId.DarkElement, () => Card.Location != CardLocation.Grave);
             AddExecutor(ExecutorType.SpSummon, CardId.WaterThunder, () => NeedAttackReduction() && StartProcedure());
@@ -336,6 +337,23 @@ namespace WindBot.Game.AI.Decks
             return Enemy.GetMonsterCount() == 0 && state.Field == (Trio & ~state.Reserve)
                 && Pieces.Any(id => NameBit(id) == state.Field
                     && (Bot.HasInSpellZone(id, false, true) || Bot.HasInMonstersZone(id, faceUp: true)))
+                && StartProcedure();
+        }
+
+        private bool WindWaterBeforeSecondCombined()
+        {
+            // Copies of Combined share their three targeting negates. On the
+            // opening turn add two spell/trap negates and keep the third name.
+            if (Duel.Player != 0 || Duel.Turn != 1 || Duel.Phase != DuelPhase.Main1
+                || Card.Controller != 0 || Card.Location != CardLocation.Extra || Card.IsDisabled() || !Live()
+                || !CanBanish() || Bot.HasInSpellZone(_CardId.SkillDrain, true, true)
+                || Enemy.HasInSpellZone(_CardId.SkillDrain, true, true)
+                || Bot.HasInMonstersZone(CardId.WindWater, faceUp: true)
+                || !Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Combined) && !DefaultCheckWhetherCardIsNegated(c)))
+                return false;
+            return (Observe().Field & (Wind | Water)) == (Wind | Water)
+                && Duel.MainPhase.SpecialSummonableCards.Any(c => c.Controller == 0
+                    && c.Location == CardLocation.Extra && c.IsCode(CardId.Combined))
                 && StartProcedure();
         }
 

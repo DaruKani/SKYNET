@@ -2801,6 +2801,47 @@ internal static class GateGuardianChecks
         Materials(HintMsg.FusionMaterial, materials, state == "King" ? materials : new[] { prisma, third, cost, Hand(held) });
     }
 
+    // The second Wall returned the banished Suijin, leaving Prisma as Sanga.
+    private static void SecondGuardian(string state, bool reverse)
+    {
+        Start(state == "later" ? 3 : 1, Tank);
+        Move(Offer(Pot), Zone.Grave);
+        Move(Offer(Ghoul), Zone.Grave);
+        Move(Offer(Wall), Zone.Grave);
+        Move(Offer(Wall), Zone.SpellZone, 5);
+        Move(Offer(Kazejin), Zone.Removed);
+        Move(Offer(Sanga), Zone.Removed);
+        ClientCard water = Move(Offer(Suijin), Zone.Removed);
+        Move(water, Zone.SpellZone, 1);
+        ClientCard wind = Move(Offer(Kazejin), Zone.SpellZone, 2);
+        ClientCard prisma = Move(Offer(Prisma), Zone.MonsterZone, 2);
+        Update(prisma, Query.Alias, Sanga);
+        if (state != "first")
+        {
+            ClientCard active = Move(Extra(Combined), Zone.MonsterZone, 1);
+            active.IsSpecialSummoned = true;
+            if (state == "disabled") Update(active, Query.Status, 1);
+        }
+        if (state == "existing") Move(Extra(WindWater), Zone.MonsterZone, 3).IsSpecialSummoned = true;
+        if (state == "missing pair") Move(water, Zone.Grave);
+        Menu();
+        ClientCard[] choices = bot.ExtraDeck.Where(c =>
+            (c.Id != Combined || state != "no Combined")
+            && (c.Id != WindWater || state != "no pair" && state != "missing pair")
+            && (c.Id != WaterThunder || state != "missing pair")).ToArray();
+        if (reverse) Array.Reverse(choices);
+        Special(choices);
+        bool pair = state == "King" || state == "no Combined";
+        Choose(Action.SpSummon, Array.FindIndex(choices, c => c.Id == (pair ? WindWater : Combined)),
+            "Second Guardian after two Walls, " + state + ", reversed " + reverse);
+        if (!pair) return;
+        ClientCard[] materials = { water, wind };
+        if (reverse) Array.Reverse(materials);
+        Materials(HintMsg.FusionMaterial, new[] { wind, water }, materials);
+        Check(prisma.CurrentCode == Sanga && prisma.Location == Zone.MonsterZone,
+            "The pair leaves Prisma on the field as Sanga");
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -3035,6 +3076,12 @@ internal static class GateGuardianChecks
             }
             PrismaAfterWall(Kazejin, "King", true);
             PrismaAfterWall(Suijin, "King", false);
+            foreach (string state in new[] { "first", "disabled", "existing", "later", "no pair",
+                "missing pair", "no Combined", "King" })
+            {
+                SecondGuardian(state, false);
+                SecondGuardian(state, true);
+            }
             Console.WriteLine("Passed {0} GateGuardian checks.", checks);
             return 0;
         }
