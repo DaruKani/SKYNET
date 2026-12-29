@@ -49,6 +49,8 @@ namespace WindBot.Game.AI.Decks
 
             // Other card references
             public const int Linkuriboh = 41999284; // Linkuriboh
+            public const int ChaosHunter = 97940434; // Chaos Hunter
+            public const int Kycoo = 88240808; // Kycoo the Ghost Destroyer
         }
 
         private static readonly int[] MainList =
@@ -1207,6 +1209,9 @@ namespace WindBot.Game.AI.Decks
         {
             // Banish an opposing target now and leave a zone for Spiral next turn.
             return Duel.Player == 1 && Enemy.GetMonsterCount() > 0 && Enemy.Graveyard.Any(LightOrDark)
+                && !resolvedEffectIdList.Contains(_CardId.ArtifactLancea)
+                && !Duel.Fields.Any(f => f.GetSpells().Any(c => c.IsFaceup() && c.Id == _CardId.ImperialIronWall && !c.IsDisabled()))
+                && !Enemy.GetFaceupMonsters().Any(c => c.IsCode(CardId.ChaosHunter, CardId.Kycoo) && !c.IsDisabled())
                 && !usedBystials.Contains(CardId.Druiswurm) && !DefaultCheckWhetherCardIdIsNegated(CardId.Druiswurm)
                 && Bot.MonsterZone.Take(5).Count(c => c == null) >= 2
                 && Bot.GetFaceupMonsters().Any(c => LightOrDark(c) && c.HasRace(CardRace.Dragon));

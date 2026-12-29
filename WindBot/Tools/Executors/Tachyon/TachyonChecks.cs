@@ -1276,6 +1276,65 @@ internal static class TachyonChecks
         NextSpiralXyz(spiral, mag, Harbinger);
     }
 
+    private static void DruiswurmBanishLocks()
+    {
+        const int IronWall = 30459350, Lancea = 34267821, ChaosHunter = 97940434, Kycoo = 88240808;
+        foreach (int id in new[] { IronWall, ChaosHunter, Kycoo, Lancea })
+        foreach (int side in new[] { 1, 0 })
+        foreach (string state in new[] { "active", "disabled", "set" })
+        {
+            // Lancea can only be tributed by the non-turn player.
+            if (id == Lancea && (side == 1 || state == "set")) continue;
+            Start(6, Magnamhut, Spiral, Druiswurm);
+            duel.Player = 1;
+            var mag = bot.Hand[0];
+            var spiral = bot.Hand[1];
+            var druis = bot.Hand[2];
+            Move(spiral, CardLocation.Grave);
+            Move(druis, CardLocation.Grave);
+            var drag = bot.ExtraDeck.First(c => c.Id == Dragluxion);
+            if (side == 1)
+            {
+                Move(drag, CardLocation.Grave);
+                foreach (var copy in bot.ExtraDeck.Where(c => c.Id == Dragluxion).ToArray())
+                    Move(copy, CardLocation.Removed);
+            }
+            Move(bot.ExtraDeck.First(c => c.Id == Harbinger), CardLocation.MonsterZone);
+            OpposingSummon();
+            duel.Fields[1].Graveyard.Add(Make(Veiler, CardLocation.Grave, 1));
+            ResolveDroll();
+            Summoned(mag, 1);
+            Check(ai.OnSelectEffectYn(mag, -1), "Register Magnamhut before the banish restriction");
+            Link(mag, 0, true);
+            EndLink();
+
+            // Simulate a changed board after registration. The restriction
+            // can be on either side without changing the registered list.
+            var zone = id == IronWall ? CardLocation.SpellZone : CardLocation.MonsterZone;
+            var blocker = Make(state == "set" && side == 1 ? 0 : id, zone, side);
+            blocker.Sequence = 3;
+            if (id == IronWall) duel.Fields[side].SpellZone[3] = blocker;
+            else duel.Fields[side].MonsterZone[3] = blocker;
+            if (id == Lancea)
+            {
+                Link(blocker, Lancea * 16 + 1, false);
+                Move(blocker, CardLocation.Grave);
+                EndLink(state == "disabled");
+            }
+            else if (state == "disabled") Set(blocker, "Disabled", 1);
+            else if (state == "set") blocker.Position = (int)CardPosition.FaceDownDefence;
+
+            duel.Phase = DuelPhase.End;
+            ai.OnNewPhase();
+            var offers = side == 1 ? new[] { druis, spiral, drag } : new[] { spiral, druis };
+            bool blocked = state == "active" && (side == 1 || id == IronWall || id == Lancea);
+            var expected = !blocked ? druis : side == 1 ? drag : spiral;
+            var pick = ai.OnSelectCard(offers, 1, 1, HintMsg.AddToHand, false).Single();
+            Check(pick == expected && !ai.HaveSelectedCards(), "Recover " + expected.Name
+                + " with " + state + " banish restriction " + id + " on side " + side);
+        }
+    }
+
     private enum SpiralBoard
     {
         Spent, Spare, Unknown, TachyonReady, LoneDragon, Full, LiveDruiswurm, StrandedDruiswurm
@@ -2317,6 +2376,7 @@ internal static class TachyonChecks
         DruiswurmOrSpiral(false, room: 0);
         DruiswurmOrSpiral(true, room: 1);
         DruiswurmOrSpiral(true, spent: true);
+        DruiswurmBanishLocks();
         DragluxionOrSpiral(SpiralBoard.Spent);
         DragluxionOrSpiral(SpiralBoard.Spent, true);
         DragluxionOrSpiral(SpiralBoard.LiveDruiswurm);
