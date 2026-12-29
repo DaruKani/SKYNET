@@ -99,6 +99,8 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Ghoul, GhoulEffect);
             AddExecutor(ExecutorType.SpSummon, CardId.Combined, CombinedBeforeWall);
             AddExecutor(ExecutorType.Activate, CardId.Foolish, FoolishBeforeWall);
+            AddExecutor(ExecutorType.Summon, CardId.Tank, TankBeforeWall);
+            AddExecutor(ExecutorType.Activate, CardId.Tank, TankBeforeWall);
             AddExecutor(ExecutorType.Activate, CardId.Wall, () => Card.Location == CardLocation.SpellZone
                 && Card.IsFaceup() && Live() && Bot.LifePoints > QixingDamage(false));
             AddExecutor(ExecutorType.Activate, CardId.Wall, PlayWall);
@@ -323,25 +325,47 @@ namespace WindBot.Game.AI.Decks
 
         private bool CombinedBeforeWall()
         {
-            // A set spell/trap may target Wall as soon as it is activated.
-            // Summon its protection first when all three costs can be paid
-            // from hand or grave, keeping any field pair intact.
-            return Card.Controller == 0 && Card.Location == CardLocation.Extra && !Card.IsDisabled() && Live()
-                && Observe().Reserve == Trio && NeedsWallProtection() && StartProcedure();
+            if (Card.Controller != 0 || Card.Location != CardLocation.Extra || Card.IsDisabled() || !Live()
+                || !NeedsWallProtection()) return false;
+            Materials state = Observe();
+            if (state.Reserve == Trio) return StartProcedure();
+            // A single placed piece can complete the two reserve names.
+            // Keep field pairs intact and leave Tank's removal line available.
+            return Enemy.GetMonsterCount() == 0 && state.Field == (Trio & ~state.Reserve)
+                && Pieces.Any(id => NameBit(id) == state.Field && Bot.HasInSpellZone(id, false, true))
+                && StartProcedure();
+        }
+
+        private bool CanPrepareCombined()
+        {
+            return NeedsWallProtection() && Bot.HasInExtra(CardId.Combined) && CanBanish()
+                && Util.GetBotAvailZonesFromExtraDeck(CardType.Fusion) != 0
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Combined)
+                && !Bot.HasInSpellZone(CardId.Necrovalley, true, true) && !Enemy.HasInSpellZone(CardId.Necrovalley, true, true);
         }
 
         private bool FoolishBeforeWall()
         {
             // Supply a missing reserve name before exposing Wall. If the
             // send fails, the next menu still decides from the actual zones.
-            if (!NeedsWallProtection() || !Bot.HasInExtra(CardId.Combined) || !CanBanish()
-                || Util.GetBotAvailZonesFromExtraDeck(CardType.Fusion) == 0
-                || DefaultCheckWhetherCardIdIsNegated(CardId.Combined) || CanSendDarkGuardian()
-                || Bot.HasInSpellZone(CardId.Necrovalley, true, true) || Enemy.HasInSpellZone(CardId.Necrovalley, true, true)
+            if (!CanPrepareCombined() || CanSendDarkGuardian()
                 || DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck)) return false;
             Materials state = Observe();
             int missing = Trio & ~state.Reserve;
             return state.Field == 0 && Pieces.Any(id => NameBit(id) == missing && Bot.HasInDeck(id));
+        }
+
+        private bool TankBeforeWall()
+        {
+            // When there is no monster to destroy, Tank loses nothing by
+            // placing the third name before the Field Spell. Recheck after
+            // the normal summon, including a possible negation or removal.
+            if (Enemy.GetMonsterCount() != 0 || !Live() || !CanPrepareCombined()
+                || Card.Location == CardLocation.Hand && !Bot.MonsterZone.Take(5).Any(c => c == null)) return false;
+            Materials state = Observe();
+            int missing = Trio & ~state.Reserve;
+            return state.Field == 0 && Pieces.Any(id => NameBit(id) == missing
+                && (Bot.HasInDeck(id) || (state.Removed & missing) != 0));
         }
 
         private bool PrismaBeforeWall()

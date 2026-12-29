@@ -1778,14 +1778,25 @@ internal static class GateGuardianChecks
                 Move(Offer(Sanga), Zone.SpellZone);
             }
         }
-        if (state == "field") Move(Hand(Suijin), Zone.SpellZone);
+        if (state == "field" || state == "pair" || state == "opposing monster")
+            Move(Hand(Suijin), Zone.SpellZone);
+        if (state == "pair") Move(Offer(Kazejin), Zone.SpellZone, 1);
+        if (state == "opposing monster") Opponent(Manju, Zone.MonsterZone);
         if (state == "short") Move(Hand(Suijin), Zone.Removed);
         Menu();
         if (state != "short" && state != "unavailable") Special(Extra(Combined));
+        if (state == "pair") Special(Extra(WindWater));
         if (state == "lethal") Special(Extra(ThunderWind));
         if (state == "duo" && reverse) Activate(Hand(Foolish));
         Activate(Hand(Wall));
         if (state == "duo" && !reverse) Activate(Hand(Foolish));
+        if (state == "field")
+        {
+            Choose(Action.SpSummon, 0, "One placed name completes Combined without breaking a field pair");
+            ClientCard[] costs = { Hand(Sanga), bot.SpellZone[0], Hand(Kazejin) };
+            Materials(HintMsg.FusionMaterial, costs, costs);
+            return;
+        }
         if (state != "hold" && state != "duo")
         {
             Choose(Action.Activate, 0, "Keep Wall first when early protection is unsuitable (" + state + ")");
@@ -2171,6 +2182,73 @@ internal static class GateGuardianChecks
             && !ai.HaveSelectedCards(), "The new Wind and Water can still answer Branded in Red");
     }
 
+    // With no opposing monster for Tank to destroy, the third name supplied
+    // by Tank can pay for Combined before exposing Wall to a set response.
+    private static void TankBeforeWall(int missing, string state, bool reverse)
+    {
+        int[] names = new[] { Sanga, Kazejin, Suijin }.Where(id => id != missing).ToArray();
+        Start(2, Wall, names[0], names[1], Tank, Prey, DoubleAttack);
+        if (state != "clear") Opponent(0, Zone.SpellZone, reverse ? 4 : 0);
+        if (state == "monster") Opponent(Manju, Zone.MonsterZone);
+        if (state == "locked") Opponent(30459350, Zone.SpellZone, 1);
+        if (state == "lethal") bot.LifePoints = 4000;
+        ClientCard recovered = null;
+        if (state == "removed" || state == "unavailable")
+        {
+            recovered = Move(Offer(missing), Zone.Removed);
+            Move(Offer(missing), Zone.Removed).Position = (int)CardPosition.FaceDownDefence;
+            if (state == "unavailable") recovered.Position = (int)CardPosition.FaceDownDefence;
+        }
+        Menu();
+        Activate(Hand(Wall));
+        duel.MainPhase.SummonableCards.Add(Hand(Tank));
+        if (state == "clear" || state == "monster" || state == "locked" || state == "unavailable" || state == "lethal")
+        {
+            Choose(Action.Activate, 0, "Keep Wall first for Tank when protection is unavailable or competes (" + state + ")");
+            return;
+        }
+        Choose(Action.Summon, 0, "Use Tank to supply a third name before risking Wall (" + state + ")");
+        ClientCard tank = Move(Hand(Tank), Zone.MonsterZone);
+        Menu();
+        if (reverse) Activate(Hand(Wall));
+        Activate(tank, Tank * 16 + 1);
+        if (!reverse) Activate(Hand(Wall));
+        Choose(Action.Activate, reverse ? 1 : 0, "Resolve the offered Tank placement before Wall");
+        Link(tank, Tank * 16 + 1);
+        if (state == "Veiler")
+        {
+            Link(Opponent(97268402, Zone.Grave));
+            duel.CurrentChainInfo.Last().Targets.Add(tank);
+            duel.SolvingChainIndex = 2;
+            duel.NegatedChainIndexList.Add(1);
+            Update(tank, Query.Status, 1);
+            ai.OnChainSolved(2);
+            Resolve();
+            Menu();
+            Activate(Hand(Wall));
+            Choose(Action.Activate, 0, "After Veiler stops Tank, take the remaining Wall placement route");
+            return;
+        }
+        duel.SolvingChainIndex = 1;
+        ClientCard piece = recovered ?? Offer(missing);
+        ClientCard[] choices = { Hand(names[1]), Offer(names[0]), piece, Offer(names[1]), Hand(names[0]) };
+        if (reverse) Array.Reverse(choices);
+        Check(Pick(HintMsg.ToField, choices) == piece, "Tank places the exact missing name from " + piece.Location);
+        Move(piece, Zone.SpellZone);
+        Resolve();
+        Menu();
+        Activate(Hand(Wall));
+        Special(Extra(Combined));
+        Choose(Action.SpSummon, 0, "Pay the one Spell Zone name for Combined before Wall");
+        ClientCard[] costs = { Hand(names[1]), piece, Hand(names[0]) };
+        Materials(HintMsg.FusionMaterial, costs, costs);
+        foreach (ClientCard cost in costs) Move(cost, Zone.Removed);
+        Move(Extra(Combined), Zone.MonsterZone, 1);
+        Menu();
+        Activate(Hand(Wall));
+        Choose(Action.Activate, 0, "Use the available Wall after the protected summon");
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -2317,7 +2395,7 @@ internal static class GateGuardianChecks
                 }
             }
             RetryRemovedWall();
-            foreach (string state in new[] { "clear", "negated", "Qixing", "protected", "field", "short",
+            foreach (string state in new[] { "clear", "negated", "Qixing", "protected", "pair", "opposing monster", "field", "short",
                 "unavailable", "lethal", "hold", "duo" })
             {
                 WallExposure(state, false);
@@ -2347,6 +2425,13 @@ internal static class GateGuardianChecks
                 MirrorjadeWipe(state, false);
                 MirrorjadeWipe(state, true);
             }
+            foreach (string state in new[] { "clear", "monster", "locked", "lethal", "unavailable", "open", "removed", "Veiler" })
+            {
+                TankBeforeWall(Suijin, state, false);
+                TankBeforeWall(Suijin, state, true);
+            }
+            TankBeforeWall(Sanga, "open", true);
+            TankBeforeWall(Kazejin, "open", false);
             Console.WriteLine("Passed {0} GateGuardian checks.", checks);
             return 0;
         }
