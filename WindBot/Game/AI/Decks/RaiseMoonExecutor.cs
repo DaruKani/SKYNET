@@ -81,6 +81,7 @@ namespace WindBot.Game.AI.Decks
             public const int SprightElf = 27381364; // Spright Elf
             public const int Mudragon = 54757758; // Mudragon of the Swamp
             public const int Lupis = 91025875; // K9-ØØ Lupis
+            public const int DragonKnight = 41721210; // Dark Magician the Dragon Knight
             public const int DisPater = 27572350; // Bystial Dis Pater
             public const int Baronne = 84815190; // Baronne de Fleur
             public const int Dragite = 9464441; // Adamancipator Risen - Dragite
@@ -286,7 +287,7 @@ namespace WindBot.Game.AI.Decks
             public int TwinklingUsed, ReturnZone, FinishScore, HostIndex;
             public int SpecialsAfterReturn, SetTwinkling, SpellAnswers;
             public int Untargetable, ProtectedFromEffects;
-            public bool LiveSweep, NoBattleDamage, FieldReturnsBlocked;
+            public bool LiveSweep, NoBattleDamage, FieldReturnsBlocked, DragonKnight;
             public int[] ProtectedPower;
             public bool NegateAfterReturn;
             public bool DisPater, DisPaterAfterReturn, OwnBanished;
@@ -332,6 +333,11 @@ namespace WindBot.Game.AI.Decks
             public bool Draw
             {
                 get { return CanDraw && Deck > 1; }
+            }
+
+            public bool CanReturnBackrow
+            {
+                get { return Backrow > 0 && !FieldReturnsBlocked && (!DragonKnight || Monsters == 0); }
             }
 
             public bool Save
@@ -438,17 +444,33 @@ namespace WindBot.Game.AI.Decks
                 card.Location == CardLocation.MonsterZone && card.IsFaceup() && card.CurrentCode == CardId.RedDragon;
         }
 
+        private bool DragonKnightActive
+        {
+            get
+            {
+                return Enemy.GetFaceupMonsters().Any(c => c.IsCode(CardId.DragonKnight) &&
+                    !DefaultCheckWhetherCardIsNegated(c));
+            }
+        }
+
         private bool BlocksTargeting(ClientCard card)
         {
+            // Both effects include Set cards. Consult only the zone and
+            // public protector, even if a hidden slot once had a known ID.
+            if (card.Controller == 1 && card.Location == CardLocation.SpellZone && DragonKnightActive)
+                return true;
+            if (!card.IsFaceup())
+                return card.Controller == 1 && card.Location == CardLocation.MonsterZone &&
+                    Enemy.GetFaceupMonsters().Any(c => c.IsCode(CardId.SprightElf) &&
+                        !DefaultCheckWhetherCardIsNegated(c) && (c.GetLinkedZones() & (1 << card.Sequence)) != 0);
             // The generic list includes Bets in every zone. Outside the
             // EMZ, Sharna and Fallen must still respect other protection.
-            if (card.Controller == 1 && card.Location == CardLocation.MonsterZone &&
-                card.IsFaceup() && card.IsCode(CardId.NoMoreBets))
+            if (card.Controller == 1 && card.Location == CardLocation.MonsterZone && card.IsCode(CardId.NoMoreBets))
                 return ImmuneToReturn(card) || BetsProtectedFromTarget(card);
             // c94641726 protects only its own face-up monster. Jackpot
             // chooses on resolution without targeting and can still return it.
             return card.IsShouldNotBeTarget() || card.Controller == 1 && card.Location == CardLocation.MonsterZone &&
-                card.IsFaceup() && !card.IsDisabled() && card.IsCode(CardId.Destorbim);
+                !card.IsDisabled() && card.IsCode(CardId.Destorbim);
         }
 
         private bool ImmuneToReturn(ClientCard card)
@@ -490,7 +512,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool CanReturnByTarget(ClientCard card)
         {
-            return !CannotReturn(card) && (!card.IsFaceup() || !card.IsShouldNotBeMonsterTarget() && !BlocksTargeting(card));
+            return !CannotReturn(card) && !BlocksTargeting(card) && (!card.IsFaceup() || !card.IsShouldNotBeMonsterTarget());
         }
 
         private bool BetsProtectedFromTarget(ClientCard bets)
@@ -639,6 +661,7 @@ namespace WindBot.Game.AI.Decks
                 DisPater = threats.Any(ReadyDisPater),
                 OwnBanished = Bot.Banished.Count != 0,
                 FieldReturnsBlocked = FieldReturnsBlocked,
+                DragonKnight = DragonKnightActive,
                 JackpotUsed = (_drawUses & Bit(CardId.Jackpot)) != 0
             };
             var protectedBodies = Enemy.GetMonsters().Where(c => !CanReturnByTarget(c)).ToList();
@@ -765,7 +788,7 @@ namespace WindBot.Game.AI.Decks
                 if (state.ReturnZone == 1)
                     state.ReturnZone = 0;
             }
-            if (id == CardId.Kulshe && !state.FieldReturnsBlocked && state.Backrow > 0)
+            if (id == CardId.Kulshe && state.CanReturnBackrow)
             {
                 --state.Backrow;
                 if (state.ReturnZone == 2)
@@ -1340,7 +1363,7 @@ namespace WindBot.Game.AI.Decks
             if (step.Action == MoonAction.Stack)
             {
                 if (root.Monsters > root.Untargetable && step.Choice == CardId.Sharna ||
-                    !root.FieldReturnsBlocked && root.Backrow > 0 && step.Choice == CardId.Kulshe)
+                    root.CanReturnBackrow && step.Choice == CardId.Kulshe)
                     return 8;
                 if (root.Protected && !root.Trap && !root.Has(CardId.BrightLights) && step.Choice == CardId.BrightLights)
                     return 7;
@@ -2093,8 +2116,8 @@ namespace WindBot.Game.AI.Decks
                 if (OwnTurn)
                     return true;
                 return Duel.Phase != DuelPhase.End &&
-                    (_knownTop == CardId.Sharna && Enemy.GetMonsterCount() == 0 ||
-                    _knownTop == CardId.Kulshe && Enemy.GetSpellCount() == 0);
+                    (_knownTop == CardId.Sharna && !Enemy.GetMonsters().Any(CanReturnByTarget) ||
+                    _knownTop == CardId.Kulshe && !Enemy.GetSpells().Any(CanReturnByTarget));
             }
         }
         private bool RankSevenOnly { get { return _rankSevenUntil > 0 && Duel.Turn <= _rankSevenUntil; } }

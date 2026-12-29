@@ -2225,6 +2225,103 @@ internal static class RaiseMoonChecks
         }
     }
 
+    private static void ObservedAttribute(ClientCard card, CardAttribute attribute)
+    {
+        using (var buffer = new MemoryStream())
+        using (var writer = new BinaryWriter(buffer))
+        using (var reader = new BinaryReader(buffer))
+        {
+            writer.Write((int)Query.Attribute);
+            writer.Write((int)attribute);
+            buffer.Position = 0;
+            card.Update(reader, duel);
+        }
+    }
+
+    private static void ProtectedSetCards()
+    {
+        const int knight = 41721210, elf = 27381364, mudragon = 54757758;
+        foreach (bool hidden in new[] { true, false })
+        foreach (bool reverse in new[] { false, true })
+        foreach (string state in new[] { "active", "disabled", "removed" })
+        {
+            Open(Kulshe, Lapi);
+            duel.Turn = 2;
+            var dragon = EnemyFieldCard(knight, CardLocation.MonsterZone, 0);
+            var back = EnemyFieldCard(hidden ? 0 : City, CardLocation.SpellZone, 0);
+            if (state == "disabled")
+                Disable(dragon);
+            if (state == "removed")
+            {
+                enemy.MonsterZone[0] = null;
+                dragon.Location = CardLocation.Grave;
+                enemy.Graveyard.Add(dragon);
+                ai.OnMove(dragon, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Grave);
+            }
+            var jackpot = Monster(Jackpot, 1);
+            jackpot.RawOverlays.AddRange(new[] { Carol, Cielo, Sharna });
+            string label = state + " hidden=" + hidden + " reverse=" + reverse;
+            var offers = reverse ? bot.Hand.Reverse().ToArray() : bot.Hand.ToArray();
+            int reply = ai.OnSelectChain(offers, offers.Select(c => Desc(c.Id, 0)).ToArray(), new[] { false, false }, 0);
+            Check("Kulshe checks Dragon Knight " + label, reply >= 0 && reply < offers.Length &&
+                offers[reply].IsCode(state == "active" ? Lapi : Kulshe));
+            var selected = offers[reply];
+            Link(selected, 0);
+            Move(selected, CardLocation.MonsterZone);
+            bot.MonsterZone[0] = selected;
+            Finish();
+            Check("Resolve the hand summon before JACKPOT " + label,
+                FirstTrigger(selected, 1, jackpot, reverse) == selected);
+            Link(selected, 1);
+            if (state != "active")
+            {
+                Check("Kulshe can target the exposed card " + label, Pick(HintMsg.ToDeck, back) == back);
+                Finish();
+                continue;
+            }
+
+            Check("JACKPOT can return both protected and protecting cards " + label, Offer(jackpot, 1));
+            Link(jackpot, 1);
+            var costs = jackpot.RawOverlays.Select(id => Card(id, CardLocation.Overlay)).ToArray();
+            var paid = ai.OnSelectCard(costs, 1, 2, HintMsg.RemoveXyz, false);
+            Check("Pay for both non-targeting returns " + label, paid.Distinct().Count() == 2 && paid.All(costs.Contains));
+            foreach (var card in paid)
+                jackpot.RawOverlays.Remove(card.Id);
+            duel.SolvingChainIndex = 2;
+            var field = reverse ? new[] { back, dragon } : new[] { dragon, back };
+            var returns = ai.OnSelectCard(field, 2, 2, HintMsg.ToDeck, false);
+            Check("Return both without revealing a Set identity " + label,
+                returns.Contains(dragon) && returns.Contains(back) && (!hidden || back.Id == 0));
+            Finish();
+        }
+
+        foreach (int slot in new[] { 0, 1 })
+        {
+            // Mudragon has declared FIRE, protecting itself and Elf. The
+            // unknown monster is a legal target only outside Elf's arrows.
+            Open(Sharna, Lapi);
+            duel.Turn = 2;
+            var link = EnemyFieldCard(elf, CardLocation.MonsterZone, 5);
+            using (var buffer = new MemoryStream())
+            using (var writer = new BinaryWriter(buffer))
+            using (var reader = new BinaryReader(buffer))
+            {
+                writer.Write((int)Query.Link);
+                writer.Write(link.Data.Level);
+                writer.Write(link.Data.LinkMarker);
+                buffer.Position = 0;
+                link.Update(reader, duel);
+            }
+            Check("EMZ Elf points to opposing main slots 0 and 2", link.GetLinkedZones() == 5);
+            var fusion = EnemyFieldCard(mudragon, CardLocation.MonsterZone, 4);
+            ObservedAttribute(fusion, CardAttribute.Fire);
+            var unknown = EnemyFieldCard(0, CardLocation.MonsterZone, slot);
+            int reply = ai.OnSelectChain(bot.Hand, new[] { Desc(Sharna, 0), Desc(Lapi, 0) }, new[] { false, false }, 0);
+            Check("Use only Elf's linked zones for a hidden monster " + slot,
+                reply == (slot == 0 ? 1 : 0) && unknown.Id == 0);
+        }
+    }
+
     private static void RestrictedReturns()
     {
         const int hunter = 4130270, infiniteLight = 72883039, metaion = 74530899;
@@ -3300,6 +3397,7 @@ internal static class RaiseMoonChecks
         UnaffectedReturns();
         RestrictedReturns();
         BetsTargetProtection();
+        ProtectedSetCards();
         StockBattleFinish();
         SaveBrightLights();
         CheckOphion();
