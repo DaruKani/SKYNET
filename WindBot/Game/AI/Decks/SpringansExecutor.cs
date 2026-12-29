@@ -1268,6 +1268,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpSummon, CardId.Drident, Promote);
             AddExecutor(ExecutorType.Activate, CardId.Drident, ZooEffect);
             AddExecutor(ExecutorType.SpSummon, CardId.Broadbull, () => !HoldDrident() && UseBody(CardId.Drident));
+            AddExecutor(ExecutorType.Activate, CardId.Broadbull, PreferredBroadbullEffect);
             AddExecutor(ExecutorType.Activate, CardId.Broadbull, ZooEffect);
             AddExecutor(ExecutorType.SpSummon, CardId.Tigermortar, () => Field(CardId.Broadbull) && Live(CardId.Ratpier) && UseBody(CardId.Ratpier));
             AddExecutor(ExecutorType.Activate, CardId.Tigermortar, ZooEffect);
@@ -1498,13 +1499,23 @@ namespace WindBot.Game.AI.Decks
             return Threat(cards.Where(CanDestroyEnemy).ToList(), min, max) ?? Threat(cards, min, max);
         }
 
+        private bool PreferredBroadbullEffect()
+        {
+            // An interrupted Drident can pass Ratpier to Broadbull. Summon
+            // before a search can detach Ratpier if we can pay for both.
+            // With one material prefer the search. Either offer can be absent.
+            int first = Card.OverlayCount > 1 ? CardId.Ratpier : CardId.Broadbull;
+            return ActivateDescription == Util.GetStringId(first, 1) && ZooEffect();
+        }
+
         private bool ZooEffect()
         {
             if (!Ready()) return false;
             if (ActivateDescription == Util.GetStringId(CardId.Ratpier, 1)) return !HoldDrident() && Live(CardId.Ratpier);
             if (Card.IsCode(CardId.Tigermortar))
                 return Grave(CardId.Ratpier) && Live(CardId.Ratpier) && !Card.Overlays.Contains(CardId.Ratpier) && Field(CardId.Broadbull);
-            if (Card.IsCode(CardId.Broadbull)) return DefaultCheckWhetherBotCanSearch();
+            if (Card.IsCode(CardId.Broadbull))
+                return ActivateDescription == Util.GetStringId(CardId.Broadbull, 1) && DefaultCheckWhetherBotCanSearch();
             if (Card.IsCode(CardId.Drident))
                 return (!Card.Overlays.Contains(CardId.Ratpier) || !Live(CardId.Ratpier) || Duel.Player == 1)
                     && FaceupRemoval();

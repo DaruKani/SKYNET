@@ -312,6 +312,115 @@ internal static class SpringansChecks
             "Prefer inherited Ratpier over a Drident pop using the same material");
     }
 
+    private static void InterruptedDrident(string scenario)
+    {
+        bool drawn = scenario == "drawn" || scenario == "exhausted";
+        bool onlyRat = scenario == "one material" || scenario == "reversed single" || scenario == "summon only";
+        bool early = scenario == "drawn" || scenario == "Ash";
+        if (drawn) Start(1, Id.Ratpier, Id.Ratpier, Id.Ratpier, Id.InfiniteImpermanence, Id.AshBlossomJoyousSpring);
+        else Start(1, Id.Ratpier, Id.AshBlossomJoyousSpring, Id.InfiniteImpermanence,
+            Id.AshBlossomJoyousSpring, Id.AshBlossomJoyousSpring);
+        ClientCard rat = LeaveHand(Id.Ratpier, CardLocation.Overlay);
+        if (scenario == "exhausted")
+        {
+            LeaveHand(Id.Ratpier, CardLocation.Grave);
+            LeaveHand(Id.Ratpier, CardLocation.Grave);
+        }
+        if (scenario == "full")
+            for (int i = 1; i < 5; i++) Body(i <= 2 ? Id.Nervall : Id.Kitt, i);
+        ClientCard drident = bot.ExtraDeck.Single(c => c.Id == Id.Drident);
+        ClientCard bull = bot.ExtraDeck.Single(c => c.Id == Id.Broadbull);
+        if (!onlyRat)
+        {
+            // A disabled Drident could not use its inherited ignition before the rank change.
+            bot.ExtraDeck.Remove(drident);
+            duel.AddCard(CardLocation.MonsterZone, drident, 0, 0, (int)CardPosition.FaceUpAttack, drident.Id);
+            drident.RawOverlays.Add(Id.Ratpier);
+            typeof(ClientCard).GetProperty("Disabled").SetValue(drident, 1, null);
+            MainPhase rank = Menu();
+            OfferExtra(rank, bull);
+            if (scenario != "exhausted" && scenario != "full") OfferEffect(rank, drident, Id.Ratpier * 16 + 1);
+            Check(ai.OnSelectIdleCmd(rank).Action == Action.SpSummon
+                && ai.OnSelectCard(new[] { drident }, 1, 1, HintMsg.XyzMaterial, false).Single() == drident,
+                "Carry the unused Ratpier through the disabled Drident, " + scenario);
+            drident.RawOverlays.Clear();
+            drident.Location = CardLocation.Overlay;
+            ai.OnMove(drident, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Overlay);
+            bull.RawOverlays.Add(Id.Drident);
+        }
+        bot.ExtraDeck.Remove(bull);
+        duel.AddCard(CardLocation.MonsterZone, bull, 0, 0, (int)CardPosition.FaceUpAttack, bull.Id);
+        bull.RawOverlays.Add(Id.Ratpier);
+        ai.OnMove(bull, 0, (int)CardLocation.Extra, 0, (int)CardLocation.MonsterZone);
+        // GameBehavior retires the material selector when MSG_SPSUMMONING arrives.
+        ai.CleanSelectMaterials();
+        duel.LastSummonPlayer = 0;
+        duel.SummoningCards.Add(bull);
+        ai.OnSpSummoning();
+        duel.LastSummonedCards.Add(bull);
+        ai.OnSpSummoned();
+        duel.SummoningCards.Clear();
+        if (scenario == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(bull, 1, null);
+        if (scenario == "summon only")
+        {
+            ClientCard droll = Make(94145021, CardLocation.Grave);
+            droll.Controller = 1;
+            duel.Fields[1].Graveyard.Add(droll);
+            ResolveSetup(droll, 0);
+        }
+        int inherited = Id.Ratpier * 16 + 1, native = Id.Broadbull * 16 + 1;
+        bool nativeOnly = scenario == "exhausted" || scenario == "full";
+        bool nativeLast = scenario == "drawn" || scenario == "reversed single";
+        MainPhase menu = Menu();
+        if (nativeLast) OfferEffect(menu, bull, inherited);
+        if (scenario != "summon only") OfferEffect(menu, bull, native);
+        if (!nativeOnly && !nativeLast) OfferEffect(menu, bull, inherited);
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        if (scenario == "disabled")
+        {
+            Check(move.Action == Action.ToEndPhase && !ai.HaveSelectedCards(), "Both effects wait on a disabled Broadbull");
+            return;
+        }
+        int wanted = nativeOnly || onlyRat && scenario != "summon only" ? native : inherited;
+        Check(move.Action == Action.Activate && menu.ActivableDescs[move.Index] == wanted,
+            "Choose " + (wanted == native ? "Broadbull search" : "inherited Ratpier") + " on Broadbull, " + scenario);
+        if (nativeOnly || onlyRat) return;
+        if (!early) BeginLink(bull, inherited);
+        var costs = early ? new[] { drident, rat } : new[] { rat, drident };
+        var paid = ai.OnSelectCard(costs, 1, 1, HintMsg.RemoveXyz, false).Single();
+        Check(costs.Contains(paid) && bull.RawOverlays.Remove(paid.Id) && bull.OverlayCount == 1,
+            "Spend exactly one offered material for Ratpier, " + scenario);
+        duel.AddCard(CardLocation.Grave, paid, 0, bot.Graveyard.Count, paid.Position, paid.Id);
+        if (scenario == "Ash") NegateWithAsh(bull, inherited);
+        else
+        {
+            if (early) BeginLink(bull, inherited);
+            duel.SolvingChainIndex = 1;
+            var targets = drawn ? bot.Hand.Where(c => c.Id == Id.Ratpier).ToArray()
+                : new[] { DeckCard(Id.Ratpier), DeckCard(Id.Ratpier) };
+            ClientCard summoned = ai.OnSelectCard(targets, 1, 1, HintMsg.SpSummon, false).Single();
+            Check(targets.Contains(summoned), "Summon an offered Ratpier from the " + (drawn ? "hand" : "Deck"));
+            if (drawn) bot.Hand.Remove(summoned);
+            duel.AddCard(CardLocation.MonsterZone, summoned, 0, 1, (int)CardPosition.FaceUpAttack, summoned.Id);
+            ai.OnChainSolved(1);
+            FinishChain();
+        }
+        menu = Menu();
+        OfferEffect(menu, bull, native);
+        ClientCard last = paid == rat ? drident : rat;
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate && bull.Overlays.Single() == last.Id
+            && ai.OnSelectCard(new[] { last }, 1, 1, HintMsg.RemoveXyz, false).Single() == last,
+            "Retain the native search with the other material, " + scenario);
+        bull.RawOverlays.Clear();
+        duel.AddCard(CardLocation.Grave, last, 0, bot.Graveyard.Count, last.Position, last.Id);
+        BeginLink(bull, native);
+        duel.SolvingChainIndex = 1;
+        ClientCard fraktall = DeckCard(Id.Fraktall);
+        var choices = drawn ? new[] { fraktall } : new[] { DeckCard(Id.Ratpier), fraktall };
+        Check(ai.OnSelectCard(choices, 1, 1, HintMsg.AddToHand, false).Single() == fraktall
+            && !ai.HaveSelectedCards(), "Search Fraktall after the independent Ratpier effect, " + scenario);
+    }
+
     private static void FraktallLine(bool interrupted)
     {
         Start(1, Id.Fraktall, Id.AshBlossomJoyousSpring, Id.InfiniteImpermanence, Id.AshBlossomJoyousSpring,
@@ -1764,6 +1873,9 @@ internal static class SpringansChecks
         foreach (string scenario in new[] { "one zone", "spent", "Hammer", "no Gung-Ho", "Crow",
             "stock", "held", "grave", "reset" })
             SpiritDragonLine(scenario);
+        foreach (string scenario in new[] { "exhausted", "full", "disabled", "one material", "summon only",
+            "drawn", "search first", "Ash", "reversed single" })
+            InterruptedDrident(scenario);
         Console.WriteLine("Passed {0} Springans checks.", checks);
         return 0;
     }
