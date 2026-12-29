@@ -1030,6 +1030,50 @@ internal static class VanquishSoulChecks
             "Reduce Baronne's lethal attack by 500 when only Chixiao can be returned");
     }
 
+    private static void PanteraBattle(bool defending, bool ownAttack, int power, bool protect, bool? reverse = null)
+    {
+        var f = new Fixture(Id.MaxxC, Id.Razen);
+        f.Duel.Player = ownAttack ? 0 : 1;
+        f.Duel.Phase = DuelPhase.BattleStep;
+        f.AI.OnNewPhase();
+        ClientCard pantera = f.Put(Id.Pantera, CardLocation.MonsterZone, 2);
+        if (defending) pantera.Position = (int)CardPosition.FaceUpDefence;
+        ClientCard other = f.Put(Id.Razen, CardLocation.MonsterZone, 0, 1);
+        typeof(ClientCard).GetProperty("Attack").SetValue(other, power);
+        f.Duel.Fields[0].BattlingMonster = pantera;
+        f.Duel.Fields[1].BattlingMonster = other;
+        f.Duel.Fields[ownAttack ? 1 : 0].UnderAttack = true;
+        int[] offsets = new[] { 1 };
+        if (reverse.HasValue)
+        {
+            f.Duel.AddCard(CardLocation.SpellZone, 0, 1, 2, (int)CardPosition.FaceDownDefence);
+            offsets = reverse.Value ? new[] { 2, 1 } : new[] { 1, 2 };
+        }
+        int expected = protect ? Array.IndexOf(offsets, 1) : Array.IndexOf(offsets, 2);
+        Check(f.Offer(pantera, offsets) == expected, "Use Pantera's battle protection only at risk against " + power
+            + (defending ? " in Defense Position" : " in Attack Position"));
+        if (!protect) return;
+        ClientCard earth = f.InHand(Id.MaxxC);
+        Check(f.AI.OnSelectCard(new[] { earth }, 1, 1, HintMsg.Confirm, false).Single() == earth,
+            "Reveal the offered EARTH for Pantera without spending FIRE");
+    }
+
+    private static void PanteraControls()
+    {
+        var f = new Fixture(Id.MaxxC);
+        f.Duel.Player = 1;
+        f.Duel.Phase = DuelPhase.BattleStep;
+        f.AI.OnNewPhase();
+        ClientCard pantera = f.Put(Id.Pantera, CardLocation.MonsterZone);
+        f.OpponentLink(f.Put(Id.InfiniteImpermanence, CardLocation.SpellZone, 0, 1), pantera);
+        Check(f.Offer(pantera, 1) < 0, "Battle protection cannot dodge an Imperm targeting Pantera");
+        f = new Fixture(Id.MaxxC, Id.Jiao);
+        f.Duel.Phase = DuelPhase.BattleStep;
+        f.AI.OnNewPhase();
+        pantera = f.Put(Id.Pantera, CardLocation.MonsterZone);
+        Check(f.Offer(pantera, 1) == 0, "Keep the Earth reveal available to trigger Jiaolong on our turn");
+    }
+
     private static void Battle()
     {
         var f = new Fixture();
@@ -1185,6 +1229,15 @@ internal static class VanquishSoulChecks
         }
         StopAttack(Id.Jiao, 1, true, true);
         StopAttack(Id.Mad, 1, true, true);
+        PanteraBattle(false, false, 1700, true);
+        PanteraBattle(false, false, 1600, false);
+        PanteraBattle(false, true, 1800, true);
+        PanteraBattle(true, false, 1900, false);
+        PanteraBattle(true, false, 2000, true);
+        PanteraBattle(false, false, 1800, true, true);
+        PanteraBattle(false, false, 1800, true, false);
+        PanteraBattle(false, false, 1600, false, true);
+        PanteraControls();
         Battle();
         Budget();
         Console.WriteLine("PASS " + passed + " Vanquish Soul checks.");

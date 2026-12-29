@@ -803,6 +803,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Start, StartEffect);
             AddExecutor(ExecutorType.Activate, CardId.Stake, StakeEffect);
             AddExecutor(ExecutorType.Activate, CardId.Continue, ContinueEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Pantera, PanteraBattleProtection);
             AddExecutor(ExecutorType.Activate, CardId.Pantera, PanteraEffect);
             AddExecutor(ExecutorType.Summon, CardId.Razen, () => Planned(!Field(CardId.Razen)));
             AddExecutor(ExecutorType.Summon, CardId.Mad, () => Planned(!Field(CardId.Mad)));
@@ -1252,13 +1253,30 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool PanteraBattleProtection()
+        {
+            if (Card.Location != CardLocation.MonsterZone || !Offset(1) || !Ready()
+                || Bot.BattlingMonster != Card || !Bot.MonsterZone.Contains(Card)) return false;
+            ClientCard opponent = Enemy.BattlingMonster;
+            if (opponent == null || !Enemy.MonsterZone.Contains(opponent) || !opponent.IsFaceup()) return false;
+            if (Bot.UnderAttack && (opponent.IsAttack() || opponent.IsMonsterAttackWhileInDefPos()))
+            {
+                int power = opponent.GetAttackPower();
+                return Card.IsDefense() ? power > Card.Defense : power > 0 && power >= Card.Attack;
+            }
+            return Enemy.UnderAttack && Card.IsAttack() && opponent.IsAttack()
+                && opponent.Attack > 0 && opponent.Attack >= Card.Attack;
+        }
+
         private bool PanteraEffect()
         {
             if (!Ready()) return false;
             if (Card.Location == CardLocation.Hand) return Planned(true);
             if (Offset(2) && Card.Sequence >= 0 && Card.Sequence < 5)
                 return Enemy.SpellZone[4 - Card.Sequence] != null && Bot.SpellZone[Card.Sequence] == null;
-            return Offset(1) && (DefaultOnBecomeTarget() || Hand(CardId.Jiao) && Duel.Player == 0);
+            // The EARTH reveal only protects from battle destruction.
+            return Offset(1) && Hand(CardId.Jiao) && Duel.Player == 0 && !usedJiao && !MaxxActive
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Jiao) && Bot.MonsterZone.Take(5).Any(c => c == null);
         }
 
         public override int OnSelectPlace(int cardId, int player, CardLocation location, int available)
