@@ -139,9 +139,9 @@ internal static class SacredBeastFiendsmithChecks
             Duel.SolvingChainIndex = solving ? Duel.CurrentChain.Count : 0;
         }
 
-        internal void End(bool negated)
+        internal void End(bool negated, int? resolving = null)
         {
-            int index = Duel.CurrentChain.Count;
+            int index = resolving ?? Duel.CurrentChain.Count;
             Duel.SolvingChainIndex = index;
             if (negated) Duel.NegatedChainIndexList.Add(index);
             AI.OnChainSolved(index);
@@ -938,6 +938,7 @@ internal static class SacredBeastFiendsmithChecks
 
     private const int MoYe = 20001443;
     private const int Blackout = 14821890;
+    private const int Qixing = 47710198;
 
     private static void ReadStats(ClientCard card)
     {
@@ -1164,9 +1165,9 @@ internal static class SacredBeastFiendsmithChecks
         }
     }
 
-    private static ClientCard OpenBlackout(Fixture f, ClientCard first, ClientCard second)
+    private static ClientCard OpenBlackout(Fixture f, ClientCard first, ClientCard second, ClientCard wyrm = null)
     {
-        var wyrm = OpposingMonster(f, MoYe, 0);
+        if (wyrm == null) wyrm = OpposingMonster(f, MoYe, 0);
         var trap = f.Enemy.SpellZone[3] = Card(Blackout, CardLocation.SpellZone, 1);
         trap.Sequence = 3;
         f.Link(trap, 0, false);
@@ -1178,6 +1179,182 @@ internal static class SacredBeastFiendsmithChecks
             if (target != wyrm) f.Duel.LastChainTargets.Add(target);
         }
         return trap;
+    }
+
+    private static void QixingAfterBlackout()
+    {
+        // s7-replay 03, after Summoner discarded itself to summon Raviel.
+        foreach (bool reversed in new[] { false, true })
+        {
+            var f = DefensiveResponse(2, false);
+            f.Bot.LifePoints = 6800;
+            var chixiao = OpposingMonster(f, 69248256, 0);
+            var qixing = OpposingMonster(f, Qixing, 1);
+            var copy = OpposingGrave(f, MoYe);
+            var taia = OpposingGrave(f, 56495147);
+            OpposingGrave(f, 93490856);
+            var raviel = f.Add(C.Raviel, CardLocation.MonsterZone);
+            raviel.Position = (int)CardPosition.FaceUpDefence;
+            var summoner = f.Add(C.Summoner, CardLocation.Grave);
+            var hamon = f.Add(C.Hamon, CardLocation.Grave);
+            f.Add(C.Released, CardLocation.Grave);
+            f.Add(C.Paradise, CardLocation.Grave);
+            var martyr = f.Hand(C.Martyr);
+            var trap = f.Hand(C.Assault);
+            var called = f.Hand(C.CalledByTheGrave);
+            f.Hand(C.Uria);
+            f.Summoned(raviel);
+            f.Link(qixing, Qixing * 16 + 1, true);
+            f.Move(raviel, CardLocation.Removed);
+            f.Bot.LifePoints -= 1200;
+            f.End(false);
+            f.Link(summoner, C.Summoner * 16 + 2, true);
+            f.Move(summoner, CardLocation.Removed);
+            f.Move(hamon, CardLocation.MonsterZone);
+            hamon.Position = (int)CardPosition.FaceUpDefence;
+            f.Summoned(hamon);
+            f.End(false);
+            f.Move(martyr, CardLocation.MonsterZone, 1);
+            f.Link(martyr, C.Martyr * 16, false);
+            f.Link(chixiao, chixiao.Id * 16 + 1, true);
+            f.Move(taia, CardLocation.Removed);
+            f.Duel.CurrentChainInfo.Last().Targets.Add(martyr);
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.End(false);
+            f.Move(called, CardLocation.SpellZone, 2);
+            f.Move(trap, CardLocation.SpellZone, 1);
+            called.Position = trap.Position = (int)CardPosition.FaceDownDefence;
+            f.Duel.Phase = DuelPhase.BattleStart;
+            f.AI.OnNewPhase();
+            // Both cards were just set and cannot chain to Blackout.
+            var blackout = OpenBlackout(f, hamon, martyr, chixiao);
+            f.Duel.SolvingChainIndex = 1;
+            foreach (var card in new[] { martyr, hamon, chixiao, blackout }) f.Move(card, CardLocation.Grave);
+            f.End(false);
+            Check(f.AI.OnSelectEffectYn(hamon, C.Hamon * 16 + 2), "Take Hamon's protection on the destruction turn");
+            f.Link(hamon, C.Hamon * 16 + 2, true);
+            f.End(false);
+            f.Duel.Turn++;
+            f.Duel.Player = 1;
+            f.Duel.Phase = DuelPhase.Main1;
+            f.AI.OnNewTurn();
+            f.AI.OnNewPhase();
+            var moYe = OpposingMonster(f, MoYe, 0);
+            f.Link(moYe, MoYe * 16, false);
+            var answers = reversed ? new[] { called, trap } : new[] { trap, called };
+            int choice = f.AI.OnSelectChain(answers, answers.Select(c => c == called ? 0 : C.Assault * 16).ToArray(),
+                new bool[2]);
+            Check(choice == Array.IndexOf(answers, called), "Use Called by for Mo Ye after losing Hamon and Martyr");
+            called.Position = (int)CardPosition.FaceUpAttack;
+            f.Link(called, 0, false);
+            var targets = f.Enemy.Graveyard.Where(c => c.IsMonster()).ToList();
+            if (reversed) targets.Reverse();
+            Check(f.AI.OnSelectCard(targets, 1, 1, HintMsg.Remove, false).Single() == copy,
+                "Banish the grave Mo Ye over Chixiao and Longyuan");
+            f.Duel.CurrentChainInfo.Last().Targets.Add(copy);
+            f.Duel.SolvingChainIndex = 2;
+            f.Move(copy, CardLocation.Removed);
+            f.Move(called, CardLocation.Grave);
+            f.End(false);
+            typeof(ClientCard).GetProperty("Disabled").SetValue(moYe, 1, null);
+            Func<int> answer = () => f.AI.OnSelectChain(new[] { trap }, new[] { C.Assault * 16 }, new[] { false });
+            f.Duel.Phase = DuelPhase.BattleStart;
+            f.AI.OnNewPhase();
+            Check(answer() == -1 && !f.AI.HaveSelectedCards(),
+                "Hold Assault at 5600 against 4600 ATK and Qixing's refreshed 1200 burn");
+            f.Duel.Phase = DuelPhase.BattleStep;
+            f.AI.OnNewPhase();
+            foreach (var attacker in reversed ? new[] { qixing, moYe } : new[] { moYe, qixing })
+            {
+                f.Enemy.BattlingMonster = attacker;
+                f.Bot.UnderAttack = true;
+                f.AI.OnAttack();
+                Check(answer() == -1 && !f.AI.HaveSelectedCards(), "Keep Assault set during " + attacker.Name + "'s attack");
+                f.Bot.LifePoints -= attacker.Attack;
+                f.Enemy.BattlingMonster = null;
+                f.Bot.UnderAttack = false;
+                Check(answer() == -1, "Do not count the previous attacker again at " + f.Bot.LifePoints + " LP");
+            }
+            foreach (var phase in new[] { DuelPhase.Main2, DuelPhase.End })
+            {
+                f.Duel.Phase = phase;
+                f.AI.OnNewPhase();
+                Check(f.Bot.LifePoints == 1000 && answer() == -1 && !f.AI.HaveSelectedCards(),
+                    "Avoid Qixing's lethal banish at 1000 LP in " + phase);
+            }
+            Check(f.AI.OnSelectEffectYn(martyr, C.Martyr * 16 + 2), "Recover Martyr with Hamon still in the grave");
+            f.Link(martyr, C.Martyr * 16 + 2, true);
+            f.Move(martyr, CardLocation.Hand);
+            f.End(false);
+            Check(f.Bot.Hand.Contains(martyr) && f.Bot.Graveyard.Contains(hamon) && trap.IsFacedown(),
+                "Keep the recovered Martyr, Hamon and unused Assault for the next turn");
+        }
+    }
+
+    private static void QixingControls()
+    {
+        foreach (string state in new[] { "monster spent", "disabled", "second Beast", "shield", "shield negated",
+            "attacks lethal", "both burns", "safe", "spell spent", "one burn safe" })
+        {
+            var f = DefensiveResponse(3);
+            var qixing = OpposingMonster(f, Qixing, 1);
+            OpposingMonster(f, MoYe, 0);
+            var trap = f.Add(C.Assault, CardLocation.SpellZone, 1);
+            trap.Position = (int)CardPosition.FaceDownDefence;
+            var hamon = f.Add(C.Hamon, CardLocation.Grave);
+            var martyr = f.Add(C.Martyr, CardLocation.Grave);
+            var uria = f.Hand(C.Uria);
+            int life = 5600;
+            if (state == "monster spent")
+            {
+                var requiem = f.Add(C.FiendsmithsRequiem, CardLocation.MonsterZone, 5);
+                f.Link(requiem, requiem.Id * 16, true);
+                f.Move(requiem, CardLocation.Grave);
+                var engraver = f.Add(C.FiendsmithEngraver, CardLocation.MonsterZone);
+                f.Summoned(engraver);
+                f.End(false);
+                f.Link(qixing, Qixing * 16 + 1, true);
+                f.Move(engraver, CardLocation.Removed);
+                f.End(false);
+            }
+            if (state == "disabled")
+                typeof(ClientCard).GetProperty("Disabled").SetValue(qixing, 1, null);
+            if (state == "second Beast") f.Add(C.Raviel, CardLocation.MonsterZone);
+            if (state == "shield" || state == "shield negated")
+            {
+                f.Link(hamon, C.Hamon * 16 + 2, true);
+                f.End(state == "shield negated");
+            }
+            if (state == "attacks lethal") life = 4600;
+            if (state == "both burns") life = 7000;
+            if (state == "safe") life = 7001;
+            if (state == "spell spent" || state == "one burn safe")
+            {
+                var called = f.Add(C.CalledByTheGrave, CardLocation.SpellZone);
+                var target = OpposingGrave(f, 93490856);
+                f.Link(called, 0, false);
+                f.Duel.CurrentChainInfo.Last().Targets.Add(target);
+                f.Link(qixing, Qixing * 16 + 2, true);
+                f.Move(called, CardLocation.Removed);
+                f.AI.OnChainSolved(2);
+                f.Duel.SolvingChainIndex = 1;
+                f.Move(target, CardLocation.Removed);
+                f.End(false, 1);
+                life = state == "spell spent" ? 5800 : 5801;
+            }
+            f.Bot.LifePoints = life;
+            f.Duel.Phase = DuelPhase.BattleStart;
+            f.AI.OnNewPhase();
+            bool hold = state == "both burns" || state == "spell spent" || state == "shield negated";
+            int answer = f.AI.OnSelectChain(new[] { trap }, new[] { C.Assault * 16 }, new[] { false });
+            Check(answer == (hold ? -1 : 0) && !f.AI.HaveSelectedCards(),
+                "Compare remaining attacks and live Qixing effects (" + state + ", " + life + " LP)");
+            if (hold) continue;
+            trap.Position = (int)CardPosition.FaceUpAttack;
+            f.Link(trap, C.Assault * 16, true);
+            Check(f.AI.OnSelectCard(new[] { uria, martyr, hamon }, 1, 1, HintMsg.SpSummon, false).Single() == hamon,
+                "Keep Hamon as the 4000 DEF recovery when Assault is used (" + state + ")");
+        }
     }
 
     private static void ChainAssault(Fixture f, ClientCard trap)
@@ -1799,7 +1976,8 @@ internal static class SacredBeastFiendsmithChecks
               CaesarSetup, CaesarLethal, LacrimaDamageCost, BlackoutTributes, BlackoutDisable,
               BlackoutColumn, BlackoutRequiem, BlackoutImmunity, EngraverPayment,
               BlackoutRaviel, BaronneAssault, OtherDetach, StopBaronneRevival, BaronneRevivalControls,
-              ReserveAssault, AssaultAfterBlackout, MirroredAssault, MoYeToken, MoYeTokenControls
+              ReserveAssault, AssaultAfterBlackout, MirroredAssault, MoYeToken, MoYeTokenControls,
+              QixingAfterBlackout, QixingControls
         })
         {
             try { test(); }

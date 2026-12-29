@@ -53,6 +53,7 @@ namespace WindBot.Game.AI.Decks
             // Other card references
             public const int SwordsoulBlackout = 14821890; // Swordsoul Blackout
             public const int SwordsoulOfMoYe = 20001443; // Swordsoul of Mo Ye
+            public const int QixingLongyuan = 47710198; // Swordsoul Sinister Sovereign - Qixing Longyuan
         }
 
         private static readonly int[] Beasts = { CardId.Raviel, CardId.Hamon, CardId.Uria };
@@ -1092,6 +1093,8 @@ namespace WindBot.Game.AI.Decks
         private readonly HashSet<int> _uses = new HashSet<int>();
         private readonly HashSet<ClientCard> _paradiseProtected = new HashSet<ClientCard>();
         private readonly HashSet<ClientCard> _leftFieldThisChain = new HashSet<ClientCard>();
+        private readonly HashSet<ClientCard> _enemyAttackers = new HashSet<ClientCard>();
+        private bool _qixingMonsterUsed, _qixingSpellUsed, _hamonShield;
         private ClientCard _spentBaronne;
         private MainPhase _seenMenu;
         private Position _candidate, _accepted;
@@ -1268,6 +1271,9 @@ namespace WindBot.Game.AI.Decks
         public override void OnSelectChain(IList<ClientCard> cards)
         {
             base.OnSelectChain(cards);
+            // Attacked is populated by the bot's own battle menu only.
+            if (Duel.Player == 1 && Enemy.BattlingMonster != null)
+                _enemyAttackers.Add(Enemy.BattlingMonster);
             _inResponse = true;
             _candidate = null;
             _seenMenu = Duel.MainPhase;
@@ -1312,7 +1318,17 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnChainSolved(chainIndex);
             var link = Duel.GetCurrentSolvingChainInfo();
-            if (link == null || link.ActivatePlayer != 0) return;
+            if (link == null) return;
+            if (link.ActivatePlayer != 0)
+            {
+                // Qixing can use each effect once per turn, even if negated.
+                if (link.IsActivateCode(CardId.QixingLongyuan) && link.ActivateLocation == CardLocation.MonsterZone)
+                {
+                    _qixingMonsterUsed |= link.ActivateDescription == Util.GetStringId(CardId.QixingLongyuan, 1);
+                    _qixingSpellUsed |= link.ActivateDescription == Util.GetStringId(CardId.QixingLongyuan, 2);
+                }
+                return;
+            }
             int id = link.ActivateId, offset = EffectIndex(id, link.ActivateDescription);
             if (link.ActivateLocation == CardLocation.Hand && (id == CardId.Hamon || id == CardId.Summoner))
                 _thunderUsed = true;
@@ -1325,6 +1341,8 @@ namespace WindBot.Game.AI.Decks
                 TracePlan("negated " + id + ", retain actual paid costs");
                 _accepted = null;
             }
+            else if (id == CardId.Hamon && link.ActivateDescription == Util.GetStringId(CardId.Hamon, 2))
+                _hamonShield = true;
             else if (id == CardId.Baronne && link.ActivateLocation == CardLocation.MonsterZone &&
                 link.ActivateDescription == Util.GetStringId(CardId.Baronne, 1) &&
                 Bot.MonsterZone.Contains(link.RelatedCard) && link.RelatedCard.IsFaceup() &&
@@ -1339,6 +1357,7 @@ namespace WindBot.Game.AI.Decks
             if ((CardLocation)previousLocation == CardLocation.MonsterZone && (CardLocation)currentLocation != CardLocation.MonsterZone)
             {
                 _paradiseProtected.Remove(card);
+                _enemyAttackers.Remove(card);
                 if (card == _spentBaronne) _spentBaronne = null;
             }
             if (card != null && Duel.CurrentChainInfo.Count != 0 && (previousLocation & (int)CardLocation.Onfield) != 0 &&
@@ -1365,6 +1384,8 @@ namespace WindBot.Game.AI.Decks
             _accepted = _candidate = null;
             _uses.Clear();
             _leftFieldThisChain.Clear();
+            _enemyAttackers.Clear();
+            _qixingMonsterUsed = _qixingSpellUsed = _hamonShield = false;
             _protectiveHamon = _battleDestroyer = null;
             _battleDestroyUsed = false;
             _requiemUsed = _thunderUsed = _normalUsed = false;
@@ -1833,8 +1854,31 @@ namespace WindBot.Game.AI.Decks
                 card.Location == CardLocation.MonsterZone && card.IsFaceup();
         }
 
+        private bool AssaultRisksLethal()
+        {
+            if (Card.Location != CardLocation.SpellZone || !Card.IsFacedown() || _hamonShield ||
+                _qixingMonsterUsed && _qixingSpellUsed || CannotBanish() ||
+                !Enemy.GetFaceupMonsters().Any(c => c.IsCode(CardId.QixingLongyuan) &&
+                    !DefaultCheckWhetherCardIsNegated(c))) return false;
+
+            // Banishing a Normal Trap does not stop it resolving. With the
+            // summon banish spent, Hamon can still block the attacks.
+            if (_qixingMonsterUsed || Bot.GetMonsterCount() != 0)
+                return !_qixingSpellUsed && Bot.LifePoints <= 1200;
+
+            // On an empty field Assault cannot make a pair to disable Qixing.
+            // Count the pending direct attack, but not earlier declarations.
+            long attacks = 0;
+            if (Duel.Player == 1 && Duel.Turn > 1 && Duel.Phase < DuelPhase.Main2)
+                attacks = Enemy.GetFaceupMonsters().Where(c => c.IsAttack() && c.Attack > 0 &&
+                    (c == Enemy.BattlingMonster || !_enemyAttackers.Contains(c) && !c.Attacked))
+                    .Sum(c => (long)c.Attack);
+            return attacks < Bot.LifePoints && attacks + (_qixingSpellUsed ? 1200 : 2400) >= Bot.LifePoints;
+        }
+
         private bool SaveAssault()
         {
+            if (AssaultRisksLethal()) return true;
             // Summoner alone is a blocker. Keep the trap for Martyr's
             // on-summon placement or a Level 10 unless we need that body now.
             if (Card.Location != CardLocation.SpellZone || !Card.IsFacedown() || Enemy.BattlingMonster != null ||
