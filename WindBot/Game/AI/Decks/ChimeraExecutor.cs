@@ -196,6 +196,7 @@ namespace WindBot.Game.AI.Decks
             var draw = links[1 - index];
             if (shuffle.ActivatePlayer != 1 || !shuffle.IsActivateCode(CardId.Baxia) ||
                 shuffle.ActivateLocation != CardLocation.MonsterZone || shuffle.ActivateDescription != Util.GetStringId(CardId.Baxia, 0) ||
+                DefaultCheckWhetherCardIsNegated(shuffle.RelatedCard) ||
                 !shuffle.Targets.Contains(called) || draw.ActivatePlayer != 1 || !draw.IsActivateCode(CardId.MoYe) ||
                 draw.ActivateLocation != CardLocation.Grave || DefaultCheckWhetherCardIdIsNegated(CardId.MoYe)) return null;
             var target = draw.RelatedCard;

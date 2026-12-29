@@ -1991,7 +1991,7 @@ internal static class ChimeraChecks
 
     private static void MoYeAshPriority()
     {
-        foreach (string state in new[] { "safe", "unavailable", "threatened", "Crossout" })
+        foreach (string state in new[] { "safe", "unavailable", "threatened", "Crossout", "disabled Baxia" })
         foreach (bool reverse in new[] { false, true })
         {
             var copies = SwordsoulFollowup(false, reverse, true);
@@ -2007,6 +2007,14 @@ internal static class ChimeraChecks
             if (state == "unavailable") enemy.SpellZone[0] = Card(58921041, CardLocation.SpellZone, 1);
             var baxia = enemy.MonsterZone[0] = Card(Baxia, CardLocation.MonsterZone, 1);
             baxia.IsSpecialSummoned = true;
+            if (state == "disabled Baxia")
+            {
+                // Skill Drain resolved after the token appeared. Mo Ye can still draw from the graveyard.
+                enemy.SpellZone[0] = Card(82732705, CardLocation.SpellZone, 1);
+                enemy.LifePoints -= 1000;
+                foreach (var monster in new[] { baxia, _bot.MonsterZone[2] })
+                    typeof(ClientCard).GetProperty("Disabled").SetValue(monster, 1, null);
+            }
             _duel.AddCard(CardLocation.Grave, MoYe, 1, -1, (int)CardPosition.FaceUpAttack);
             var moYe = enemy.Graveyard.Last();
             var threatened = _bot.SpellZone[2];
