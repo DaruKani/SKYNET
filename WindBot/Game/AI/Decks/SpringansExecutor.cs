@@ -1201,7 +1201,7 @@ namespace WindBot.Game.AI.Decks
         {
             // Sifr can keep Tyrant on the board through a winning attack.
             // Check the visible trap and its fuel before giving Tyrant a battle.
-            return Duel.Player == 0 && defender != null && defender.Controller == 1 && defender.IsFaceup()
+            return defender != null && defender.Controller == 1 && defender.IsFaceup()
                 && defender.IsCode(CardId.Tyrant) && !spentDragonEffects.Contains(defender)
                 && !DefaultCheckWhetherCardIsNegated(defender) && !GraveLocked()
                 && Enemy.GetFaceupMonsters().Any(c => c.IsCode(CardId.Sifr) && !DefaultCheckWhetherCardIsNegated(c))
@@ -1212,7 +1212,7 @@ namespace WindBot.Game.AI.Decks
         public override bool OnPreBattleBetween(ClientCard attacker, ClientCard defender)
         {
             if (!base.OnPreBattleBetween(attacker, defender)) return false;
-            return defender.IsAttack() && attacker.RealPower - defender.RealPower >= Enemy.LifePoints
+            return Duel.Player != 0 || defender.IsAttack() && attacker.RealPower - defender.RealPower >= Enemy.LifePoints
                 || !TyrantCanResetMajesty(defender);
         }
 
@@ -1249,7 +1249,7 @@ namespace WindBot.Game.AI.Decks
             ClientCard preferred, IList<ClientCard> legalTargets, bool cancelable)
         {
             var target = attacker == null ? null : BestVictim(attacker, legalTargets);
-            if (target == null && attacker != null && TyrantCanResetMajesty(preferred))
+            if (target == null && Duel.Player == 0 && attacker != null && TyrantCanResetMajesty(preferred))
             {
                 foreach (var other in legalTargets.Where(c => c.Controller == 1 && c.IsFaceup()).OrderByDescending(GetBattleTargetPower))
                 {
@@ -1798,6 +1798,23 @@ namespace WindBot.Game.AI.Decks
                 && link.IsActivateCode(CardId.Golgonda) && link.ActivateDescription == Util.GetStringId(CardId.Golgonda, 0);
         }
 
+        private IList<ClientCard> GolgondaAttackLock(IList<ClientCard> cards)
+        {
+            ChainInfo field = RouteLink();
+            if (Duel.Player != 1 || Duel.GetCurrentSolvingChainInfo() != null || field == null
+                || field.ActivateLocation != CardLocation.SpellZone
+                || field.ActivateDescription != Util.GetStringId(CardId.Golgonda, 1)) return null;
+            // Champion may already be returning the strongest monster.
+            // Keep Gung-Ho's intervening summon separate from that target.
+            var offered = cards.Where(c => c.Controller == 1 && c.Location == CardLocation.MonsterZone && c.IsFaceup()).ToList();
+            if (!Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 && link.ActivateLocation == CardLocation.MonsterZone
+                && link.IsActivateCode(CardId.Champion) && link.ActivateDescription == Util.GetStringId(CardId.Champion, 2)
+                && link.Targets.Any(offered.Contains))) return null;
+            var remaining = offered.Where(CanDestroyEnemy).ToList();
+            ClientCard tyrant = remaining.FirstOrDefault(c => c.IsAttack() && TyrantCanResetMajesty(c));
+            return tyrant == null ? Threat(remaining, 1, 1) : new List<ClientCard> { tyrant };
+        }
+
         private bool BootyEffect()
         {
             if (!Ready()) return false;
@@ -2221,6 +2238,8 @@ namespace WindBot.Game.AI.Decks
                     return Prefer(cards, min, max, CardId.Ratpier);
                 case CardId.Golgonda:
                     if (hint == HintMsg.SpSummon) return Prefer(cards, min, max, CardId.Merrymaker, CardId.GungHo);
+                    if (hint == HintMsg.Faceup && min == 1 && max == 1)
+                        return GolgondaAttackLock(cards) ?? Threat(cards, min, max);
                     return Threat(cards, min, max) ?? Prefer(cards, min, max, CardId.Booty, CardId.Watch, CardId.Captain, CardId.Brothers, CardId.Rockey, CardId.SpringKitt, CardId.Tally);
                 case CardId.Booty:
                     return Threat(cards, min, max) ?? Prefer(cards, min, max, CardId.Golgonda);

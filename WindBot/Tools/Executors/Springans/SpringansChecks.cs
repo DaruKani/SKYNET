@@ -1967,6 +1967,63 @@ internal static class SpringansChecks
             "Follow up on the same 2500 DEF Blue-Eyes after Sifr protected it once");
     }
 
+    private static void GolgondaAfterZexal(string scenario)
+    {
+        // Zexal detached Gung-Ho, then left by effect. Champion, Gung-Ho
+        // and Golgonda can all trigger on the following Draw Phase chain.
+        Start(3, Id.Golgonda, Id.Fraktall);
+        duel.Phase = DuelPhase.Draw;
+        OpposingMain();
+        ClientCard field = LeaveHand(Id.Golgonda, CardLocation.SpellZone, 5);
+        ClientCard champion = Body(Id.Champion, 0);
+        ClientCard gung = ExtraGrave(Id.GungHo);
+        ExtraGrave(Id.Zexal);
+        ExtraGrave(Id.Broadbull);
+        ClientCard ultimate = Opponent(89604813, 3);
+        typeof(ClientCard).GetProperty("Attack").SetValue(ultimate, 4500, null);
+        ClientCard sifr = scenario == "sole" ? null : Opponent(Id.Sifr, 1);
+        ClientCard tyrant = scenario == "sole" || scenario == "no Tyrant" ? null : Opponent(Id.Tyrant, 2);
+        if (scenario != "no trap") duel.AddCard(CardLocation.Grave, Id.Majesty, 1, 0, (int)CardPosition.FaceUpAttack);
+        if (scenario == "unknown") duel.AddCard(CardLocation.Hand, 0, 1, 0, 0);
+        else duel.AddCard(CardLocation.Grave, Id.BlueEyes, 1, duel.Fields[1].Graveyard.Count, (int)CardPosition.FaceUpAttack);
+        if (scenario == "spent") ResolveSetup(tyrant, 0);
+        var offers = new[] { sifr, tyrant, ultimate }.Where(c => c != null).ToList();
+        if (scenario == "reversed") offers.Reverse();
+        if (scenario != "no removal")
+        {
+            Check(ChainOffer(champion, 2), "Accept Champion's pending removal, " + scenario);
+            BeginLink(champion, Id.Champion * 16 + 2);
+            Check(ai.OnSelectCard(offers.Concat(new[] { champion, field }).ToList(), 1, 1, HintMsg.Target, false).Single() == ultimate,
+                "Reserve Champion for the boosted Ultimate Spirit Dragon");
+            duel.CurrentChainInfo.Last().Targets.Add(ultimate);
+            duel.ChainTargets.Add(ultimate);
+        }
+        Check(ChainOffer(gung, 0), "Retain the intervening Gung-Ho trigger");
+        BeginLink(gung, Id.GungHo * 16);
+        Check(ChainOffer(field, 1), "Accept Golgonda's attack restriction, " + scenario);
+        BeginLink(field, Id.Golgonda * 16 + 1);
+        ClientCard expected = scenario == "sole" || scenario == "no removal" ? ultimate
+            : scenario == "stock" || scenario == "reversed" ? tyrant : sifr;
+        ClientCard target = ai.OnSelectCard(offers, 1, 1, HintMsg.Faceup, false).Single();
+        Check(target == expected && !ai.HaveSelectedCards(), "Use Golgonda on " + expected.Name + ", " + scenario);
+        if (scenario != "stock") return;
+        duel.CurrentChainInfo.Last().Targets.Add(target);
+        duel.SolvingChainIndex = 3;
+        ai.OnChainSolved(3);
+        duel.SolvingChainIndex = 2;
+        ClientCard captain = DeckCard(Id.Captain);
+        Check(ai.OnSelectCard(new[] { captain }, 1, 1, HintMsg.SpSummon, false).Single() == captain,
+            "Resolve Gung-Ho's Captain summon independently of both targets");
+        duel.AddCard(CardLocation.MonsterZone, captain, 0, 1, captain.Position, captain.Id);
+        ai.OnChainSolved(2);
+        duel.SolvingChainIndex = 1;
+        Check(ai.OnSelectOption(new[] { Id.Champion * 16 + 3, Id.Champion * 16 + 4 }) == 1
+            && duel.CurrentChainInfo[0].Targets.Single() == ultimate && !ai.HaveSelectedCards(),
+            "Keep Champion's original return-to-hand option on Ultimate");
+        ai.OnChainSolved(1);
+        FinishChain();
+    }
+
     private static void TallyRecovery()
     {
         foreach (int loaded in new[] { 1, 2, 0 })
@@ -3052,6 +3109,8 @@ internal static class SpringansChecks
         foreach (string scenario in new[] { "absent", "disabled", "spent", "no trap", "unoffered", "no discard",
             "no field", "no Fraktall", "admitted", "Watch", "Barrage", "reversed", "reset", "other copy" })
             SifrOpening(scenario);
+        foreach (string scenario in new[] { "no removal", "sole", "stock", "reversed", "no trap", "unknown", "spent", "no Tyrant" })
+            GolgondaAfterZexal(scenario);
         Console.WriteLine("Passed {0} Springans checks.", checks);
         return 0;
     }
