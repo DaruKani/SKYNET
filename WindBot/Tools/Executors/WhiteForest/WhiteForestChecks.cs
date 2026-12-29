@@ -1251,6 +1251,8 @@ internal static class WhiteForestChecks
                 bot.ExtraDeck.Remove(card);
         }
 
+        if (scenario == "negated flip")
+            duel.Fields[1].MonsterZone[0] = Card(Baronne, CardLocation.MonsterZone, 1);
         var starter = duel.Fields[1].MonsterZone[2] = Card(59138498, CardLocation.MonsterZone, 1);
         starter.Sequence = 2;
         Chain(starter, 0);
@@ -1270,7 +1272,7 @@ internal static class WhiteForestChecks
         if (scenario == "no flip")
             starter.Position = (int)CardPosition.FaceDownDefence;
         bool recruit = scenario == "live" || scenario == "negated Droll" || scenario == "earlier Silvera"
-            || scenario == "second Silvera"
+            || scenario == "second Silvera" || scenario == "negated flip"
             || scenario == "missed move" || scenario == "no Silvera offer" || scenario == "removed";
         Check(Select(HintMsg.SpSummon, 1, 1, offers).Single().Id == (recruit ? Silvy : AzaminaElzette),
             "Woes recruit against the live menu, " + scenario);
@@ -1315,7 +1317,8 @@ internal static class WhiteForestChecks
             "held Tales", "spent Silvy", "own turn", "no Silvera", "no offer", "no flip" })
             ResolveWoesRecruit(control);
 
-        foreach (string scenario in new[] { "live", "negated Droll", "earlier Silvera", "second Silvera", "missed move", "no Silvera offer", "removed" })
+        foreach (string scenario in new[] { "live", "negated Droll", "earlier Silvera", "second Silvera",
+            "negated flip", "missed move", "no Silvera offer", "removed" })
         {
             ResolveWoesRecruit(scenario);
             var old = bot.MonsterZone[1];
@@ -1367,6 +1370,14 @@ internal static class WhiteForestChecks
                 Chain(triggers[first], 0);
                 Check(Accept(triggers[1 - first], 0), "accept the other simultaneous trigger");
                 Chain(triggers[1 - first], 0);
+                if (scenario == "negated flip")
+                {
+                    Chain(duel.Fields[1].MonsterZone[0], 1);
+                    duel.SolvingChainIndex = 3;
+                    duel.NegatedChainIndexList.Add(2);
+                    WoesToGrave(boss);
+                    ai.OnChainSolved(3);
+                }
                 duel.SolvingChainIndex = 2;
                 if (triggers[first] == fresh)
                 {
@@ -1382,7 +1393,7 @@ internal static class WhiteForestChecks
             }
             var searches = ForestDeckOffer(Woes, Tales, Witch, Spoils);
             bool recover = scenario == "live" || scenario == "negated Droll" || scenario == "earlier Silvera"
-                || scenario == "second Silvera";
+                || scenario == "second Silvera" || scenario == "negated flip";
             Check(Select(HintMsg.AddToHand, 1, 1, searches).Single().Id == (recover ? Tales : Witch),
                 "recover Tales only for the surviving Woes recruit, " + scenario);
             if (duel.SolvingChainIndex == 2)

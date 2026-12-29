@@ -1553,8 +1553,13 @@ namespace WindBot.Game.AI.Decks
             _packet = null;
             _choice = null;
             _queenMaterialTrigger = null;
-            _woesRecovery = null;
-            _talesSilvy = null;
+            // The Woes summons are observations, independent of the idle plan.
+            // Another link can be negated while the recruit still resolves.
+            if (!interrupted)
+            {
+                _woesRecovery = null;
+                _talesSilvy = null;
+            }
             _committed = null;
             _expected = null;
         }
