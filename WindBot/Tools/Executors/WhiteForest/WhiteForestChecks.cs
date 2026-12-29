@@ -1479,6 +1479,64 @@ internal static class WhiteForestChecks
         ai.OnMove(card, 0, (int)from, 0, (int)CardLocation.Grave);
     }
 
+    private static void SecondSilveraFromWoes()
+    {
+        foreach (string scenario in new[] { "live", "reverse", "Silvy only", "no tuner", "no Astellar", "no flip", "no Silvera" })
+        {
+            Start(Diabell, Baronne);
+            duel.Turn = 2;
+            duel.Player = 1;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            foreach (int id in new[] { Diabell, Baronne, Silvera })
+                bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == id));
+            var previous = WoesSummon(Silvera, 2, CardLocation.Extra);
+            var prior = duel.Fields[1].MonsterZone[0] = Card(46986414, CardLocation.MonsterZone, 1);
+            Chain(previous, 0);
+            prior.Position = (int)CardPosition.FaceDownDefence;
+            Finish();
+            if (scenario != "no Astellar")
+                WoesSummon(Astellar, 3, CardLocation.Grave);
+            if (scenario == "no Silvera")
+                foreach (var copy in bot.ExtraDeck.Where(c => c.Id == Silvera).ToArray())
+                    bot.ExtraDeck.Remove(copy);
+            var woes = bot.SpellZone[0] = Card(Woes, CardLocation.SpellZone);
+            var threat = duel.Fields[1].MonsterZone[1] = Card(59138498, CardLocation.MonsterZone, 1);
+            threat.Sequence = 1;
+            Chain(threat, 0);
+            Check(Accept(woes, -Woes * 16), "use Woes after the first flip resolved");
+            Chain(woes, -Woes * 16);
+            duel.SolvingChainIndex = 2;
+            if (scenario == "no flip")
+                threat.Position = (int)CardPosition.FaceDownDefence;
+            var offers = ForestDeckOffer(AzaminaElzette, Elzette, Silvy, Rucia);
+            if (scenario == "reverse")
+                Array.Reverse(offers);
+            if (scenario == "Silvy only" || scenario == "no tuner")
+                offers = offers.Where(c => c.Id != Rucia && (scenario != "no tuner" || c.Id != Silvy)).ToArray();
+            var pick = Select(HintMsg.SpSummon, 1, 1, offers).Single();
+            bool flip = scenario == "live" || scenario == "reverse" || scenario == "Silvy only";
+            Check(pick.Id == (flip ? (scenario == "Silvy only" ? Silvy : Rucia) : AzaminaElzette),
+                "match the recruit to revived Astellar and the current threat, " + scenario);
+            if (!flip)
+                continue;
+            var tuner = WoesSummon(pick.Id, 4, CardLocation.Deck);
+            Check(ai.OnSelectYesNo(Woes * 16 + 2), "take the second Synchro");
+            var menu = bot.ExtraDeck.Where(c => c.IsCode(Diabell, Rciela, Silvera)).ToArray();
+            var boss = Select(HintMsg.SpSummon, 1, 1, menu).Single();
+            Check(boss.Id == Silvera, "take another flip over a second Queen");
+            Check(Select(HintMsg.SynchroMaterial, 1, 1, tuner).Single() == tuner, "use the recruited tuner");
+            WoesToGrave(tuner);
+            WoesToGrave(bot.MonsterZone[3]);
+            bot.ExtraDeck.Remove(boss);
+            var second = WoesSummon(Silvera, 3, CardLocation.Extra);
+            ai.OnChainSolved(2);
+            WoesToGrave(woes);
+            Finish();
+            Check(Accept(second, 0) && bot.MonsterZone[2] == previous, "use the new Silvera and retain the first");
+        }
+    }
+
     private static void WoesFollowUp()
     {
         foreach (string control in new[] { "no pair", "disabled", "Droll", "Rai-Oh", "Skill Drain", "no Tales",
@@ -1780,6 +1838,7 @@ internal static class WhiteForestChecks
             ChainedDrawPressure();
             RecheckWoesAfterRecruitment();
             WoesFollowUp();
+            SecondSilveraFromWoes();
             CapacityAfterCommit();
             SimultaneousTriggers();
             SaveSecondAnswer();

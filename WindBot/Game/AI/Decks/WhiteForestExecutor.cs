@@ -2166,22 +2166,34 @@ namespace WindBot.Game.AI.Decks
             return base.OnSelectSynchroMaterial(cards, mandatoryCards, sum, min, max);
         }
 
+        private ClientCard WoesTuner(IList<ClientCard> cards, bool forMaterial)
+        {
+            // Keep the hand card unless summoning from Deck gives the opponent
+            // an extra draw on this turn. Save Silvy's search if consumed now.
+            bool preferHand = enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos)
+                && !enemyResolvedEffectIdList.Contains(_CardId.MulcharmyPurulia) && DefaultCheckWhetherEnemyCanDraw();
+            return cards.Where(c => c.Controller == 0 && (c.Id == CardId.Silvy || forMaterial && c.Id == CardId.Rucia)
+                && !c.IsDisabled() && (c.Location == CardLocation.Deck && Bot.HasInDeck(c.Id)
+                    || c.Location == CardLocation.Hand && Bot.Hand.Contains(c)))
+                .OrderByDescending(c => c.Location == (preferHand ? CardLocation.Hand : CardLocation.Deck))
+                .ThenByDescending(c => c.Id == CardId.Rucia).FirstOrDefault();
+        }
+
         private IList<ClientCard> ChooseWoes(IList<ClientCard> cards, int min, int max)
         {
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
             if (_pure && Duel.Player == 1 && min == 1 && max == 1 && link != null && link.ActivatePlayer == 0
-                && link.IsActivateCode(CardId.Woes) && !Duel.IsCurrentSolvingChainNegated() && CanFlip()
-                && !Used(CardId.Silvy) && !DefaultCheckWhetherCardIdIsNegated(CardId.Silvera)
-                && CanTakeTales())
+                && link.IsActivateCode(CardId.Woes) && !Duel.IsCurrentSolvingChainNegated() && CanFlip() && SilveraEnabled())
             {
-                // Keep the hand card unless summoning from Deck gives the
-                // opponent an extra draw on this turn.
-                bool preferHand = enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos)
-                    && !enemyResolvedEffectIdList.Contains(_CardId.MulcharmyPurulia) && DefaultCheckWhetherEnemyCanDraw();
-                ClientCard recruit = cards.Where(c => c.Controller == 0 && c.Id == CardId.Silvy && !c.IsDisabled()
-                    && (c.Location == CardLocation.Deck && Bot.HasInDeck(CardId.Silvy)
-                        || c.Location == CardLocation.Hand && Bot.Hand.Contains(c)))
-                    .OrderByDescending(c => c.Location == (preferHand ? CardLocation.Hand : CardLocation.Deck)).FirstOrDefault();
+                // After Queen pays for a first Silvera, a revived Astellar
+                // needs a level-four tuner to answer a new threat with a second.
+                if (HasLevel(6, true) && HasLevel(2, false) && !HasLevel(4, true) && Bot.HasInExtra(CardId.Silvera))
+                {
+                    ClientCard tuner = WoesTuner(cards, true);
+                    if (tuner != null)
+                        return new[] { tuner };
+                }
+                ClientCard recruit = !Used(CardId.Silvy) && CanTakeTales() ? WoesTuner(cards, false) : null;
                 // An earlier Silvera can stay on the field. Only the original
                 // material pair needs to be available for the next Synchro.
                 if (recruit != null && Bot.HasInExtra(CardId.Silvera))
@@ -2195,7 +2207,7 @@ namespace WindBot.Game.AI.Decks
                 }
                 ClientCard silvera = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Extra
                     && c.Id == CardId.Silvera);
-                if (silvera != null && CanUseOriginalPair(_woesRecovery))
+                if (silvera != null && !Used(CardId.Silvy) && CanTakeTales() && CanUseOriginalPair(_woesRecovery))
                 {
                     _woesRecovery.ChoseSilvera = true;
                     return new[] { silvera };
