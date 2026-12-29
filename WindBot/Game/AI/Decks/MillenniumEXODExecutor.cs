@@ -56,6 +56,8 @@ namespace WindBot.Game.AI.Decks
         private ClientCard _spentCross;
         private ChainInfo _crossDetach;
         private bool _crossPlacementUsed;
+        private ClientCard _normalAttempt;
+        private int _ownSummons;
         private bool _phantomUsed;
         private bool _firesSweepUsed;
         private bool _heartUsed;
@@ -103,11 +105,34 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpellSet, SetUnderFragrance);
         }
 
+        // Normal Summon success updates LastSummonedCards without a separate
+        // executor callback. Confirm it before later chains or moves replace it.
+        public override void OnSummoning()
+        {
+            base.OnSummoning();
+            _normalAttempt = Duel.SummoningCards.LastOrDefault(c => c != null && c.Controller == 0);
+        }
+
+        private void ObserveNormalSummon()
+        {
+            if (_normalAttempt == null || !Duel.LastSummonedCards.Contains(_normalAttempt)) return;
+            _ownSummons++;
+            _normalAttempt = null;
+        }
+
+        public override void OnSpSummoned()
+        {
+            base.OnSpSummoned();
+            _ownSummons += Duel.LastSummonedCards.Count(c => c != null && c.Controller == 0);
+            _normalAttempt = null;
+        }
+
         // All observed flags are per duel. A placement is not a summon attempt.
         // Spend hard once-per-turn uses on chaining, even when Ash stops the add.
         public override void OnChaining(int player, ClientCard card)
         {
             base.OnChaining(player, card);
+            ObserveNormalSummon();
             if (card == null) return;
             if (player == 1 && card.IsCode(CardId.Phantom)) _phantomUsed = true;
             if (player != 0) return;
@@ -159,6 +184,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnMove(ClientCard card, int previousControler, int previousLocation, int currentControler, int currentLocation)
         {
             base.OnMove(card, previousControler, previousLocation, currentControler, currentLocation);
+            ObserveNormalSummon();
             if (card != null && currentControler == 0 && currentLocation == (int)CardLocation.SpellZone
                 && previousLocation != currentLocation) _newBackrow.Add(card);
             if (previousLocation == (int)CardLocation.MonsterZone && currentLocation != previousLocation)
@@ -197,6 +223,8 @@ namespace WindBot.Game.AI.Decks
             _spentCross = null;
             _crossDetach = null;
             _crossPlacementUsed = false;
+            _normalAttempt = null;
+            _ownSummons = 0;
             _phantomUsed = false;
             _firesSweepUsed = false;
             if (Duel.Turn <= 1) _piercing.Clear();
@@ -315,9 +343,60 @@ namespace WindBot.Game.AI.Decks
 
             Opening line = ObserveOpening(Card);
             if (line.Reveal && enemyResolvedEffectIdList.Contains(CardId.MaxxC)) return false;
+            if (line.Reveal && Card.IsCode(CardId.Sengenjin) && ReserveFourthSummon()) return false;
             if (!line.Reveal && (Bot.HasInSpellZone(CardId.Ankh) || Bot.HasInMonstersZone(CardId.Exodia, faceUp: true)))
                 return false;
             return line.CanReachAnkh(Card.Id);
+        }
+
+        private bool ReserveFourthSummon()
+        {
+            // A gratuitous Sengenjin would make Incarnate summon five. Keep
+            // Golem's protection and avoid that exposure under a GY redirect.
+            ObserveNormalSummon();
+            if (_ownSummons != 3 || Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || Duel.MainPhase == null
+                || Bot.HasInMonstersZone(CardId.Exodia, faceUp: true)
+                || !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone)
+                || !Duel.MainPhase.ActivableCards.Any(c => c.Location == CardLocation.Hand && c.IsCode(CardId.Ankh)
+                    && !DefaultSpellWillBeNegated(c) && !DefaultCheckWhetherSpellActivateWillBeNegated(c))
+                || !CanPayTowardAnkh(0)) return false;
+            if (Bot.HasInMonstersZone(CardId.Gaia, notDisabled: true, faceUp: true)
+                && Bot.GetSpells().Any(c => IsHighMonsterCard(c) && !DefaultCheckWhetherBotWillBeBanished(c))) return false;
+            if (Duel.Turn == 1 || !Duel.MainPhase.CanBattlePhase) return true;
+
+            // Retain a possible finish with attackers Ankh leaves on the field.
+            var attacks = Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked && c.HasSetcode(0x1ae))
+                .Select(c => c.GetAttackPower()).ToList();
+            if (!DefaultCheckWhetherCardIdIsNegated(CardId.Exodia)) attacks.Add(Bot.LifePoints);
+            if (Enemy.GetMonsterCount() == 0 && attacks.Sum() >= Enemy.LifePoints) return true;
+            int extra = YGOSharp.OCGWrapper.NamedCard.Get(CardId.Sengenjin).Attack;
+            if (Enemy.GetMonsterCount() == 1 && Enemy.HasDefendingMonster())
+            {
+                ClientCard defender = Enemy.GetMonsters()[0];
+                if (!CanClearDefense(defender) || DirectFinishAfterDefense(attacks, defender)) return true;
+                attacks.Add(extra);
+                return !DirectFinishAfterDefense(attacks, defender);
+            }
+            attacks.Add(extra);
+            var blockers = Enemy.GetMonsters().Select(c => c.IsFaceup() && c.IsAttack() ? c.GetAttackPower() : int.MaxValue)
+                .OrderBy(power => power).Concat(Enumerable.Repeat(0, attacks.Count));
+            return attacks.OrderByDescending(power => power).Zip(blockers, (power, block) => Math.Max(0, power - block))
+                .Sum() < Enemy.LifePoints;
+        }
+
+        private static bool CanClearDefense(ClientCard defender)
+        {
+            return defender.IsFaceup() && defender.IsDefense() && !defender.IsMonsterInvincible()
+                && !defender.IsMonsterDangerous();
+        }
+
+        private bool DirectFinishAfterDefense(IList<int> attacks, ClientCard defender)
+        {
+            // Preserve the strongest attacks for the player. Equal ATK and
+            // DEF cannot clear the way for the remaining direct attacks.
+            int defense = GetBattleTargetPower(defender);
+            int cost = attacks.Where(power => power > defense).DefaultIfEmpty(0).Min();
+            return cost > 0 && attacks.Sum() - cost >= Enemy.LifePoints;
         }
 
         private ClientCard ActiveCross()
@@ -410,6 +489,7 @@ namespace WindBot.Game.AI.Decks
             }
             if (enemyResolvedEffectIdList.Contains(CardId.MaxxC)) return false;
             bool live = Starters.Any(id => LiveStarter(id) && InDeck(id));
+            if (live && !LiveStarter(CardId.Shield) && !LiveStarter(CardId.Golem) && ReserveFourthSummon()) return false;
             bool spare = Bot.Hand.Any(c => c.IsCode(Pieces) || c.IsCode(Starters) || c.IsCode(CardId.Maiden));
             return live && spare;
         }
@@ -977,6 +1057,19 @@ namespace WindBot.Game.AI.Decks
                     attacker.RealPower = attacker.GetAttackPower();
                     target.RealPower = GetBattleTargetPower(target);
                     if (OnPreBattleBetween(attacker, target) && attacker.RealPower - target.RealPower >= Enemy.LifePoints)
+                        return AI.Attack(attacker, target);
+                }
+            }
+            if (defenders.Count == 1 && CanClearDefense(defenders[0]))
+            {
+                ClientCard target = defenders[0];
+                int total = attackers.Sum(c => ProjectedAttack(c));
+                foreach (ClientCard attacker in attackers.OrderBy(c => ProjectedAttack(c)))
+                {
+                    if (total - ProjectedAttack(attacker) < Enemy.LifePoints) break;
+                    attacker.RealPower = attacker.GetAttackPower();
+                    target.RealPower = GetBattleTargetPower(target);
+                    if (OnPreBattleBetween(attacker, target) && attacker.RealPower > target.RealPower)
                         return AI.Attack(attacker, target);
                 }
             }

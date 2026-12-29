@@ -2637,6 +2637,161 @@ internal static class MillenniumEXODChecks
         Check(Picks(seng, seng), "A fresh turn permits a new placement against Cross, negated=" + reverse);
     }
 
+    // Mirror GameBehavior's two distinct summon callbacks. Normal Summon
+    // success updates LastSummonedCards without a separate AI callback.
+    private static void ObserveSummon(ClientCard card, bool special)
+    {
+        duel.LastSummonedCards.Clear();
+        duel.SummoningCards.Add(card);
+        duel.LastSummonPlayer = card.Controller;
+        if (special) ai.OnSpSummoning();
+        else ai.OnSummoning();
+        card.IsSpecialSummoned = special;
+        duel.LastSummonedCards.Add(card);
+        if (special) ai.OnSpSummoned();
+        duel.SummoningCards.Clear();
+    }
+
+    private static void SummonPlaced(ClientCard card, int slot)
+    {
+        if (card.Location == CardLocation.Hand) Move(card, CardLocation.SpellZone);
+        Link(card, Desc(card.Id, 1));
+        if (!bot.HasInHand(Ankh)) bot.LifePoints -= 2000;
+        duel.SolvingChainIndex = 1;
+        Move(card, CardLocation.MonsterZone, slot);
+        if (card.Id == Shield)
+        {
+            card.Position = (int)CardPosition.FaceUpDefence;
+            TakeFromDeck(FromDeck(Ankh), CardLocation.Hand);
+        }
+        ObserveSummon(card, true);
+        EndChain();
+    }
+
+    private static void FourthSummon(string scenario, bool reverse = false)
+    {
+        Start(scenario == "first turn" ? 1 : 2, Gaia, Shield, Golem, Sengenjin, Ash);
+        if (scenario == "Macro" || scenario == "disabled Macro" || scenario == "new turn")
+            Update(Make(30241314, CardLocation.SpellZone, 0, 1), scenario == "disabled Macro");
+        else if (scenario != "protected")
+        {
+            Link(Make(91800273, CardLocation.Grave, 0, 1)); // Dimension Shifter
+            EndChain();
+        }
+        var shield = Move(InHand(Shield), CardLocation.SpellZone);
+        if (scenario != "two summons")
+        {
+            var gaia = Move(InHand(Gaia), CardLocation.MonsterZone);
+            ObserveSummon(gaia, false);
+            if (scenario == "removed Gaia" || scenario == "lethal")
+                Move(gaia, CardLocation.Removed);
+        }
+        Check(Picks(shield, shield), "Do not give up paid access to Ankh, " + scenario);
+        SummonPlaced(shield, 1);
+        SummonPlaced(InHand(scenario == "Golem" ? Sengenjin : Golem), 2);
+        if (scenario == "new turn") NextOwnTurn();
+        var extra = InHand(scenario == "Golem" ? Golem : Sengenjin);
+        if (scenario == "placed") Move(extra, CardLocation.SpellZone);
+        var ankh = InHand(Ankh);
+        // After Gaia is removed, Golem and Incarnate offer exactly 8000.
+        // At 8001 opposing LP, Sengenjin is the only way to close this turn.
+        if (scenario == "lethal") duel.Fields[1].LifePoints = 8001;
+        var offers = scenario == "only starter" ? new[] { extra } : new[] { extra, ankh };
+        if (reverse) Array.Reverse(offers);
+        bool stop = scenario == "removed Gaia" || scenario == "Shifter" || scenario == "placed"
+            || scenario == "Macro" || scenario == "first turn";
+        Check(Picks(stop ? ankh : extra, offers) && !ai.HaveSelectedCards(),
+            "Count the prospective fifth summon before adding Sengenjin, " + scenario + ", reverse=" + reverse);
+    }
+
+    private static void FourthSummonDamage(int life, bool extend, string board, bool reverse)
+    {
+        Start(2, Shield, Golem, Gaia, Sengenjin, Ash);
+        Link(Make(91800273, CardLocation.Grave, 0, 1));
+        EndChain();
+        var shield = Move(InHand(Shield), CardLocation.SpellZone);
+        var gaia = Move(InHand(Gaia), CardLocation.MonsterZone, 4);
+        ObserveSummon(gaia, false);
+        Move(gaia, CardLocation.Removed);
+        SummonPlaced(shield, 0);
+        var golem = InHand(Golem);
+        SummonPlaced(golem, 1);
+        var seng = InHand(Sengenjin);
+        var ankh = InHand(Ankh);
+        ClientCard defender = null;
+        if (board == "unknown")
+            duel.AddCard(CardLocation.MonsterZone, 0, 1, 0, (int)CardPosition.FaceDownDefence);
+        else if (board != "open")
+        {
+            defender = Make(board == "Kuriboh" ? 40640057 : BlueEyes, CardLocation.MonsterZone, 0, 1);
+            defender.Position = (int)CardPosition.FaceUpDefence;
+        }
+        duel.Fields[1].LifePoints = life;
+        var offers = new[] { ankh, seng };
+        if (reverse) Array.Reverse(offers);
+        string label = board + ", opposing LP=" + life + ", reverse=" + reverse;
+        Check(bot.LifePoints == 6000 && Picks(extend ? seng : ankh, offers),
+            "Count the least expensive winning attack against a defender, " + label);
+        if (!extend || board != "Kuriboh") return;
+
+        Link(seng, Desc(Sengenjin, 0));
+        duel.SolvingChainIndex = 1;
+        Move(seng, CardLocation.SpellZone);
+        EndChain();
+        Check(Picks(seng, ankh, seng), "Keep the finishing line after placing Sengenjin, " + label);
+        SummonPlaced(seng, 2);
+        Check(Picks(ankh, ankh), "Fusion remains offered after the fourth summon, " + label);
+        var boss = ResolveBattleAnkh();
+        duel.Phase = DuelPhase.BattleStep;
+        ai.OnNewPhase();
+        var attackers = new List<ClientCard> { boss, golem, seng };
+        if (reverse) attackers.Reverse();
+        int direct = 0;
+        while (attackers.Count > 0)
+        {
+            var battle = duel.BattlePhase = new BattlePhase { CanMainPhaseTwo = true, CanEndPhase = true };
+            foreach (var card in attackers)
+            {
+                card.CanDirectAttack = defender == null;
+                card.ActionIndex[(int)BattlePhaseAction.BattleAction.Attack] = battle.AttackableCards.Count;
+                battle.AttackableCards.Add(card);
+            }
+            var command = ai.OnSelectBattleCmd(battle);
+            Check(command.Action == BattlePhaseAction.BattleAction.Attack && command.Index >= 0
+                && command.Index < attackers.Count, "Use a remaining legal attack, " + label);
+            var attacker = attackers[command.Index];
+            if (defender != null)
+            {
+                Check(attacker == golem && ai.OnSelectCard(new[] { defender }, 1, 1, HintMsg.AttackTarget, true)
+                    .Single() == defender, "Clear Kuriboh with Golem before the direct attacks, " + label);
+                duel.RemoveCard(CardLocation.MonsterZone, defender, 1, 0);
+                duel.AddCard(CardLocation.Removed, defender, 1, 0, (int)CardPosition.FaceUpAttack, defender.RawId);
+                ai.OnMove(defender, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Removed);
+                defender = null;
+            }
+            else
+            {
+                if (attacker == boss)
+                {
+                    duel.Phase = DuelPhase.DamageCal;
+                    bot.BattlingMonster = boss;
+                    Check(Offer(boss, 0), "Accept the direct battle LP boost, " + label);
+                    Link(boss, Desc(Incarnate, 0));
+                    EndChain();
+                    bot.BattlingMonster = null;
+                    duel.Phase = DuelPhase.BattleStep;
+                }
+                int damage = attacker.Attack + (attacker == boss ? bot.LifePoints : 0);
+                direct += damage;
+                duel.Fields[1].LifePoints -= damage;
+            }
+            attacker.Attacked = true;
+            attackers.Remove(attacker);
+        }
+        Check(direct == 8750 && duel.Fields[1].LifePoints <= 0,
+            "Sengenjin and Incarnate preserve the full 8750 direct damage, " + label);
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -2891,6 +3046,29 @@ internal static class MillenniumEXODChecks
             "spent Cross", "disabled Cross", "Set Cross", "absent", "Set Xyz", "other Xyz", "no material",
             "first turn", "no battle", "Main2", "defense", "disabled boss", "attacked", "no offer" })
             CrossPlacement(scenario);
+        foreach (bool reverse in new[] { false, true })
+        {
+            FourthSummon("Shifter", reverse);
+            FourthSummon("removed Gaia", reverse);
+            FourthSummon("placed", reverse);
+            FourthSummon("protected", reverse);
+        }
+        foreach (string scenario in new[] { "lethal", "Macro", "disabled Macro", "first turn",
+            "Golem", "two summons", "new turn", "only starter" })
+            FourthSummon(scenario);
+        foreach (bool reverse in new[] { false, true })
+        {
+            FourthSummonDamage(7000, true, "Kuriboh", reverse);
+            FourthSummonDamage(6000, false, "Kuriboh", reverse);
+            FourthSummonDamage(8750, true, "Kuriboh", reverse);
+            FourthSummonDamage(8751, false, "Kuriboh", reverse);
+            FourthSummonDamage(8750, false, "high defense", reverse);
+            FourthSummonDamage(8750, false, "unknown", reverse);
+            FourthSummonDamage(8000, false, "open", reverse);
+            FourthSummonDamage(8001, true, "open", reverse);
+            FourthSummonDamage(10750, true, "open", reverse);
+            FourthSummonDamage(10751, false, "open", reverse);
+        }
         Console.WriteLine("Passed {0} MillenniumEXOD checks.", passed);
         return 0;
     }
