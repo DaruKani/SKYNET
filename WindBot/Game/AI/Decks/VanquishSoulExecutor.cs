@@ -314,7 +314,8 @@ namespace WindBot.Game.AI.Decks
             if (id == CardId.Razen && !p.Razen && p.CanSearch)
             {
                 p.Razen = true;
-                int partner = SnowPartner(p.Reveals(CardAttribute.Dark) > 0, p.Reveals(CardAttribute.Earth) > 0);
+                int partner = SnowPartner(p.Reveals(CardAttribute.Dark) > 0, p.Reveals(CardAttribute.Earth) > 0,
+                    p.Grave);
                 if (p.PrepareSnow && p.CanLink && p.ToGrave && !p.Rock && p.Reveals(CardAttribute.Fire) == 0
                     && p.Deck.Contains(partner))
                     p.Add(partner);
@@ -1227,9 +1228,20 @@ namespace WindBot.Game.AI.Decks
                 || Enemy.HasInSpellZone((int)Enums.Floodgate.Necrovalley, true, true);
         }
 
+        private int RockRevealForSnow()
+        {
+            // On the next Main Phase the fresh Rock activation can put
+            // the third attribute in hand. Recheck it again on resolution.
+            if (Duel.Player != 1 || RevealCount(CardAttribute.Fire) == 0 || !SnowSet() || ValleyActive()
+                || !CanInflictEffectDamage() || Enemy.GetMonsterCount() == 0) return 0;
+            int missing = SnowPartner(RevealCount(CardAttribute.Dark) > 0, RevealCount(CardAttribute.Earth) > 0);
+            return missing != 0 && Grave(missing) ? missing : 0;
+        }
+
         private bool RockEffect()
         {
             if (!Ready()) return false;
+            if (RockRevealForSnow() != 0) return Offset(1);
             if (Duel.Player == 1 && Offset(0))
             {
                 if (Duel.Phase == DuelPhase.Draw || Duel.Phase == DuelPhase.Standby) return false;
@@ -1253,8 +1265,10 @@ namespace WindBot.Game.AI.Decks
         {
             if (Field(CardId.Rock)) return false;
             if (MaxxActive && Field(CardId.Mad) && !Field(CardId.Razen) && Field(CardId.Start)) return false;
-            bool snowFire = RevealCount(CardAttribute.Fire) == 0 && RevealCount(CardAttribute.Dark) > 0
-                && RevealCount(CardAttribute.Earth) > 0 && CanPrepareSnow()
+            bool dark = RevealCount(CardAttribute.Dark) > 0;
+            bool earth = RevealCount(CardAttribute.Earth) > 0;
+            bool snowFire = RevealCount(CardAttribute.Fire) == 0
+                && (dark && (earth || Grave(CardId.Caesar)) || earth && Grave(CardId.Borger)) && CanPrepareSnow()
                 && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone);
             bool needFire = snowFire || (Hand(CardId.Sue) || Field(CardId.Sue)) && RevealCount(CardAttribute.Fire) == 0
                 && RevealCount(CardAttribute.Dark) > 0 && !usedRecruit;
@@ -1306,8 +1320,15 @@ namespace WindBot.Game.AI.Decks
             return Bot.SpellZone.Take(5).Any(c => c != null && c.Id == CardId.Snow && c.IsFacedown() && SnowEnabled(c));
         }
 
-        private static int SnowPartner(bool dark, bool earth)
+        private static int SnowPartner(bool dark, bool earth, IEnumerable<int> grave = null)
         {
+            // If Continue had to revive the defender and it fell again,
+            // Rock can recover Razen now and that defender next turn.
+            if (!dark && !earth && grave != null)
+            {
+                dark = grave.Contains(CardId.Borger);
+                earth = grave.Contains(CardId.Caesar);
+            }
             if (dark == earth) return 0;
             return dark ? CardId.Caesar : CardId.Borger;
         }
@@ -1680,7 +1701,8 @@ namespace WindBot.Game.AI.Decks
                     && Bot.GetFaceupMonsters().Any(c => c.Id == CardId.Razen
                         && Util.GetBotAvailZonesFromExtraDeck(c, CardType.Link) != 0))
                 {
-                    int partner = SnowPartner(RevealCount(CardAttribute.Dark) > 0, RevealCount(CardAttribute.Earth) > 0);
+                    int partner = SnowPartner(RevealCount(CardAttribute.Dark) > 0, RevealCount(CardAttribute.Earth) > 0,
+                        Bot.Graveyard.Select(c => c.Id));
                     if (partner != 0)
                     {
                         var pick = Prefer(cards, min, max, partner);
@@ -1771,8 +1793,12 @@ namespace WindBot.Game.AI.Decks
             if (hint == HintMsg.SpSummon && (source == CardId.Sue || source == CardId.Rock || source == CardId.Snow))
                 return Prefer(cards, min, max, !Field(CardId.Mad) && !Field(CardId.Start) && source == CardId.Sue ? CardId.Mad : CardId.Razen,
                     CardId.Mad, CardId.Sue, CardId.Caesar, CardId.Borger, CardId.Jiao);
-            if (source == CardId.Rock && hint == HintMsg.AddToHand && FuwalosActive && Grave(CardId.Sue))
-                return Prefer(cards, min, max, CardId.Sue);
+            if (source == CardId.Rock && hint == HintMsg.AddToHand)
+            {
+                int reveal = RockRevealForSnow();
+                if (reveal != 0 && cards.Any(c => c.Id == reveal)) return Prefer(cards, min, max, reveal);
+                if (FuwalosActive && Grave(CardId.Sue)) return Prefer(cards, min, max, CardId.Sue);
+            }
             if (source == CardId.Rock || source == CardId.Continue || ((source == CardId.Caesar || source == CardId.Borger) && hint == HintMsg.ReturnToHand))
                 return Prefer(cards, min, max, CardId.Razen, CardId.Mad, CardId.Pantera, CardId.Sue, CardId.Jiao, CardId.Borger, CardId.Caesar);
             if (source == CardId.Jiao && hint == HintMsg.PosChange

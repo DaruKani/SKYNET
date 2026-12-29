@@ -1019,13 +1019,15 @@ internal static class VanquishSoulChecks
         Check(f.Offer(f.Duel.Fields[0].SpellZone[0], 0) < 0, "Never pay the last 500 LP for Continue");
     }
 
-    private static void RazenAfterContinue(int recovered, bool spareSnow, bool reverse)
+    private static void RazenForSnow(int partner, bool spareSnow, bool reverse, bool fourthAttack = false)
     {
-        // Continue has recovered the only DARK or EARTH. Only now has the next draw revealed Razen.
-        var f = new Fixture(recovered, Id.HarpiesFeatherDuster);
-        f.Duel.Fields[0].LifePoints = 1500;
-        f.Duel.Fields[1].LifePoints = 7600;
-        f.Put(Id.Continue, CardLocation.Grave);
+        // On the fourth attack Continue had to revive its target and the defender fell again.
+        // Otherwise the first color is already in hand when Razen appears.
+        var f = fourthAttack ? new Fixture(Id.HarpiesFeatherDuster) : new Fixture(partner, Id.HarpiesFeatherDuster);
+        f.Duel.Fields[0].LifePoints = fourthAttack ? 1300 : 1500;
+        f.Duel.Fields[1].LifePoints = fourthAttack ? 6100 : 7600;
+        if (partner != Id.Crow) f.Put(Id.Continue, CardLocation.Grave);
+        ClientCard fallen = fourthAttack ? f.Put(partner, CardLocation.Grave) : null;
         f.Put(Id.Snow, CardLocation.Grave);
         ClientCard snow = null;
         if (spareSnow)
@@ -1043,7 +1045,7 @@ internal static class VanquishSoulChecks
         var search = new[] { Id.Sue, Id.Borger, Id.Caesar, Id.Jiao, Id.Mad }
             .Select((id, i) => new ClientCard(id, CardLocation.Deck, i, 0) { Controller = 0 }).ToArray();
         if (reverse) Array.Reverse(search);
-        int wanted = !spareSnow ? Id.Sue : recovered == Id.Caesar ? Id.Borger : Id.Caesar;
+        int wanted = !spareSnow ? Id.Sue : partner == Id.Caesar ? Id.Borger : Id.Caesar;
         Check(f.AI.OnSelectCard(search, 1, 1, HintMsg.AddToHand, false).Single().Id == wanted,
             "Search the missing color for the set Snow Devil and keep Sue's route without it");
         if (!spareSnow) return;
@@ -1062,16 +1064,36 @@ internal static class VanquishSoulChecks
         f.Duel.AddCard(CardLocation.Grave, razen, 0, 0, 0, razen.Id);
         f.Duel.RemoveCard(CardLocation.Extra, rock, 0, rock.Sequence);
         f.Duel.AddCard(CardLocation.MonsterZone, rock, 0, 5, (int)CardPosition.FaceUpAttack, rock.Id);
+        f.AI.CleanSelectMaterials(); // GameBehavior clears the Link material selection on the summon.
         int[] offsets = reverse ? new[] { 1, 0 } : new[] { 0, 1 };
         Check(f.Offer(rock, offsets) == Array.IndexOf(offsets, 1), "Return FIRE rather than summon a reveal from hand");
         f.Begin(rock, Id.Rock * 16 + 1);
         f.Duel.SolvingChainIndex = 1;
-        Check(f.AI.OnSelectCard(new[] { razen }, 1, 1, HintMsg.AddToHand, false).Single() == razen,
+        var grave = fourthAttack ? (reverse ? new[] { razen, fallen } : new[] { fallen, razen }) : new[] { razen };
+        Check(f.AI.OnSelectCard(grave, 1, 1, HintMsg.AddToHand, false).Single() == razen,
             "Recover the offered Razen");
         f.Duel.RemoveCard(CardLocation.Grave, razen, 0, razen.Sequence);
         f.Duel.AddCard(CardLocation.Hand, razen, 0, 0, 0, razen.Id);
         f.AI.OnChainSolved(1);
         f.End();
+        if (fourthAttack)
+        {
+            Check(f.Offer(snow, 0) < 0 && !f.AI.HaveSelectedCards(), "Two colors cannot clear the attackers yet");
+            f.Duel.Turn++;
+            f.Duel.Player = 1;
+            f.AI.OnNewTurn();
+            f.AI.OnNewPhase();
+            Check(f.Offer(rock, offsets) == Array.IndexOf(offsets, 1),
+                "Use the next turn's Rock to complete Snow Devil before spending Razen");
+            f.Begin(rock, Id.Rock * 16 + 1);
+            f.Duel.SolvingChainIndex = 1;
+            Check(f.AI.OnSelectCard(new[] { fallen }, 1, 1, HintMsg.AddToHand, false).Single() == fallen,
+                "Recover the fourth attack's lost defender");
+            f.Duel.RemoveCard(CardLocation.Grave, fallen, 0, fallen.Sequence);
+            f.Duel.AddCard(CardLocation.Hand, fallen, 0, 0, 0, fallen.Id);
+            f.AI.OnChainSolved(1);
+            f.End();
+        }
         Check(f.Offer(snow, 0) == 0, "Answer the three remaining attackers with Snow Devil");
         var reveals = f.Duel.Fields[0].Hand.Where(c => c.IsMonster()).ToList();
         var pick = f.AI.OnSelectCard(reveals, 1, 3, HintMsg.Confirm, false);
@@ -1884,10 +1906,12 @@ internal static class VanquishSoulChecks
             ContinueAfterAttack(Id.Borger, true, reverse);
             ContinueColors(false, reverse);
             ContinueColors(true, reverse);
-            RazenAfterContinue(Id.Borger, false, reverse);
-            RazenAfterContinue(Id.Borger, true, reverse);
-            RazenAfterContinue(Id.Caesar, true, reverse);
-            RazenAfterContinue(Id.Crow, true, reverse);
+            RazenForSnow(Id.Borger, false, reverse);
+            RazenForSnow(Id.Borger, true, reverse);
+            RazenForSnow(Id.Caesar, true, reverse);
+            RazenForSnow(Id.Crow, true, reverse);
+            RazenForSnow(Id.Borger, true, reverse, true);
+            RazenForSnow(Id.Caesar, true, reverse, true);
             SnowFollowUp(7200, Id.Borger, reverse);
             SnowFollowUp(4300, Id.Caesar, reverse);
         }
