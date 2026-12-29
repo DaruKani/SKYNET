@@ -117,8 +117,9 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Summon, CardId.Wing, TributeForWing);
             AddExecutor(ExecutorType.Summon, CardId.Abyss, () => !Field(CardId.Abyss) && !Hand(CardId.Fusion));
             AddExecutor(ExecutorType.Summon, CardId.Imp, () => !Hand(CardId.Fusion) && !Hand(CardId.Poly));
-            AddExecutor(ExecutorType.Summon, CardId.Imp, () => Duel.MainPhase != null &&
-                !_lifetime.IsCancellationRequested && GuardianNormal(Snapshot()));
+            foreach (int id in GuardianBodies)
+                AddExecutor(ExecutorType.Summon, id, () => Duel.MainPhase != null &&
+                    !_lifetime.IsCancellationRequested && GuardianNormal(Snapshot()));
             AddExecutor(ExecutorType.MonsterSet, CardId.Tao);
             AddExecutor(ExecutorType.MonsterSet, CardId.Coatl);
             AddExecutor(ExecutorType.MonsterSet, CardId.Imp, SetChain);
@@ -379,7 +380,7 @@ namespace WindBot.Game.AI.Decks
             CardId.Fusion, CardId.Imp, CardId.Patchwork, CardId.Poly
         };
 
-        private Position Snapshot()
+        private Position Snapshot(ClientCard proposedNegate = null)
         {
             var p = new Position
             {
@@ -402,7 +403,7 @@ namespace WindBot.Game.AI.Decks
                 Fuwalos = enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos),
                 DarkOnly = Enemy.HasInMonstersZone(CardId.Abyss, true, false, true),
                 DeckLock = Enemy.HasInSpellZone(_CardId.DeckLockdown, true, true),
-                GuardianBlocked = Enemy.GetFaceupMonsters().Any(BlocksSpecialSummons) ||
+                GuardianBlocked = Enemy.GetFaceupMonsters().Any(c => c != proposedNegate && BlocksSpecialSummons(c)) ||
                     Enemy.GetSpells().Concat(Bot.GetSpells()).Any(c => c.IsFaceup() && !c.IsDisabled() &&
                         c.IsCode(CardId.VanityTrap, _CardId.ImperialOrder)) ||
                     DefaultSpellMustSetFirst() && !Bot.HasInSpellZone(CardId.Poly),
@@ -461,19 +462,21 @@ namespace WindBot.Game.AI.Decks
             return 7;
         }
 
-        // On an otherwise stranded hand, Chain supplies both the field
-        // material and the Fiend for Chimera Fusion. The actual Fusion
-        // offer and all three names are checked again after the Normal.
+        // Prefer Chain. If the Fiend is in hand, a spare hand trap can
+        // supply Guardian's field material. Keep Ash live if the spell fails.
+        private static readonly int[] GuardianBodies = { CardId.Imp, CardId.MaxxC, CardId.AshBlossomJoyousSpring };
+
         private static bool GuardianNormal(Position p)
         {
-            if (!p.Normal || p.Open == 0 || p.Field.Count != 0 || !p.Hand.Contains(CardId.Imp) ||
+            if (!p.Normal || p.Open == 0 || p.Field.Count != 0 ||
                 p.EnemyCount == 0 || p.GuardianBlocked || !p.CanDraw || !p.Can(CardId.Guardian) ||
                 p.Tax || !p.Extra.Contains(CardId.Guardian)) return false;
-            if (!p.Back.Contains(CardId.Poly) && (p.Zones == 0 ||
-                !p.Hand.Contains(CardId.Poly) && !p.Hand.Contains(CardId.Fusion))) return false;
+            bool poly = p.Back.Contains(CardId.Poly) || p.Zones > 0 && p.Hand.Contains(CardId.Poly);
+            if (!poly && (p.Zones == 0 || !p.Hand.Contains(CardId.Fusion))) return false;
             if (p.Hand.Contains(CardId.Gazelle) || p.Hand.Contains(CardId.Mirror) ||
                 p.Hand.Contains(CardId.Apprentice) || p.Hand.Contains(CardId.Coatl)) return false;
-            return p.Hand.Distinct().Count(id => new Body(id).Is(CardType.Monster)) >= 3;
+            var names = p.Hand.Distinct().Select(id => new Body(id)).Where(c => c.Is(CardType.Monster)).ToList();
+            return names.Count >= 3 && (poly || names.Any(c => c.Is(CardRace.Beast | CardRace.Fiend)));
         }
 
         private bool EmergencyBlock()
@@ -502,7 +505,11 @@ namespace WindBot.Game.AI.Decks
         {
             bool mirror = p.Hand.Contains(CardId.Mirror);
             bool gazelle = p.Hand.Contains(CardId.Gazelle);
-            if (GuardianNormal(p)) yield return SummonMove(CardId.Imp);
+            if (GuardianNormal(p))
+            {
+                foreach (int id in GuardianBodies)
+                    if (p.Hand.Contains(id)) yield return SummonMove(id);
+            }
             if (p.Open != 0 && p.Normal && gazelle) yield return SummonMove(CardId.Gazelle, GazellePick(p));
             // A live Gazelle normal can access both fusion spells while
             // keeping Mirror as a material. Do not lose that hand line to
@@ -1030,6 +1037,12 @@ namespace WindBot.Game.AI.Decks
             if (m.Kind != Type || Card == null || Card.Id != m.Id || Card.Location != m.Location ||
                 Card.Controller != 0 || !new Offers(Duel.MainPhase).Accepts(m)) return false;
             if (Type == ExecutorType.Activate && (!Ready() || Index(m.Id, ActivateDescription) != m.Offset)) return false;
+            // Let the earlier Patchwork fallback fetch Chain before committing
+            // a hand trap. If the search is interrupted, the Normal is still free.
+            if (Type == ExecutorType.Summon && Card.IsCode(CardId.MaxxC, CardId.AshBlossomJoyousSpring) &&
+                DefaultCheckWhetherBotCanSearch() && Bot.HasInDeck(CardId.Imp) && Bot.HasInDeck(CardId.Poly) &&
+                Duel.MainPhase.ActivableCards.Any(c => c.Controller == 0 && c.Id == CardId.Patchwork &&
+                    !DefaultSpellWillBeNegated(c))) return false;
             var materials = Bind(m.Pair);
             if (materials == null) return false;
             if (m.Id == CardId.Lars)
@@ -1160,6 +1173,11 @@ namespace WindBot.Game.AI.Decks
             var summons = faceup.Where(BlocksSpecialSummons).ToList();
             var normals = menu.SummonableCards.Where(c => c.Controller == 0 && c.Location == CardLocation.Hand)
                 .Select(c => c.Id).ToList();
+            // Guardian needs no Deck search. Discount only the proposed target,
+            // then recheck the actual board and offers after the trap resolves.
+            if (summons.Count == 1 && GuardianBodies.Any(normals.Contains) && GuardianNormal(Snapshot(summons[0])))
+                return NegateLock(summons[0]);
+
             if (Duel.Turn <= _arrestThrough || Enemy.HasInSpellZone(_CardId.Mistake, true, true)
                 || Enemy.HasInSpellZone(_CardId.DeckLockdown, true, true)
                 || Enemy.HasInSpellZone(_CardId.DoomZDestruction, true, true)) return false;

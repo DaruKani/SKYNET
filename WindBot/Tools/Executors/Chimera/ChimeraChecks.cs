@@ -820,6 +820,23 @@ internal static class ChimeraChecks
         return menu;
     }
 
+    private static MainPhaseAction GuardianAction(MainPhase menu, bool timeout)
+    {
+        if (!timeout) return _ai.OnSelectIdleCmd(menu);
+        var gate = (System.Threading.SemaphoreSlim)typeof(ChimeraExecutor).GetField("Capacity",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).GetValue(null);
+        gate.Wait();
+        gate.Wait();
+        try
+        {
+            return _ai.OnSelectIdleCmd(menu);
+        }
+        finally
+        {
+            gate.Release(2);
+        }
+    }
+
     private static void ChainRecovery()
     {
         foreach (string state in new[] { "Poly", "quick", "negated", "timeout", "duplicate", "no extra", "no spell", "Dyna", "disabled" })
@@ -834,22 +851,7 @@ internal static class ChimeraChecks
             if (state == "no extra")
                 foreach (var card in _bot.ExtraDeck.Where(c => c.Id == Guardian).ToList()) _bot.ExtraDeck.Remove(card);
             var menu = WeakMenu();
-            var gate = (System.Threading.SemaphoreSlim)typeof(ChimeraExecutor).GetField("Capacity",
-                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).GetValue(null);
-            if (state == "timeout")
-            {
-                gate.Wait();
-                gate.Wait();
-            }
-            MainPhaseAction action;
-            try
-            {
-                action = _ai.OnSelectIdleCmd(menu);
-            }
-            finally
-            {
-                if (state == "timeout") gate.Release(2);
-            }
+            var action = GuardianAction(menu, state == "timeout");
             if (state == "no spell")
             {
                 Check(action.Action == MainPhaseAction.MainAction.Summon && menu.SummonableCards[action.Index].Id == Imp,
@@ -886,6 +888,86 @@ internal static class ChimeraChecks
             Resolve(false);
         }
     }
+
+    private static void GuardianWithWing(int spellId)
+    {
+        foreach (string state in new[] { "duplicate", "no extra", "Dyna", "no spell", "normal", "reordered",
+            "negated", "timeout", "Droll", "Tao" })
+        {
+            int third = state == "Tao" ? Tao : Wing;
+            int second = state == "duplicate" ? Ash : MaxxC;
+            int spell = state == "no spell" ? Duster : spellId;
+            bool reverse = state == "reordered";
+            if (reverse) Fresh(Called, Called, spell, third, second, Ash);
+            else Fresh(Ash, second, third, spell, Called, Called);
+            _duel.Turn = 2;
+            var enemy = _duel.Fields[1].MonsterZone[0] = Card(state == "Dyna" ? ChimeraExecutor.CardId.Dyna : 89631139,
+                CardLocation.MonsterZone, 1);
+            if (state == "no extra")
+                foreach (var card in _bot.ExtraDeck.Where(c => c.Id == Guardian).ToList()) _bot.ExtraDeck.Remove(card);
+            if (state == "Droll")
+            {
+                Chain(Card(Droll, CardLocation.Hand, 1));
+                Resolve(false);
+            }
+
+            var menu = StarterMenu(false);
+            var action = GuardianAction(menu, state == "timeout");
+            if (state == "duplicate" || state == "no extra" || state == "Dyna" || state == "no spell" ||
+                state == "Droll" || third == Tao && spellId == Fusion)
+            {
+                Check(action.Action != MainPhaseAction.MainAction.Summon,
+                    "Conserve the hand traps without a live Guardian line under " + state);
+                if (state != "Droll") continue;
+                _duel.Turn += 2;
+                _ai.OnNewTurn();
+                _ai.OnNewPhase();
+                menu = StarterMenu(false);
+                action = _ai.OnSelectIdleCmd(menu);
+            }
+            var fusion = _bot.Hand.Single(c => c.Id == spellId);
+            Check(action.Action == MainPhaseAction.MainAction.Summon && menu.SummonableCards[action.Index].Id == MaxxC,
+                "Normal Summon Maxx C and keep Ash in hand for " + fusion.Name + " with " + state);
+            var body = Deploy(MaxxC, 1, true);
+            var ash = _bot.Hand.Single(c => c.Id == Ash);
+            var other = _bot.Hand.Single(c => c.Id == third);
+            menu = ProbeMenu();
+            Offer(menu, fusion, spellId == Fusion ? Fusion * 16 : 0);
+            action = _ai.OnSelectIdleCmd(menu);
+            Check(action.Action == MainPhaseAction.MainAction.Activate && menu.ActivableCards[action.Index] == fusion,
+                "Use the newly offered spell after placing a field material");
+            PlayFromHand(fusion);
+            Chain(fusion);
+            if (state == "negated")
+            {
+                Resolve(true);
+                Send(fusion);
+                Check(_bot.MonsterZone[1] == body && _bot.Hand.Contains(ash) && _bot.Hand.Contains(other) &&
+                    !_ai.HaveSelectedCards(), "A negated Fusion spends no materials and leaves no selection");
+                continue;
+            }
+            _duel.SolvingChainIndex = 1;
+            var guardian = _bot.ExtraDeck.First(c => c.Id == Guardian);
+            Check(Pick(HintMsg.SpSummon, guardian) == guardian, "Take the offered Guardian Chimera");
+            var remaining = new List<ClientCard> { ash, body, other };
+            if (reverse) remaining.Reverse();
+            while (remaining.Count > 0)
+            {
+                var material = Pick(HintMsg.FusionMaterial, remaining.ToArray());
+                Check(remaining.Remove(material), "Use each offered Guardian material once including " + material.Name);
+            }
+            Send(ash);
+            Send(body);
+            Send(other);
+            Deploy(Guardian, 1);
+            Resolve(false);
+            Send(fusion);
+            Check(Accept(guardian), "Take the Guardian draw and destruction trigger with " + enemy.Name + " present");
+        }
+    }
+
+    private static void GuardianPoly() { GuardianWithWing(Poly); }
+    private static void GuardianQuick() { GuardianWithWing(Fusion); }
 
     private static void StrandedDefense()
     {
@@ -981,7 +1063,7 @@ internal static class ChimeraChecks
         {
             if (card.IsSpell() || card.IsTrap())
             {
-                if (card.Id == Imperm) Offer(menu, card, 0);
+                if (card.Id == Imperm || card.Id == Patchwork) Offer(menu, card, 0);
                 card.ActionIndex[(int)MainPhaseAction.MainAction.SetSpell] = menu.SpellSetableCards.Count;
                 menu.SpellSetableCards.Add(card);
             }
@@ -1164,6 +1246,82 @@ internal static class ChimeraChecks
         }
     }
 
+    private static void UnlockGuardian()
+    {
+        foreach (int id in new[] { Imp, Wing })
+        foreach (string state in new[] { "two", "search only", "resolve", "negated", "Colossus" })
+        {
+            bool reverse = id == Wing;
+            Fresh(Imperm, id, MaxxC, Ash, Poly);
+            _duel.Turn = 2;
+            var enemy = _duel.Fields[1];
+            var target = enemy.MonsterZone[0] = Card(state == "search only" ? Colossus : ChimeraExecutor.CardId.Dyna,
+                CardLocation.MonsterZone, 1);
+            if (state == "two" || state == "negated" || state == "Colossus")
+            {
+                int other = state == "two" ? Jowgen : state == "Colossus" ? Colossus : Imp;
+                enemy.MonsterZone[1] = Card(other, CardLocation.MonsterZone, 1);
+                enemy.MonsterZone[1].Sequence = 1;
+            }
+            var menu = StarterMenu(reverse);
+            if (state == "two" || state == "search only")
+            {
+                Check(_ai.OnSelectIdleCmd(menu).Action != MainPhaseAction.MainAction.Activate,
+                    "Conserve Impermanence for Guardian with " + state);
+                continue;
+            }
+            ClearLock(menu, target, reverse, state == "negated");
+            menu = StarterMenu(!reverse);
+            var action = _ai.OnSelectIdleCmd(menu);
+            if (state == "negated")
+            {
+                Check(action.Action != MainPhaseAction.MainAction.Summon && !_ai.HaveSelectedCards(),
+                    "Do not Normal Summon a Guardian material through a surviving lock");
+                continue;
+            }
+            int normal = id == Imp ? Imp : MaxxC;
+            Check(action.Action == MainPhaseAction.MainAction.Summon && menu.SummonableCards[action.Index].Id == normal,
+                "Resume the Guardian setup only after Dyna is disabled");
+            Deploy(normal, 0, true);
+            var spell = _bot.Hand.Single(c => c.Id == Poly);
+            menu = ProbeMenu();
+            Offer(menu, spell, 0);
+            Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.Activate,
+                "Take the new Polymerization offer for Guardian Chimera");
+        }
+    }
+
+    private static void GuardianPriority()
+    {
+        foreach (int id in new[] { Mirror, Gazelle, Patchwork })
+        foreach (bool reverse in new[] { false, true })
+        {
+            Fresh(Ash, MaxxC, id == Patchwork ? Wing : Called, Poly, id, Called);
+            _duel.Turn = 2;
+            _duel.Fields[1].MonsterZone[0] = Card(89631139, CardLocation.MonsterZone, 1);
+            if (id == Patchwork) _duel.Fields[1].Hand.Add(Card(0, CardLocation.Hand, 1));
+            var menu = StarterMenu(reverse);
+            var starter = _bot.Hand.Single(c => c.Id == id);
+            var action = _ai.OnSelectIdleCmd(menu);
+            if (id != Patchwork)
+            {
+                Check(action.Action == MainPhaseAction.MainAction.Summon && menu.SummonableCards[action.Index] == starter,
+                    "Keep " + starter.Name + " ahead of a hand trap Normal Summon");
+                continue;
+            }
+            Check(action.Action == MainPhaseAction.MainAction.Activate && menu.ActivableCards[action.Index] == starter,
+                "Resolve a live Patchwork before committing a hand trap to Guardian");
+            PlayFromHand(starter);
+            Chain(starter);
+            Resolve(true);
+            Send(starter);
+            menu = StarterMenu(!reverse);
+            action = _ai.OnSelectIdleCmd(menu);
+            Check(action.Action == MainPhaseAction.MainAction.Summon && menu.SummonableCards[action.Index].Id == MaxxC,
+                "A stopped Patchwork leaves the original Guardian line live");
+        }
+    }
+
     private static void Extensions()
     {
         int failures = 0;
@@ -1172,7 +1330,7 @@ internal static class ChimeraChecks
             ResolutionLocks, LarsAfterStoppedWing, ApprenticeCost, MirrorDodge, CoatlMove,
             DrawPressure, GuardianOne, GuardianTwo, IllusionAttacks, NegatedReduction,
             DuplicateIllusions, PatchworkBeforeApprentice, ChainRecovery, StrandedDefense, ClearSingleLock,
-            SecondLock, UnlockMirror, MirrorReset, UnlockCoatl
+            SecondLock, UnlockMirror, MirrorReset, GuardianPoly, GuardianQuick, UnlockCoatl, UnlockGuardian, GuardianPriority
         })
         {
             try { test(); }
