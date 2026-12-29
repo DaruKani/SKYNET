@@ -55,6 +55,12 @@ namespace WindBot.Game.AI.Decks
             public const int Kristya = 59509952; // Archlord Kristya
             public const int VanityFiend = 47084486; // Vanity's Fiend
             public const int Necrovalley = 47355498; // Necrovalley
+            public const int UltimateFalcon = 86221741; // Raidraptor - Ultimate Falcon
+            public const int RisingRebellionFalcon = 71222868; // Raidraptor - Rising Rebellion Falcon
+            public const int FullArmorMaster = 54082269; // Blackwing Full Armor Master
+            public const int Howitzer = 87182127; // Ancient Gear Howitzer
+            public const int IndependentNightingale = 76815942; // Lyrilusc - Independent Nightingale
+            public const int ExodiaIncarnate = 58604027; // The Legendary Exodia Incarnate
         }
 
         // A paid cost can trigger Astellar and the reset even if the search is
@@ -256,9 +262,20 @@ namespace WindBot.Game.AI.Decks
             return Bot.GetFaceupMonsters().Any(c => c.Level == level && c.IsTuner() == tuner);
         }
 
+        private bool CanSilveraFlip(ClientCard monster)
+        {
+            if (monster.HasType(CardType.Link | CardType.Token))
+                return false;
+            // Silvera does not target. Only exclude known immunity to other
+            // cards' effects while the monster's continuous effect is live.
+            return !_pure || monster.IsDisabled() || !monster.IsCode(CardId.UltimateFalcon,
+                CardId.RisingRebellionFalcon, CardId.FullArmorMaster, CardId.Howitzer,
+                CardId.IndependentNightingale, CardId.ExodiaIncarnate);
+        }
+
         private bool CanFlip()
         {
-            return Enemy.GetFaceupMonsters().Any(c => !c.HasType(CardType.Link) && !c.HasType(CardType.Token));
+            return Enemy.GetFaceupMonsters().Any(CanSilveraFlip);
         }
 
         private bool SilveraEnabled()
@@ -443,7 +460,7 @@ namespace WindBot.Game.AI.Decks
                 EnemyCards = Enemy.GetFieldCount(), EnemyMonsters = Enemy.GetMonsterCount(),
                 DefendingAttack = Enemy.GetFaceupMonsters().Where(c => c.IsAttack() && !c.IsMonsterDangerous())
                     .Select(c => c.GetAttackPower()).DefaultIfEmpty(-1).First(),
-                FlipTargets = Enemy.GetFaceupMonsters().Count(c => !c.HasType(CardType.Link | CardType.Token)),
+                FlipTargets = Enemy.GetFaceupMonsters().Count(CanSilveraFlip),
                 Hand = Bot.Hand.Select(c => c.Id).ToList(), Extra = Bot.ExtraDeck.Select(c => c.Id).ToList(),
                 Grave = Bot.Graveyard.Select(c => c.Id).ToList(),
                 Removed = Bot.Banished.Where(c => c.IsFaceup()).Select(c => c.Id).ToList(),

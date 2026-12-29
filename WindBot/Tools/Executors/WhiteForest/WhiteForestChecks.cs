@@ -340,6 +340,41 @@ internal static class WhiteForestChecks
         }
     }
 
+    private static void SilveraAgainstImmunity()
+    {
+        const int ChaosMax = 55410871;
+        foreach (bool fallback in new[] { false, true })
+        foreach (int id in new[] { 86221741, 71222868, 54082269, 87182127, 76815942, 58604027, ChaosMax })
+        foreach (bool other in new[] { false, true })
+        {
+            Start(Elzette, Rucia);
+            DrawHand(Elzette, Rucia);
+            bot.Hand.Clear();
+            duel.Turn = 5;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == Silvera));
+            var previous = WoesSummon(Silvera, 4, CardLocation.Extra);
+            var enemy = duel.Fields[1].MonsterZone;
+            enemy[0] = Card(69247929, CardLocation.MonsterZone, 1);
+            Chain(previous, 0);
+            enemy[0].Position = (int)CardPosition.FaceDownDefence;
+            Finish();
+            enemy[1] = Card(id, CardLocation.MonsterZone, 1);
+            enemy[1].Sequence = 1;
+            if (other)
+            {
+                enemy[2] = Card(89631139, CardLocation.MonsterZone, 1);
+                enemy[2].Sequence = 2;
+            }
+            if (fallback)
+                bot.DeckTrackingActive = false;
+            var choice = other ? Special(Rciela, TriEdge, Silvera) : Special(Silvera, TriEdge, Rciela);
+            Check(choice == (other || id == ChaosMax ? Silvera : TriEdge),
+                "distinguish immunity from targeting protection for " + id + ", mixed " + other + ", fallback " + fallback);
+        }
+    }
+
     private static void LocksAndTurnReset()
     {
         Start();
@@ -1885,6 +1920,7 @@ internal static class WhiteForestChecks
             PromptOwnership();
             MaterialsAndInteraction();
             FreshSilvera();
+            SilveraAgainstImmunity();
             PayThenRecover();
             LocksAndTurnReset();
             WitchLimits();
