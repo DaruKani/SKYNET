@@ -1125,6 +1125,74 @@ internal static class VanquishSoulChecks
             "Keep the summoned fighter ready to attack after the wipe");
     }
 
+    private static void ClearValley(bool negated, bool reverse)
+    {
+        var f = new Fixture(Id.HarpiesFeatherDuster, Id.Razen);
+        f.Duel.Fields[0].LifePoints = 2000;
+        for (int i = 0; i < 3; i++)
+            f.Put(89631139, CardLocation.MonsterZone, i, 1);
+        ClientCard valley = f.Put(47355498, CardLocation.SpellZone, 5, 1);
+        ClientCard target = f.Put(Id.Borger, CardLocation.Grave);
+        ClientCard spell = f.Put(Id.Continue, CardLocation.SpellZone, 1);
+        spell.Position = (int)CardPosition.FaceDownDefence;
+        f.Put(Id.Snow, CardLocation.SpellZone, 2).Position = (int)CardPosition.FaceDownDefence;
+        ClientCard duster = f.InHand(Id.HarpiesFeatherDuster);
+        var menu = f.Duel.MainPhase = new MainPhase { CanBattlePhase = true, CanEndPhase = true };
+        menu.SummonableCards.Add(f.InHand(Id.Razen));
+        foreach (var card in reverse ? new[] { spell, duster } : new[] { duster, spell })
+        {
+            menu.ActivableIndexes.Add(menu.ActivableCards.Count);
+            menu.ActivableCards.Add(card);
+            menu.ActivableDescs.Add(0);
+        }
+        MainPhaseAction play = f.AI.OnSelectIdleCmd(menu);
+        Check(play.Action == Action.Activate && menu.ActivableCards[play.Index] == duster,
+            "Clear the lone Necrovalley before paying Continue or summoning Razen");
+        f.StartSpell(duster);
+        f.Begin(duster);
+        f.Duel.SolvingChainIndex = 1;
+        if (negated)
+            f.Duel.NegatedChainIndexList.Add(1);
+        else
+        {
+            f.Duel.RemoveCard(CardLocation.SpellZone, valley, 1, 5);
+            f.Duel.AddCard(CardLocation.Grave, valley, 1, 0, (int)CardPosition.FaceUpAttack, valley.Id);
+            f.AI.OnMove(valley, 1, (int)CardLocation.SpellZone, 1, (int)CardLocation.Grave);
+        }
+        f.AI.OnChainSolved(1);
+        f.End();
+        f.Duel.RemoveCard(CardLocation.SpellZone, duster, 0, 0);
+        f.Duel.AddCard(CardLocation.Grave, duster, 0, 0, (int)CardPosition.FaceUpAttack, duster.Id);
+        f.AI.OnMove(duster, 0, (int)CardLocation.SpellZone, 0, (int)CardLocation.Grave);
+        if (negated)
+        {
+            Check(f.Offer(spell, 0) < 0 && !f.AI.HaveSelectedCards(), "A stopped Duster leaves Necrovalley active");
+            return;
+        }
+        Check(f.Offer(spell, 0) == 0, "Use Continue after the graveyard unlocks");
+        spell.Position = (int)CardPosition.FaceUpAttack;
+        f.Begin(spell);
+        f.Duel.Fields[0].LifePoints -= 500;
+        Check(f.AI.OnSelectCard(new[] { target }, 1, 1, HintMsg.Target, false).Single() == target,
+            "Choose Borger as the missing DARK reveal");
+        f.Duel.CurrentChainInfo[0].Targets.Add(target);
+        f.Duel.SolvingChainIndex = 1;
+        int[] options = reverse ? new[] { 1152, 1190 } : new[] { 1190, 1152 };
+        Check(options[f.AI.OnSelectOption(options)] == 1190,
+            "Take Borger to hand with Razen observed, the normal summon available and Snow Devil set");
+    }
+
+    private static void DusterControls()
+    {
+        var f = new Fixture(Id.HarpiesFeatherDuster);
+        f.Put(47355498, CardLocation.SpellZone, 5, 1);
+        Check(f.Open(Id.HarpiesFeatherDuster).Action == Action.ToEndPhase,
+            "Keep Duster when no graveyard play depends on clearing a lone field spell");
+        f.Duel.AddCard(CardLocation.SpellZone, 0, 1, 1, (int)CardPosition.FaceDownDefence);
+        Check(f.Open(Id.HarpiesFeatherDuster).Action == Action.Activate,
+            "The usual two-card Duster remains available");
+    }
+
     private static void GraveLock(bool active, bool hidden, bool reverse)
     {
         var f = new Fixture(Id.Mad);
@@ -1805,6 +1873,10 @@ internal static class VanquishSoulChecks
         GraveLock(false, true, false);
         GraveLock(true, false, false);
         GraveLock(true, false, true);
+        DusterControls();
+        ClearValley(false, false);
+        ClearValley(false, true);
+        ClearValley(true, true);
         foreach (bool reverse in new[] { false, true })
         {
             ContinueAfterAttack(Id.Borger, false, reverse);

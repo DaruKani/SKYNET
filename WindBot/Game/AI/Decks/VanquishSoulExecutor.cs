@@ -866,6 +866,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Snow, SnowEffect);
             AddExecutor(ExecutorType.Activate, CardId.Start, StartEffect);
             AddExecutor(ExecutorType.Activate, CardId.Stake, StakeEffect);
+            AddExecutor(ExecutorType.Activate, CardId.HarpiesFeatherDuster, UnlockContinue);
             AddExecutor(ExecutorType.Activate, CardId.Continue, ContinueEffect);
             AddExecutor(ExecutorType.Activate, CardId.Pantera, PanteraBattleProtection);
             AddExecutor(ExecutorType.Activate, CardId.Pantera, PanteraEffect);
@@ -1328,10 +1329,26 @@ namespace WindBot.Game.AI.Decks
                 && RevealCount((CardAttribute)card.Attribute) == 0;
         }
 
+        private bool UnlockContinue()
+        {
+            return Duel.Player == 0 && SpellEnabled(Card) && Bot.LifePoints > 500
+                && Enemy.HasInSpellZone((int)Enums.Floodgate.Necrovalley, true, true)
+                && !Bot.HasInSpellZone((int)Enums.Floodgate.Necrovalley, true, true)
+                && Bot.Graveyard.Any(c => Fighters.Contains(c.Id))
+                && Bot.SpellZone.Take(5).Any(c => c != null && c.Id == CardId.Continue
+                    && c.IsFacedown() && SpellEnabled(c));
+        }
+
         private bool RecoverForSnow()
         {
-            return Duel.Player == 1 && Bot.GetMonsterCount() == 0 && SnowSet()
-                && (Duel.Phase == DuelPhase.Main2 || Duel.Phase == DuelPhase.End);
+            if (Bot.GetMonsterCount() != 0 || !SnowSet()) return false;
+            if (Duel.Player == 1) return Duel.Phase == DuelPhase.Main2 || Duel.Phase == DuelPhase.End;
+            // A cleared Necrovalley can leave Continue live in our own Main
+            // Phase. Count Razen only after the actual draw is observed.
+            return !normalSpent && !usedRazen && Hand(CardId.Razen) && CanPrepareSnow() && !SummonLocked()
+                && DefaultCheckWhetherBotCanSearch() && !DefaultCheckWhetherCardIdIsNegated(CardId.Razen)
+                && Bot.HasInExtra(CardId.Rock)
+                && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone);
         }
 
         private bool SummonLocked()
