@@ -1283,6 +1283,197 @@ internal static class InvokedChecks
         }
     }
 
+    private static Fixture SwordsoulHand(int secondBook = C.Law)
+    {
+        // The going-second hand from stock-control 03. Impermanence was the draw.
+        var f = ColumnTurn(2);
+        f.Bot.LifePoints = 6800;
+        foreach (int id in new[] { C.Aleister, C.Law, C.CalledByTheGrave, C.SolemnJudgment, secondBook, C.InfiniteImpermanence })
+            f.Hand(id);
+        f.Threat(C.Baronne, 2);
+        f.Threat(Chixiao, 3);
+        // Mo Ye, Taia and Longyuan were all public after the two Synchro Summons.
+        foreach (int id in new[] { 20001443, 56495147, 93490856 })
+            f.Enemy.Graveyard.Add(Fixture.OpponentCard(id, CardLocation.Grave));
+        var backrow = Card(0, CardLocation.SpellZone, 1);
+        backrow.Position = (int)CardPosition.FaceDownDefence;
+        f.Enemy.SpellZone[0] = backrow;
+        return f;
+    }
+
+    private static MainPhase SwordsoulMenu(Fixture f, bool reverse)
+    {
+        var menu = new MainPhase { CanBattlePhase = true };
+        foreach (var card in reverse ? f.Bot.Hand.Reverse<ClientCard>() : f.Bot.Hand)
+        {
+            if (card.Id == C.Aleister)
+            {
+                menu.SummonableCards.Add(card);
+                menu.MonsterSetableCards.Add(card);
+                continue;
+            }
+            card.ActionIndex[(int)MainPhaseAction.MainAction.SetSpell] = menu.SpellSetableCards.Count;
+            menu.SpellSetableCards.Add(card);
+            if (card.IsCode(C.CalledByTheGrave, C.InfiniteImpermanence, C.Raigeki, C.Invocation))
+                Fixture.Offer(menu, card, card.Id == C.Invocation ? C.Invocation * 16 : 0);
+        }
+        return menu;
+    }
+
+    private static void BaronneNegates(Fixture f, ClientCard card)
+    {
+        f.Link(f.Enemy.MonsterZone[2], C.Baronne * 16 + 1, true);
+        if (card.Location == CardLocation.SpellZone) f.Pay(card, CardLocation.Grave);
+        f.AI.OnChainSolved(2);
+        f.End(true, 1);
+    }
+
+    private static void OpenAgainstBoth(bool raigeki, bool reverse, bool negateFirst)
+    {
+        var f = SwordsoulHand(raigeki ? C.Raigeki : C.Law);
+        var initial = f.Bot.Hand.Single(c => c.Id == (raigeki ? C.Raigeki : C.CalledByTheGrave));
+        var moye = f.Enemy.Graveyard.Single(c => c.Id == 20001443);
+        var chixiao = f.Enemy.MonsterZone[3];
+        var trap = f.Bot.Hand.Single(c => c.Id == C.InfiniteImpermanence);
+        var aleister = f.Bot.Hand.Single(c => c.Id == C.Aleister);
+        Check(f.Select(SwordsoulMenu(f, reverse)) == initial, raigeki ?
+            "Lead with Raigeki while keeping both hand responses" :
+            "Pressure Baronne with Called by before committing Impermanence to Chixiao");
+        PlaceSpell(f, initial, 2, false);
+        if (!raigeki)
+        {
+            var targets = f.Enemy.Graveyard.ToArray();
+            if (reverse) Array.Reverse(targets);
+            Check(f.AI.OnSelectCard(targets, 1, 1, HintMsg.Remove, false).Single() == moye &&
+                !f.AI.HaveSelectedCards(), "Target the opposing Mo Ye and preserve the FIRE and WIND materials");
+        }
+        f.Link(initial, 0, false);
+        if (!raigeki) f.Duel.CurrentChainInfo.Last().Targets.Add(moye);
+        if (negateFirst) BaronneNegates(f, initial);
+        else
+        {
+            f.Enemy.Graveyard.Remove(moye);
+            moye.Location = CardLocation.Removed;
+            f.Enemy.Banished.Add(moye);
+            f.AI.OnMove(moye, 1, (int)CardLocation.Grave, 1, (int)CardLocation.Removed);
+            f.End(false);
+            f.Pay(initial, CardLocation.Grave);
+        }
+        Check(f.Select(SwordsoulMenu(f, !reverse)) == trap && f.Enemy.Graveyard.Contains(moye) == negateFirst,
+            "Recheck Chixiao with legal graveyard fuel after the first spell leaves the field");
+        PlaceSpell(f, trap, 2, false);
+        var monsters = f.Enemy.GetFaceupMonsters().ToArray();
+        if (reverse) Array.Reverse(monsters);
+        Check(f.AI.OnSelectCard(monsters, 1, 1, HintMsg.Disable, false).Single() == chixiao &&
+            !f.AI.HaveSelectedCards(), "Use Impermanence on the live Chixiao in either target order");
+        f.Link(trap, 0, false);
+        f.Duel.CurrentChainInfo.Last().Targets.Add(chixiao);
+        if (!negateFirst) BaronneNegates(f, trap);
+        else
+        {
+            typeof(ClientCard).GetProperty("Disabled").SetValue(chixiao, 1, null);
+            f.End(false);
+            f.Pay(trap, CardLocation.Grave);
+        }
+        Check(f.Select(SwordsoulMenu(f, reverse)) == aleister && f.Bot.Graveyard.Contains(initial) &&
+            f.Bot.Graveyard.Contains(trap), "Commit Aleister after the hand trap window");
+        f.Bot.Hand.Remove(aleister);
+        f.Bot.MonsterZone[0] = aleister;
+        aleister.Location = CardLocation.MonsterZone;
+        aleister.Position = (int)CardPosition.FaceUpAttack;
+        NormalSummon(f, aleister);
+        Check(f.AI.OnSelectEffectYn(aleister, C.Aleister * 16 + 1), "Attempt the Aleister search");
+        f.Link(aleister, C.Aleister * 16 + 1, false);
+        if (!negateFirst)
+        {
+            var taia = f.Enemy.Graveyard.Single(c => c.Id == 56495147);
+            f.Enemy.Graveyard.Remove(taia);
+            taia.Location = CardLocation.Removed;
+            f.Enemy.Banished.Add(taia);
+            f.Link(chixiao, Chixiao * 16 + 1, true);
+            f.Duel.CurrentChainInfo.Last().Targets.Add(aleister);
+            f.AI.OnChainSolved(2);
+            f.End(true, 1);
+            Check(!f.Bot.HasInHand(C.Invocation) && !f.AI.HaveSelectedCards(),
+                "When Baronne saves its negate for Impermanence, Chixiao can still stop Aleister");
+            return;
+        }
+        // Aleister's Lua adds the first matching Invocation directly, without a selection prompt.
+        var invocation = f.Hand(C.Invocation);
+        f.End(false);
+        Check(f.Select(Activate(invocation, C.Invocation * 16), C.Almiraj) == f.Extra(C.Almiraj),
+            "Convert the protected search into the Aleister opening");
+    }
+
+    private static void BaitBaronne()
+    {
+        OpenAgainstBoth(false, false, true);
+        OpenAgainstBoth(false, true, true);
+        OpenAgainstBoth(false, true, false);
+    }
+
+    private static void RaigekiFirst()
+    {
+        OpenAgainstBoth(true, false, true);
+        OpenAgainstBoth(true, true, true);
+    }
+
+    private static void BaronneWindows()
+    {
+        foreach (var mode in new[] { "absent", "disabled", "spent", "flipped", "returned", "destroy" })
+        {
+            var f = SwordsoulHand();
+            var baronne = f.Enemy.MonsterZone[2];
+            if (mode == "absent") f.Enemy.MonsterZone[2] = null;
+            else if (mode == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(baronne, 1, null);
+            else if (mode == "destroy")
+            {
+                f.Duel.Player = 1;
+                f.Duel.Turn = 3;
+                f.AI.OnNewTurn();
+                f.Link(baronne, C.Baronne * 16, true);
+                f.Duel.CurrentChainInfo.Last().Targets.Add(f.Enemy.SpellZone[0]);
+                f.End(true);
+                f.Duel.Player = 0;
+                f.Duel.Turn++;
+                f.AI.OnNewTurn();
+                f.AI.OnNewPhase();
+            }
+            else
+            {
+                var maxx = f.Hand(C.MaxxC);
+                f.Link(maxx, C.MaxxC * 16, false);
+                f.Pay(maxx, CardLocation.Grave);
+                BaronneNegates(f, maxx);
+                if (mode == "flipped")
+                {
+                    baronne.Position = (int)CardPosition.FaceDownDefence;
+                    f.AI.OnPosChange(baronne, (int)CardPosition.FaceUpAttack, baronne.Position);
+                    baronne.Position = (int)CardPosition.FaceUpAttack;
+                    f.AI.OnPosChange(baronne, (int)CardPosition.FaceDownDefence, baronne.Position);
+                }
+                if (mode == "returned")
+                {
+                    f.Enemy.MonsterZone[2] = null;
+                    baronne.Location = CardLocation.Removed;
+                    f.AI.OnMove(baronne, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Removed);
+                    baronne.Location = CardLocation.MonsterZone;
+                    f.Enemy.MonsterZone[2] = baronne;
+                    f.AI.OnMove(baronne, 1, (int)CardLocation.Removed, 1, (int)CardLocation.MonsterZone);
+                }
+                Check(f.Select(SwordsoulMenu(f, true)) == f.Bot.Hand.Single(c => c.Id == C.InfiniteImpermanence),
+                    "The shared Baronne negate is spent for the rest of the turn, " + mode);
+                f.Duel.Turn += 2;
+                f.AI.OnNewTurn();
+                f.AI.OnNewPhase();
+            }
+            int expected = mode == "flipped" || mode == "returned" || mode == "destroy" ?
+                C.CalledByTheGrave : C.InfiniteImpermanence;
+            Check(f.Select(SwordsoulMenu(f, false)) == f.Bot.Hand.Single(c => c.Id == expected),
+                "Respect the lifetime of Baronne's face-up negate, " + mode);
+        }
+    }
+
     private static void OmegaRoute(int enemyId, bool oceanus, bool reverse, bool negated)
     {
         var f = ColumnTurn(2);
@@ -1460,6 +1651,7 @@ internal static class InvokedChecks
             EmergencyChoices, InvocationAfterInfinity, HintedColumns, PlacementScope, RequiredSet, NoColumn,
             BlockedSet, NoSafeReplacement, BlockedActivation, InterruptedColumn, ReplacementInvocation,
             DiabellzeSorath, DiabellzeMechaba, ProtectAleister, SaveImpermanence,
+            BaitBaronne, RaigekiFirst, BaronneWindows,
             SpentChixiao, ClearDiabellze, BaronneControl,
             SearchLock, MeltdownChoice, DuplicateStarter, MeltdownDroll, NormalPriority, PaidReminiscent,
             OceanusZones, AeonSelection, RaidjinTargets, LittleKnight, LittleKnightReplay,

@@ -54,6 +54,8 @@ namespace WindBot.Game.AI.Decks
 
             // Other card references
             public const int Chixiao = 69248256; // Swordsoul Grandmaster - Chixiao
+            public const int MoYe = 20001443; // Swordsoul of Mo Ye
+            public const int Taia = 56495147; // Swordsoul of Taia
         }
 
         private bool EmergencyBlock()
@@ -103,6 +105,7 @@ namespace WindBot.Game.AI.Decks
                 UseBody(CardId.Reminiscent, CardId.Baybarron));
             AddExecutor(ExecutorType.Activate, CardId.Sorath, () => Card.Location == CardLocation.Grave &&
                 LockedRecovery() && Field(CardId.Chorozo) && Grave(CardId.Baybarron));
+            AddExecutor(ExecutorType.Activate, CardId.CalledByTheGrave, PressureBaronne);
             AddExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, ProtectAleister);
             AddExecutor(ExecutorType.Activate, TryPlan);
             AddExecutor(ExecutorType.Summon, TryPlan);
@@ -363,7 +366,9 @@ namespace WindBot.Game.AI.Decks
         }
 
         private const int KashtiraBirth = 69540484;
-        private bool _birthUsed, _chixiaoUsed;
+        private bool _birthUsed, _chixiaoUsed, _baronneNegateUsed;
+        private readonly HashSet<ClientCard> _spentBaronnes = new HashSet<ClientCard>();
+        private ClientCard _chainingBaronne;
         private readonly Dictionary<ClientCard, int> _flippedImpermanence = new Dictionary<ClientCard, int>();
         private int _avoidColumns;
 
@@ -395,7 +400,7 @@ namespace WindBot.Game.AI.Decks
                     _CardId.SkillDrain, _CardId.AntiSpellFragrance, 47355498)));
         }
 
-        private bool ProtectAleister()
+        private ClientCard ChixiaoThreat()
         {
             // Summoning Aleister closes the hand trap window. Spend it only
             // for a live search and an opposing negate with a visible cost.
@@ -404,15 +409,37 @@ namespace WindBot.Game.AI.Decks
                 Duel.CurrentChain.Count != 0 || AI.SelectingEffectYn || menu == null ||
                 _responding && ReferenceEquals(menu, _menu) || Card.Location != CardLocation.Hand ||
                 !menu.ActivableCards.Contains(Card) || Bot.GetFieldCount() != 0 ||
-                DefaultCheckWhetherSpellActivateWillBeNegated(Card)) return false;
+                DefaultCheckWhetherSpellActivateWillBeNegated(Card)) return null;
             if (_chixiaoUsed || CannotBanish() || Hand(CardId.Invocation) || !Searchable(CardId.Invocation) ||
                 !menu.SummonableCards.Any(c => c.Controller == 0 && c.Location == CardLocation.Hand &&
-                    c.Id == CardId.Aleister && !DefaultCheckWhetherCardIsNegated(c))) return false;
-            var target = Enemy.GetFaceupMonsters().FirstOrDefault(c => c.Id == CardId.Chixiao &&
+                    c.Id == CardId.Aleister && !DefaultCheckWhetherCardIsNegated(c))) return null;
+            if (!Enemy.Graveyard.Any(c => c.HasSetcode(0x16b) || c.IsMonster() && c.HasRace(CardRace.Wyrm)))
+                return null;
+            return Enemy.GetFaceupMonsters().FirstOrDefault(c => c.Id == CardId.Chixiao &&
                 !DefaultCheckWhetherCardIsNegated(c) && !c.IsShouldNotBeTarget() &&
                 !c.IsShouldNotBeSpellTrapTarget() && !c.IsMonsterImmuneTrap());
-            if (target == null || !Enemy.Graveyard.Any(c => c.HasSetcode(0x16b) ||
-                c.IsMonster() && c.HasRace(CardRace.Wyrm))) return false;
+        }
+
+        private bool PressureBaronne()
+        {
+            // Remove a revival target or draw Baronne's negate. Recheck the
+            // hand trap window and Chixiao's remaining fuel on the next menu.
+            if (_baronneNegateUsed || GraveLocked() || ChixiaoThreat() == null ||
+                !Duel.MainPhase.ActivableCards.Any(c => c.Controller == 0 && c.Location == CardLocation.Hand &&
+                    c.Id == CardId.InfiniteImpermanence && !c.IsDisabled() && OnPreActivate(c)) ||
+                !Enemy.GetFaceupMonsters().Any(c => c.Id == CardId.Baronne &&
+                    !_spentBaronnes.Contains(c) && !DefaultCheckWhetherCardIsNegated(c))) return false;
+            var target = Enemy.Graveyard.Where(c => c.IsMonster() && c.IsCode(CardId.MoYe, CardId.Taia))
+                .OrderByDescending(c => c.Id == CardId.MoYe).FirstOrDefault();
+            if (target == null) return false;
+            AI.SelectCard(target);
+            return true;
+        }
+
+        private bool ProtectAleister()
+        {
+            var target = ChixiaoThreat();
+            if (target == null) return false;
             AI.SelectCard(target);
             return true;
         }
@@ -1013,6 +1040,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnPosChange(ClientCard card, int previousPosition, int currentPosition)
         {
             base.OnPosChange(card, previousPosition, currentPosition);
+            if (card != null && (currentPosition & (int)CardPosition.FaceDown) != 0) ResetBaronne(card);
             if (card == null || card.Controller != 0 || card.Location != CardLocation.SpellZone ||
                 card.Id != CardId.InfiniteImpermanence) return;
             _flippedImpermanence.Remove(card);
@@ -1024,11 +1052,21 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnMove(card, previousControler, previousLocation, currentControler, currentLocation);
             if (card != null) _flippedImpermanence.Remove(card);
+            if (card != null && (currentLocation != (int)CardLocation.MonsterZone || card.IsFacedown())) ResetBaronne(card);
+        }
+
+        private void ResetBaronne(ClientCard card)
+        {
+            _spentBaronnes.Remove(card);
+            if (_chainingBaronne == card) _chainingBaronne = null;
         }
 
         public override void OnNewTurn()
         {
             base.OnNewTurn();
+            if (Duel.Turn <= 1) _spentBaronnes.Clear();
+            _baronneNegateUsed = false;
+            _chainingBaronne = null;
             _flippedImpermanence.Clear();
             _avoidColumns = 0;
             _uses.Clear();
@@ -1044,12 +1082,23 @@ namespace WindBot.Game.AI.Decks
             base.OnChaining(player, card);
             // Chixiao's search and negate share one use, even on a negated link.
             if (player == 1 && card != null && card.Id == CardId.Chixiao) _chixiaoUsed = true;
+            if (player == 1 && card != null && card.Id == CardId.Baronne) _chainingBaronne = card;
         }
 
         public override void OnChainSolved(int chainIndex)
         {
             base.OnChainSolved(chainIndex);
             var link = Duel.GetCurrentSolvingChainInfo();
+            // The once-per-turn limit is shared. Only this face-up copy stays
+            // spent across turns, even if its activation was negated.
+            if (link != null && link.ActivatePlayer == 1 && link.IsActivateCode(CardId.Baronne) &&
+                link.ActivateDescription == Util.GetStringId(CardId.Baronne, 1))
+            {
+                _baronneNegateUsed = true;
+                if (_chainingBaronne != null && link.RelatedCard == _chainingBaronne &&
+                    _chainingBaronne.IsFaceup() && Enemy.MonsterZone.Contains(_chainingBaronne))
+                    _spentBaronnes.Add(_chainingBaronne);
+            }
             if (link != null && link.ActivatePlayer == 1 && link.ActivateId == KashtiraBirth &&
                 Index(KashtiraBirth, link.ActivateDescription) == 2) _birthUsed = true;
             if (link == null || link.ActivatePlayer != 0) return;
@@ -1271,6 +1320,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnChainEnd()
         {
             base.OnChainEnd();
+            _chainingBaronne = null;
             _flippedImpermanence.Clear();
             _payRem = false;
             _lawAttribute = 0;
