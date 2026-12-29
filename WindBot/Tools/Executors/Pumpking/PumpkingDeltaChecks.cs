@@ -1753,6 +1753,136 @@ internal static class PumpkingDeltaChecks
             "attach the attacker that can remove Legion: " + state);
     }
 
+    private enum ChangshiTribute
+    {
+        AfterMezuki, MainTwo, ArmySpent, NoCall, Valley, Macro, Lethal, SecondAlly, NoArmy, NoOffer, Maxx
+    }
+
+    // S_271367008. Turn 4 spent Army's summon. On turn 8 Varuroon
+    // stopped Mezuki, but Army can still return after a Tribute Summon.
+    private static void TributeArmy(ChangshiTribute state, bool held = false)
+    {
+        Start();
+        duel.Turn = state == ChangshiTribute.ArmySpent ? 4 : state == ChangshiTribute.MainTwo ? 6 : 8;
+        duel.Phase = state == ChangshiTribute.MainTwo ? DuelPhase.Main2 : DuelPhase.Main1;
+        bot.LifePoints = 5900;
+        enemy.LifePoints = state == ChangshiTribute.Lethal ? 2400 : 6900;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        var changshi = Put(Changshi, H);
+        if (state != ChangshiTribute.NoCall)
+        {
+            Put(Call, S);
+            Put(Call, S, 2);
+        }
+        var pumpkin = Put(Ghost, G);
+        Put(Snake, G);
+        Put(Snake, G);
+        Put(Forgotten, G);
+        Put(Bloom, CardLocation.Removed);
+        var spare = Put(Call, G);
+        var army = Put(state == ChangshiTribute.NoArmy ? Snake : Army, M);
+        if (state == ChangshiTribute.ArmySpent)
+        {
+            Move(army, H);
+            AddLink(army);
+            Move(army, M);
+            Solve(1);
+        }
+        if (state == ChangshiTribute.SecondAlly)
+            Put(Snake, M, 1);
+        if (state == ChangshiTribute.Macro)
+            Put((int)WindBot.Game.AI.Enums.Floodgate.MacroCosmos, S, 0, 1);
+        if (state == ChangshiTribute.Valley)
+            Put(Necrovalley, S, 5, 1);
+        if (state == ChangshiTribute.Maxx)
+        {
+            AddLink(Put(CardId.MaxxC, G, 0, 1));
+            Solve(1);
+        }
+        if (state == ChangshiTribute.AfterMezuki || state == ChangshiTribute.MainTwo)
+        {
+            var vortex = Put(53927851, M, 1, 1);
+            vortex.Position = (int)CardPosition.FaceUpDefence;
+            Put(53813120, S, 2, 1);
+            if (state == ChangshiTribute.AfterMezuki)
+            {
+                Put(54143349, M, 2, 1);
+                Put(Typhoon, G, 0, 1);
+                Put(Burial, G);
+                var mezuki = Put(CardId.Mezuki, G);
+                AddLink(mezuki);
+                Move(mezuki, CardLocation.Removed);
+                duel.CurrentChainInfo.Last().Targets.Add(pumpkin);
+                AddLink(vortex, 1);
+                Solve(2);
+                Solve(1, true);
+            }
+        }
+        var menu = Menu();
+        menu.CanBattlePhase = duel.Phase == DuelPhase.Main1;
+        if (state != ChangshiTribute.ArmySpent)
+            menu.ReposableCards.Add(army);
+        if (state != ChangshiTribute.NoOffer)
+        {
+            changshi.ActionIndex[0] = 3;
+            menu.SummonableCards.Add(changshi);
+            menu.MonsterSetableCards.Add(changshi);
+        }
+        var action = ai.OnSelectIdleCmd(menu);
+        if (state != ChangshiTribute.AfterMezuki && state != ChangshiTribute.MainTwo)
+        {
+            Check(action.Action != MainPhaseAction.MainAction.Summon && action.Action != MainPhaseAction.MainAction.SetMonster,
+                "preserve the field instead of tributing into a blocked route: " + state);
+            return;
+        }
+        Check(action.Action == MainPhaseAction.MainAction.Summon && action.Index == 3,
+            "Tribute Summon Changshi while Army can still return: " + state);
+        army.OpParam1 = 1;
+        Check(ai.OnSelectTribute(new[] { army }, 1, 1, HintMsg.Tribute, false).Single() == army,
+            "tribute the offered Army");
+        Move(army, G);
+        Move(changshi, M);
+        duel.LastSummonPlayer = 0;
+        ai.OnSummoning();
+        Check(ai.OnSelectEffectYn(army, Army * 16 + 1), "use Army's independent Set trigger");
+        AddLink(army, 1);
+        Check(Select(HintMsg.Set, 1, 1, spare).Single() == spare, "recover the spare Call");
+        duel.SolvingChainIndex = 1;
+        spare.Position = (int)CardPosition.FaceDown;
+        Move(spare, S, 1);
+        Solve(1);
+        menu = Menu();
+        Offer(menu, army, 2, Army * 16);
+        Offer(menu, changshi, 5, Changshi * 16);
+        action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && (action.Index == 2 || action.Index == 5),
+            "continue with Army or Changshi after recovering Call");
+        if (action.Index == 5)
+        {
+            AddLink(changshi);
+            if (!held)
+            {
+                duel.SolvingChainIndex = 1;
+                var targets = new[] { Ash, Bloom, Eldlich, CardId.Mezuki, CardId.VampireGrace, Reverie }
+                    .Where(id => bot.HasInDeck(id)).Select(id => C(id, D)).ToArray();
+                var mill = Select(HintMsg.ToGrave, 1, 1, targets).Single();
+                Check(mill.Id != Ash, "send a live extender after the tribute");
+                Put(mill.Id, G);
+                Solve(1);
+                return;
+            }
+            AddLink(Put(Ash, G, 0, 1));
+            Solve(2);
+            Solve(1, true);
+            menu = Menu();
+            Offer(menu, army, 2, Army * 16);
+            action = ai.OnSelectIdleCmd(menu);
+        }
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 2,
+            "Army's graveyard summon survives the Set and an interrupted mill");
+    }
+
     private static void MirrorTargets(bool sendFirst)
     {
         Start();
@@ -2333,6 +2463,7 @@ internal static class PumpkingDeltaChecks
             GraceOpening(true);
             GraceOpening(false, offerLegion: false);
             GraceOpening(false, ashSearch: true);
+            TributeArmy(ChangshiTribute.AfterMezuki, true);
         }
         finally
         {
@@ -2498,6 +2629,8 @@ internal static class PumpkingDeltaChecks
             LegionAgainstFonix(window);
         foreach (LegionBattle state in Enum.GetValues(typeof(LegionBattle)))
             LegionBeforeBattle(state);
+        foreach (ChangshiTribute state in Enum.GetValues(typeof(ChangshiTribute)))
+            TributeArmy(state);
         foreach (ImpermanenceWindow window in Enum.GetValues(typeof(ImpermanenceWindow)))
             ImpermanenceUnderTrigger(window);
         ImpermanenceUnderSoldier(3, false);

@@ -2442,6 +2442,7 @@ namespace WindBot.Game.AI.Decks
             // Let direct responses to the latest link take priority.
             AddExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, () => InfiniteImpermanenceActivate(earlierLink: true));
 
+            AddExecutor(ExecutorType.Summon, Changshi, TributeArmyForChangshi);
             AddExecutor(ExecutorType.Repos, MonsterRepos);
             AddExecutor(ExecutorType.SpellSet, SpellSet);
             // Preserve a stranded Mezuki for later costs unless the public
@@ -8749,6 +8750,23 @@ namespace WindBot.Game.AI.Decks
             DebugRoute("ACCEPT Vampire Grace GY revive: immediate Level 6 pair available");
             return true;
         }
+        private bool TributeArmyForChangshi()
+        {
+            // With Army as the only tribute, the normal tribute prompt needs
+            // no queued selection. Its GY Set and self-revival are independent.
+            if (_disconnected || Duel.Player != 0 || Card.Controller != 0 || Card.Location != Hand
+                || Bot.GetMonsterCount() != 1 || !Bot.HasInMonstersZone(Army, faceUp: true)
+                || !HasFaceupCall() || HasConfirmedOpenStateBattleLethal() || !ValidateDeck())
+                return false;
+            Position p = Capture(null);
+            return !p.Field[0].Stolen && !p.Spent(Use.Normal | Use.Mill | Use.ArmySummon)
+                && !p.Rules.Banish && !p.Rules.Drain && !p.Rules.Winda
+                && !p.Rules.Maxx && !p.Rules.Purulia && !p.Rules.Meowls && !p.Rules.Fuwalos
+                && p.CanUse(Army) && p.CanSpecial(Army, Grave) && p.CanUse(Changshi) && Mills(p, Changshi).Any()
+                && (p.Extra.Contains(Great) && p.CanSpecial(Great, Extra)
+                    || p.Extra.Contains(Samuel) && p.CanSpecial(Samuel, Extra));
+        }
+
         private bool ChangshiTheSpiridaoActivate()
         {
             if (IsCardEffectNegated())
