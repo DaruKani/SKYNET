@@ -114,11 +114,12 @@ internal static class RaiseMoonChecks
         return Executor.Util.GetStringId(id, offset);
     }
 
-    private static void Link(ClientCard card, int offset, bool resolve = false)
+    private static void Link(ClientCard card, int? offset, bool resolve = false)
     {
         Executor.OnChaining(card.Controller, card);
         duel.CurrentChain.Add(card);
-        duel.CurrentChainInfo.Add(new ChainInfo(card, card.Controller, Desc(card.Id, offset)));
+        int description = offset.HasValue ? Desc(card.Id, offset.Value) : 0;
+        duel.CurrentChainInfo.Add(new ChainInfo(card, card.Controller, description));
         duel.LastChainPlayer = card.Controller;
         duel.LastChainLocation = card.Location;
         duel.SolvingChainIndex = resolve ? duel.CurrentChain.Count : 0;
@@ -500,6 +501,91 @@ internal static class RaiseMoonChecks
             Pick(HintMsg.XyzMaterial, enemy.Graveyard.ToArray()) == revived);
         Finish();
     }
+
+    private static void LapiSearchWindow()
+    {
+        const int rota = 32807846, sage = 8240199, wishes = 80326401;
+        const int terraforming = 73628505, soul = 7044562, ophion = 91279700, heliotrope = 77542832;
+        foreach (string state in new[] { "ROTA", "Terraforming", "Card of the Soul", "Ophion", "Sage",
+            "Wishes", "Runick Tip", "negated ROTA", "Sage discard", "Wishes equip", "Runick summon" })
+        foreach (bool reverse in new[] { false, true })
+        {
+            Start();
+            NextTurn();
+            var lapi = Monster(Lapi, 0);
+            var carol = Monster(Carol, 1);
+            // Keep an enemy body in play. An empty field would choose Bets
+            // independently of the search and mask a missing lower link.
+            var dragon = Monster(BlueEyes, 0, 1);
+            if (state == "Sage")
+                Link(Monster(sage, 1, 1), null);
+            else if (state == "Ophion")
+            {
+                var xyz = Monster(ophion, 1, 1);
+                xyz.RawOverlays.Add(heliotrope);
+                Link(xyz, 0);
+                xyz.RawOverlays.RemoveAt(0);
+                enemy.Graveyard.Add(Card(heliotrope, CardLocation.Grave, 1));
+            }
+            else if (state == "Sage discard")
+            {
+                var target = Monster(Lapi, 1, 1);
+                var cost = Card(sage, CardLocation.Hand, 1);
+                Link(cost, null);
+                cost.Location = CardLocation.Grave;
+                enemy.Graveyard.Add(cost);
+                duel.CurrentChainInfo[0].Targets.Add(target);
+            }
+            else if (state == "Wishes equip")
+            {
+                var cost = Card(wishes, CardLocation.Grave, 1);
+                Link(cost, 1);
+                cost.Location = CardLocation.Removed;
+                enemy.Banished.Add(cost);
+                duel.CurrentChainInfo[0].Targets.Add(dragon);
+            }
+            else
+            {
+                int id = state == "Wishes" ? wishes : state == "Terraforming" ? terraforming :
+                    state == "Card of the Soul" ? soul : state.StartsWith("Runick", StringComparison.Ordinal) ? RunickTip : rota;
+                var spell = enemy.SpellZone[0] = Card(id, CardLocation.SpellZone, 1);
+                Link(spell, id == RunickTip ? (state == "Runick summon" ? 1 : 0) : id == wishes ? 0 : (int?)null);
+                if (id == wishes)
+                    enemy.Graveyard.Add(Card(Magician, CardLocation.Grave, 1));
+            }
+            string label = state + " reverse=" + reverse;
+            bool search = state != "Sage discard" && state != "Wishes equip" && state != "Runick summon";
+            int reply = ai.OnSelectChain(new[] { lapi }, new[] { Desc(Lapi, 2) }, new[] { false }, 0);
+            Check("Lapi checks the activated effect " + label, reply == (search ? 0 : -1));
+            if (!search)
+            {
+                Finish();
+                continue;
+            }
+
+            Link(lapi, 2);
+            if (state == "negated ROTA")
+            {
+                // Runick Tip finished above Lapi. Independently inject
+                // the client's CL1 negation status to exclude both searches.
+                var tip = enemy.SpellZone[1] = Card(RunickTip, CardLocation.SpellZone, 1);
+                tip.Sequence = 1;
+                Link(tip, 0, true);
+                Executor.OnChainSolved(3);
+                duel.NegatedChainIndexList.Add(1);
+            }
+            duel.SolvingChainIndex = 2;
+            var offers = reverse ? new[] { Extra(Bets), Extra(Jackpot) } : new[] { Extra(Jackpot), Extra(Bets) };
+            int expected = state == "negated ROTA" ? Jackpot : Bets;
+            Check("Lapi covers only pending searches " + label, Pick(HintMsg.SpSummon, offers) == Extra(expected));
+            var materials = ai.OnSelectCard(new[] { carol, lapi }, 2, 2, HintMsg.XyzMaterial, false);
+            Check("Lapi converts the offered pair " + label,
+                materials.Count == 2 && materials.Contains(lapi) && materials.Contains(carol) &&
+                Executor.OnSelectPlace(expected, 0, CardLocation.MonsterZone, 0x41) == (expected == Bets ? 64 : 1));
+            Finish(remaining: 2);
+        }
+    }
+
     private static void CostAndTarget()
     {
         Start();
@@ -2367,6 +2453,7 @@ internal static class RaiseMoonChecks
         AttachBanishments();
         DrawRestrictions();
         OpponentXyz();
+        LapiSearchWindow();
         CostAndTarget();
         PhotonLine();
         ZeusRecovery();

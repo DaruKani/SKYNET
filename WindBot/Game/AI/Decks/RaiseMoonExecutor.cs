@@ -73,6 +73,11 @@ namespace WindBot.Game.AI.Decks
             public const int Herald = 79606837; // Herald of the Arc Light
             public const int Purulia = 84192580; // Mulcharmy Purulia
             public const int Ophion = 91279700; // Evilswarm Ophion
+            public const int RunickTip = 31562086; // Runick Tip
+            public const int SageWithEyesOfBlue = 8240199; // Sage with Eyes of Blue
+            public const int Terraforming = 73628505; // Terraforming
+            public const int CardOfTheSoul = 7044562; // Card of the Soul
+            public const int WishesForEyesOfBlue = 80326401; // Wishes for Eyes of Blue
             public const int FossilDyna = 42009836; // Fossil Dyna Pachycephalo
             public const int VanitysFiend = 47084486; // Vanity's Fiend
             public const int VanitysEmptiness = 5851097; // Vanity's Emptiness
@@ -1981,8 +1986,8 @@ namespace WindBot.Game.AI.Decks
             if (!OpponentLink)
                 return false;
             ClientCard last = Duel.GetCurrentChainCard();
-            return last.IsCode(31562086, 8240199, 32807846, 73628505, 7044562, 80326401) ||
-                ScriptHints.Searches(last.Id);
+            return last.IsCode(CardId.RunickTip, CardId.SageWithEyesOfBlue, _CardId.ReinforcementOfTheArmy,
+                CardId.Terraforming, CardId.CardOfTheSoul, CardId.WishesForEyesOfBlue) || ScriptHints.Searches(last.Id);
         }
 
         private bool CanSet(int id)
@@ -2105,6 +2110,46 @@ namespace WindBot.Game.AI.Decks
                 LevelSevens().Count >= 3 && SaveForArise(Capture()));
         }
 
+        private bool IsLapiSearch(ChainInfo link)
+        {
+            switch (link.ActivateId)
+            {
+                // Sage searches on Normal Summon. Its hand ignition sends
+                // a monster and Special Summons instead. Neither has a description.
+                case CardId.SageWithEyesOfBlue:
+                    return link.ActivateLocation == CardLocation.MonsterZone;
+                case CardId.Ophion:
+                    return link.ActivateLocation == CardLocation.MonsterZone &&
+                        link.ActivateDescription == Util.GetStringId(link.ActivateId, 0);
+                case _CardId.ReinforcementOfTheArmy:
+                case CardId.Terraforming:
+                case CardId.CardOfTheSoul:
+                    return link.ActivateLocation == CardLocation.SpellZone;
+                // Runick Tip can summon instead, and Wishes can equip from
+                // the graveyard. A script-wide search hint cannot tell which.
+                case CardId.RunickTip:
+                case CardId.WishesForEyesOfBlue:
+                    return link.ActivateLocation == CardLocation.SpellZone &&
+                        link.ActivateDescription == Util.GetStringId(link.ActivateId, 0);
+                default:
+                    return ScriptHints.Searches(link.ActivateId);
+            }
+        }
+
+        private bool PendingLapiSearch()
+        {
+            // While building the chain all links are pending. Once Lapi
+            // resolves, only lower links can still be replaced by Bets.
+            int count = Duel.SolvingChainIndex > 0 ? Duel.SolvingChainIndex - 1 : Duel.CurrentChainInfo.Count;
+            for (int i = 0; i < count; ++i)
+            {
+                ChainInfo link = Duel.CurrentChainInfo[i];
+                if (link.ActivatePlayer == 1 && !Duel.NegatedChainIndexList.Contains(i + 1) && IsLapiSearch(link))
+                    return true;
+            }
+            return false;
+        }
+
         private bool LapiEffect()
         {
             if (!Ready())
@@ -2117,7 +2162,7 @@ namespace WindBot.Game.AI.Decks
                 return CanDraw && !HoldStack;
             if (OwnTurn || LevelSevens().Count < 2)
                 return false;
-            if (!ProtectedBets && ExtraZoneOpen && Bot.HasInExtra(CardId.NoMoreBets) && (IsSearch() || Threatened()))
+            if (!ProtectedBets && ExtraZoneOpen && Bot.HasInExtra(CardId.NoMoreBets) && (PendingLapiSearch() || Threatened()))
                 return true;
             if (!OpenChain && !Threatened())
                 return false;
@@ -2825,9 +2870,7 @@ namespace WindBot.Game.AI.Decks
             bool canBets = ExtraZoneOpen && !ProtectedBets;
             int planned;
             bool needBets = lights ? !_lightsSummons.TryGetValue(Duel.GetCurrentSolvingChainCard(), out planned) ||
-                planned == CardId.NoMoreBets : !EnemyDeployed() ||
-                Duel.CurrentChainInfo.Take(Math.Max(0, Duel.SolvingChainIndex - 1)).Any(link => link.ActivatePlayer == 1 &&
-                    (link.IsActivateCode(31562086) || ScriptHints.Searches(link.ActivateId)));
+                planned == CardId.NoMoreBets : !EnemyDeployed() || PendingLapiSearch();
             var order = new List<int>();
             if (lights && _lightsSummons.TryGetValue(Duel.GetCurrentSolvingChainCard(), out planned) && planned == ExpansionCardId.Showdown)
                 order.Add(ExpansionCardId.Showdown);
