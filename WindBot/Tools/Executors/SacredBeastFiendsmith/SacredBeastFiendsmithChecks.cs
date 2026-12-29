@@ -91,6 +91,18 @@ internal static class SacredBeastFiendsmithChecks
             AI.OnMove(card, 0, (int)previous, 0, (int)destination);
         }
 
+        internal void Summoned(params ClientCard[] cards)
+        {
+            Duel.LastSummonPlayer = 0;
+            Duel.LastSummonedCards.Clear();
+            foreach (var card in cards)
+            {
+                card.IsSpecialSummoned = true;
+                Duel.LastSummonedCards.Add(card);
+            }
+            AI.OnSpSummoned();
+        }
+
         internal static void Offer(MainPhase menu, ClientCard card, int desc)
         {
             menu.ActivableIndexes.Add(menu.ActivableCards.Count);
@@ -921,6 +933,7 @@ internal static class SacredBeastFiendsmithChecks
     }
 
     private const int MoYe = 20001443;
+    private const int Blackout = 14821890;
 
     private static void ReadStats(ClientCard card)
     {
@@ -938,6 +951,206 @@ internal static class SacredBeastFiendsmithChecks
         ReadStats(card);
         f.Enemy.MonsterZone[slot] = card;
         return card;
+    }
+
+    private static ClientCard OpenBlackout(Fixture f, ClientCard first, ClientCard second)
+    {
+        var wyrm = OpposingMonster(f, MoYe, 0);
+        var trap = f.Enemy.SpellZone[3] = Card(Blackout, CardLocation.SpellZone, 1);
+        trap.Sequence = 3;
+        f.Link(trap, 0, false);
+        // The script targets its Wyrm and our two cards in separate calls.
+        foreach (var target in new[] { wyrm, first, second })
+        {
+            f.Duel.CurrentChainInfo.Last().Targets.Add(target);
+            f.Duel.ChainTargets.Add(target);
+            if (target != wyrm) f.Duel.LastChainTargets.Add(target);
+        }
+        return trap;
+    }
+
+    private static void ChainAssault(Fixture f, ClientCard trap)
+    {
+        int desc = C.Assault * 16;
+        Check(f.AI.OnSelectChain(new[] { trap }, new[] { desc }, new[] { false }) == 0,
+            "Chain the set Combined Assault to Blackout");
+        trap.Position = (int)CardPosition.FaceUpAttack;
+        f.Link(trap, desc, true);
+    }
+
+    private static void BlackoutTributes()
+    {
+        foreach (bool exposed in new[] { false, true })
+        foreach (bool reversed in new[] { false, true })
+        {
+            var f = DefensiveResponse(4);
+            var first = f.Add(C.Martyr, CardLocation.MonsterZone);
+            var second = f.Add(C.Martyr, CardLocation.MonsterZone, 1);
+            var caesar = f.Add(C.DDDWaveHighKingCaesar, CardLocation.MonsterZone, 2);
+            var field = f.Add(C.Paradise, CardLocation.SpellZone, 5);
+            var trap = f.Add(C.Assault, CardLocation.SpellZone);
+            trap.Position = (int)CardPosition.FaceDownDefence;
+            var raviel = f.Add(C.Raviel, CardLocation.Grave);
+            var hamon = f.Add(C.Hamon, CardLocation.Grave);
+            OpposingMonster(f, 56495147, 1); // Taia
+            OpposingMonster(f, 93490856, 2); // Longyuan
+            OpenBlackout(f, exposed ? first : caesar, exposed ? second : field);
+            ChainAssault(f, trap);
+            var offers = new[] { raviel, hamon };
+            if (reversed) Array.Reverse(offers);
+            var chosen = f.AI.OnSelectCard(offers, 1, 1, HintMsg.SpSummon, false).Single();
+            Check(chosen == (exposed ? hamon : raviel), exposed ?
+                "Revive Hamon when Blackout will remove both tributes before Raviel can act" :
+                "Keep Raviel's wipe when Blackout targets neither Martyr");
+        }
+    }
+
+    private static void BlackoutDisable()
+    {
+        foreach (bool reversed in new[] { false, true })
+        {
+            var f = DefensiveResponse(4);
+            var hamon = f.Add(C.Hamon, CardLocation.MonsterZone);
+            var caesar = f.Add(C.DDDWaveHighKingCaesar, CardLocation.MonsterZone, 1);
+            var trap = f.Add(C.Assault, CardLocation.SpellZone);
+            trap.Position = (int)CardPosition.FaceDownDefence;
+            var raviel = f.Add(C.Raviel, CardLocation.Grave);
+            var blackout = OpenBlackout(f, hamon, caesar);
+            ChainAssault(f, trap);
+            Check(f.AI.OnSelectCard(new[] { raviel }, 1, 1, HintMsg.SpSummon, false).Single() == raviel,
+                "Revive the second original Level 10 before the optional disable");
+            f.Move(raviel, CardLocation.MonsterZone, 2);
+            raviel.Position = (int)CardPosition.FaceUpDefence;
+            f.Summoned(raviel);
+            Check(f.AI.OnSelectYesNo(C.Assault * 16 + 2), "Take Combined Assault's optional disable");
+            var offers = new[] { f.Enemy.MonsterZone[0], blackout };
+            if (reversed) Array.Reverse(offers);
+            Check(f.AI.OnSelectCard(offers, 1, 1, HintMsg.Disable, false).Single() == blackout,
+                "Negate the pending Blackout to save both Hamon and Caesar");
+        }
+    }
+
+    private static void BlackoutImmunity()
+    {
+        foreach (bool revived in new[] { false, true })
+        {
+            var f = DefensiveResponse(3, false);
+            var paradise = f.Add(C.Paradise, CardLocation.SpellZone, 5);
+            f.Link(paradise, C.Paradise * 16, true);
+            for (int i = 0; i < 3; i++) f.Add(C.Thunderclap, CardLocation.Grave);
+            var summoner = f.Add(C.Summoner, CardLocation.MonsterZone);
+            f.Summoned(summoner);
+            f.End(false);
+            if (revived)
+            {
+                // Route 01 steps 18 and 22. Quartet brings back the same
+                // Summoner, but Paradise no longer protects it.
+                f.Move(summoner, CardLocation.Grave);
+                var sequence = f.Add(C.FiendsmithsSequence, CardLocation.Grave);
+                var quartet = f.Add(C.Quartet, CardLocation.MonsterZone, 5);
+                f.Link(quartet, C.Quartet * 16, true);
+                f.Move(summoner, CardLocation.MonsterZone);
+                f.Move(sequence, CardLocation.MonsterZone, 2);
+                f.Summoned(summoner, sequence);
+                f.End(false);
+            }
+            f.Add(C.Martyr, CardLocation.MonsterZone, 1);
+            var trap = f.Add(C.Assault, CardLocation.SpellZone);
+            trap.Position = (int)CardPosition.FaceDownDefence;
+            var raviel = f.Add(C.Raviel, CardLocation.Grave);
+            var hamon = f.Add(C.Hamon, CardLocation.Grave);
+            f.Duel.Turn++;
+            f.Duel.Player = 1;
+            f.AI.OnNewTurn();
+            f.AI.OnNewPhase();
+            OpposingMonster(f, 56495147, 1);
+            OpposingMonster(f, 93490856, 2);
+            OpenBlackout(f, summoner, paradise);
+            ChainAssault(f, trap);
+            var chosen = f.AI.OnSelectCard(new[] { raviel, hamon }, 1, 1, HintMsg.SpSummon, false).Single();
+            Check(chosen == (revived ? hamon : raviel), revived ?
+                "A Summoner revived by Quartet is vulnerable to Blackout" :
+                "Count the surviving Paradise-protected Summoner across turns");
+        }
+    }
+
+    private static void BlackoutColumn()
+    {
+        foreach (int index in new[] { -1, 0, 1 })
+        {
+            var f = DefensiveResponse(3, false);
+            var summoner = f.Add(C.Summoner, CardLocation.MonsterZone);
+            var caesar = f.Add(C.DDDWaveHighKingCaesar, CardLocation.MonsterZone, 1);
+            var wrong = f.Add(C.InfiniteImpermanence, CardLocation.SpellZone, 2);
+            var offers = new[] { wrong };
+            if (index >= 0)
+            {
+                var matching = f.Add(C.InfiniteImpermanence, CardLocation.SpellZone, 1);
+                offers = new[] { matching, wrong };
+                if (index == 1) Array.Reverse(offers);
+            }
+            foreach (var card in offers) card.Position = (int)CardPosition.FaceDownDefence;
+            OpenBlackout(f, summoner, caesar);
+            int choice = f.AI.OnSelectChain(offers, new int[offers.Length], new bool[offers.Length]);
+            Check(choice == index, index < 0 ? "Keep the off-column Impermanence against Blackout" :
+                "Use the set Impermanence opposite Blackout (selected index " + choice + ")");
+            if (choice >= 0)
+            {
+                var moYe = f.Enemy.MonsterZone[0];
+                Check(f.AI.OnSelectCard(new[] { moYe }, 1, 1, HintMsg.Disable, false).Single() == moYe,
+                    "Target the face-up effect monster for Impermanence");
+            }
+            Check(!f.AI.HaveSelectedCards(), "No lingering target after the Impermanence decision");
+        }
+    }
+
+    private static void BlackoutRequiem()
+    {
+        foreach (bool exhausted in new[] { false, true })
+        {
+            var f = DefensiveResponse(3, false);
+            var requiem = f.Add(C.FiendsmithsRequiem, CardLocation.MonsterZone, 5);
+            var other = f.Add(C.Martyr, CardLocation.MonsterZone);
+            if (exhausted)
+                for (int i = 0; i < 2; i++) f.Add(C.LacrimaTheCrimsonTears, CardLocation.Grave);
+            OpenBlackout(f, requiem, other);
+            int desc = C.FiendsmithsRequiem * 16;
+            int choice = f.AI.OnSelectChain(new[] { requiem }, new[] { desc }, new[] { false });
+            Check(choice == 0, exhausted ? "Tribute targeted Requiem with both Crimson copies spent" :
+                "Keep Requiem's normal response when Crimson remains in the deck");
+            f.Link(requiem, desc, false);
+            f.Move(requiem, CardLocation.Grave);
+            f.Duel.SolvingChainIndex = 2;
+            var engraver = Card(C.FiendsmithEngraver, CardLocation.Deck, 0);
+            var crimson = Card(C.LacrimaTheCrimsonTears, CardLocation.Deck, 0);
+            var offers = exhausted ? new[] { engraver } : new[] { engraver, crimson };
+            Check(f.AI.OnSelectCard(offers, 1, 1, HintMsg.SpSummon, false).Single() ==
+                (exhausted ? engraver : crimson), "Resolve Requiem from the actual remaining Fiendsmith offers");
+        }
+    }
+
+    private static void BlackoutRaviel()
+    {
+        foreach (int life in new[] { 5001, 4500, 5000 })
+        {
+            var f = DefensiveResponse(3, false);
+            f.Enemy.LifePoints = life;
+            f.Duel.MainPhase = new MainPhase { CanBattlePhase = true };
+            var raviel = f.Add(C.Raviel, CardLocation.MonsterZone);
+            var spare = f.Add(C.Martyr, CardLocation.MonsterZone, 1);
+            spare.Position = (int)CardPosition.FaceUpDefence;
+            var first = f.Add(C.Martyr, CardLocation.MonsterZone, 2);
+            var second = f.Add(C.Martyr, CardLocation.MonsterZone, 3);
+            OpenBlackout(f, first, second);
+            int choice = f.AI.OnSelectChain(new[] { raviel }, new[] { C.Raviel * 16 + 1 }, new[] { false });
+            Check(choice == (life > 5000 ? -1 : 0), "Check Raviel's single-Wyrm lethal at " + life + " LP");
+            if (choice < 0) continue;
+            var cards = new[] { spare, second, first };
+            if (life == 5000) Array.Reverse(cards);
+            var paid = f.AI.OnSelectCard(cards, 2, 2, HintMsg.Release, false);
+            Check(paid.Count == 2 && paid.Contains(first) && paid.Contains(second),
+                "Pay only the two targeted Martyr instances");
+        }
     }
 
     private static void EngraverPayment()
@@ -1202,7 +1415,9 @@ internal static class SacredBeastFiendsmithChecks
               ExposedMartyr, OpposingReleased, OpposingHeavyPolymerization, AssaultControls, PendingTribute,
               HandRavielFirst, GraveRavielFirst, HandOnlyRaviel,
               CaesarWithTributes, CaesarWithoutHamon, CaesarDuplicateHamon, CaesarAlternatives,
-              CaesarSetup, CaesarLethal, LacrimaDamageCost, EngraverPayment, OtherDetach
+              CaesarSetup, CaesarLethal, LacrimaDamageCost, BlackoutTributes, BlackoutDisable,
+              BlackoutColumn, BlackoutRequiem, BlackoutImmunity, EngraverPayment,
+              BlackoutRaviel, OtherDetach
         })
         {
             try { test(); }

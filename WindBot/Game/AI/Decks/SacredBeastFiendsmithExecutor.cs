@@ -49,6 +49,9 @@ namespace WindBot.Game.AI.Decks
             public const int FiendsmithsLacrima = 46640168; // Fiendsmith's Lacrima
             public const int Baronne = 84815190; // Baronne de Fleur
             public const int DDDWaveHighKingCaesar = 79559912; // D/D/D Wave High King Caesar
+
+            // Other card references
+            public const int SwordsoulBlackout = 14821890; // Swordsoul Blackout
         }
 
         private static readonly int[] Beasts = { CardId.Raviel, CardId.Hamon, CardId.Uria };
@@ -56,6 +59,10 @@ namespace WindBot.Game.AI.Decks
         public SacredBeastFiendsmithExecutor(GameAI ai, Duel duel)
             : base(ai, duel)
         {
+            // Check every offered column before the inherited monster-only
+            // handler can spend a different copy of Impermanence.
+            int imperm = Executors.IndexOf(Executors.First(e => e.CardId == CardId.InfiniteImpermanence));
+            Executors.Insert(imperm, new CardExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, CoverBlackout));
             AddExecutor(ExecutorType.Activate, CardId.Varudras, VarudrasEffect);
             AddExecutor(ExecutorType.Activate, CardId.Chaos, () => Ready() && Enemy.GetFaceupMonsters().Any(c => !c.IsDisabled())
                 && (Duel.Player == 0 || Respond() || Enemy.BattlingMonster != null));
@@ -108,8 +115,10 @@ namespace WindBot.Game.AI.Decks
                 && Live(Crimson) && Spend(CardId.Martyr, CardId.Martyr));
             AddExecutor(ExecutorType.Activate, Lacrima, LacrimaDamage);
             AddFiendsmithRoutes(CardId.Martyr, CardId.Summoner);
+            AddExecutor(ExecutorType.Activate, Requiem, RescueRequiem);
             AddExecutor(ExecutorType.SpSummon, CardId.Colossus, ReleaseSummoner);
             AddExecutor(ExecutorType.Activate, CardId.Assault, CombinedAssault);
+            AddExecutor(ExecutorType.Activate, CardId.Raviel, RavielBlackoutLethal);
             FinishRoutes();
         }
 
@@ -1079,6 +1088,8 @@ namespace WindBot.Game.AI.Decks
 
 
         private readonly HashSet<int> _uses = new HashSet<int>();
+        private readonly HashSet<ClientCard> _paradiseProtected = new HashSet<ClientCard>();
+        private readonly HashSet<ClientCard> _leftFieldThisChain = new HashSet<ClientCard>();
         private MainPhase _seenMenu;
         private Position _candidate, _accepted;
         private bool _normalUsed, _requiemUsed, _thunderUsed, _inResponse, _taxStop, _directStop;
@@ -1271,6 +1282,10 @@ namespace WindBot.Game.AI.Decks
             _specialEvents++;
             _summonBodies += Math.Max(1, Duel.LastSummonedCards.Count);
             if (Duel.LastSummonedCards.Any(c => c != null && c.Id == Requiem)) _requiemUsed = true;
+            var link = Duel.GetCurrentSolvingChainInfo();
+            if (link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Paradise))
+                foreach (var summoned in Duel.LastSummonedCards.Where(c => c != null))
+                    _paradiseProtected.Add(summoned);
         }
 
         public override void OnChaining(int player, ClientCard card)
@@ -1308,6 +1323,12 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnMove(card, previousControler, previousLocation, currentControler, currentLocation);
             _candidate = null;
+            if ((CardLocation)previousLocation == CardLocation.MonsterZone && (CardLocation)currentLocation != CardLocation.MonsterZone)
+            {
+                _paradiseProtected.Remove(card);
+            }
+            if (card != null && Duel.CurrentChainInfo.Count != 0 && (previousLocation & (int)CardLocation.Onfield) != 0 &&
+                (currentLocation & (int)CardLocation.Onfield) == 0) _leftFieldThisChain.Add(card);
             if (card != null && previousControler == 1 && (CardLocation)previousLocation == CardLocation.SpellZone)
             {
                 _oldSpells.Remove(card);
@@ -1329,6 +1350,7 @@ namespace WindBot.Game.AI.Decks
             _seenMenu = null;
             _accepted = _candidate = null;
             _uses.Clear();
+            _leftFieldThisChain.Clear();
             _protectiveHamon = _battleDestroyer = null;
             _battleDestroyUsed = false;
             _requiemUsed = _thunderUsed = _normalUsed = false;
@@ -1611,6 +1633,77 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool RavielBlackoutLethal()
+        {
+            // The lone Wyrm will already leave. Only spend two doomed Martyrs
+            // when destroying it first puts Raviel's attack in lethal range.
+            if (Duel.Player != 0 || Duel.Turn <= 1 || Duel.Phase != DuelPhase.Main1 ||
+                Duel.MainPhase == null || !Duel.MainPhase.CanBattlePhase || Enemy.GetMonsterCount() != 1 ||
+                !Respond() || Card.Location != CardLocation.MonsterZone || !Card.IsFaceup() || !Card.IsAttack() ||
+                Card.Attacked || !Ready() || ActivateDescription != Util.GetStringId(CardId.Raviel, 1) ||
+                Card.Attack >= Enemy.LifePoints || Card.Attack + 1000 < Enemy.LifePoints) return false;
+            var blackout = PendingBlackout();
+            var wyrm = Enemy.GetFaceupMonsters().FirstOrDefault();
+            if (blackout == null || blackout.RelatedCard != Duel.GetCurrentChainCard() ||
+                wyrm == null || !blackout.Targets.Contains(wyrm) || wyrm.EquipCards.Count != 0 ||
+                !wyrm.IsDisabled() && wyrm.HasType(CardType.Synchro)) return false;
+            var cost = Bot.GetFaceupMonsters().Where(c => c.Id == CardId.Martyr && BlackoutThreatens(blackout, c)).ToList();
+            if (cost.Count != 2) return false;
+            AI.SelectCard(cost);
+            return true;
+        }
+
+        private bool BlackoutThreatens(ChainInfo blackout, ClientCard card)
+        {
+            // Paradise's immunity survives the turn, but not a trip to the
+            // graveyard. A returning card likewise loses its target relation.
+            return blackout != null && blackout.Targets.Contains(card) && !_leftFieldThisChain.Contains(card) &&
+                !_paradiseProtected.Contains(card) && (Bot.MonsterZone.Contains(card) || Bot.SpellZone.Contains(card));
+        }
+
+        private ChainInfo PendingBlackout()
+        {
+            var solving = Duel.GetCurrentSolvingChainInfo();
+            int count = solving == null ? Duel.CurrentChainInfo.Count : Duel.SolvingChainIndex - 1;
+            for (int i = count - 1; i >= 0; i--)
+            {
+                var link = Duel.CurrentChainInfo[i];
+                if (link.ActivatePlayer != 1 || !link.IsActivateCode(CardId.SwordsoulBlackout) ||
+                    link.ActivateLocation != CardLocation.SpellZone || Duel.NegatedChainIndexList.Contains(i + 1) ||
+                    link.RelatedCard.IsDisabled()) continue;
+                if (link.Targets.Any(c => c != solving?.RelatedCard && BlackoutThreatens(link, c))) return link;
+            }
+            return null;
+        }
+
+        private bool CoverBlackout()
+        {
+            if (Card.Location != CardLocation.SpellZone || !Card.IsFacedown() || !Respond() ||
+                Card.Sequence < 0 || Card.Sequence > 4 || Bot.SpellZone[Card.Sequence] != Card ||
+                !Ready() || DefaultCheckWhetherSpellActivateWillBeNegated(Card)) return false;
+            var blackout = PendingBlackout();
+            if (blackout == null || blackout.RelatedCard != Duel.GetCurrentChainCard() ||
+                blackout.ActivateSequence != 4 - Card.Sequence) return false;
+            // A set Impermanence disables the column only if its monster
+            // target is still face-up and can be disabled at resolution.
+            var target = Enemy.GetFaceupMonsters().Where(c => !c.IsDisabled() &&
+                (c.HasType(CardType.Effect) || c.HasOriginalType(CardType.Effect)) &&
+                !c.IsMonsterImmuneTrap() && !c.IsShouldNotBeTarget() && !c.IsShouldNotBeSpellTrapTarget())
+                .OrderByDescending(c => c.Attack).FirstOrDefault();
+            if (target == null) return false;
+            AI.SelectCard(target);
+            return true;
+        }
+
+        private bool RescueRequiem()
+        {
+            // The usual route already handles Crimson. Tribute a threatened
+            // Requiem for Engraver when no Crimson is left to summon.
+            return Card.Location == CardLocation.MonsterZone && ActivateDescription == Util.GetStringId(Requiem, 0) &&
+                Respond() && Live(Engraver) && !DefaultCheckWhetherCardIdIsNegated(Requiem) &&
+                BlackoutThreatens(PendingBlackout(), Card);
+        }
+
         // Combined Assault revives in Defense Position. A newly summoned
         // Raviel cannot release itself, and an empty Rank 10 supplies no
         // tribute. Martyr and Summoner cannot use their ignition effects
@@ -1623,17 +1716,22 @@ namespace WindBot.Game.AI.Decks
             var hamon = offered.FirstOrDefault(c => c.Id == CardId.Hamon);
             var uria = offered.FirstOrDefault(c => c.Id == CardId.Uria);
             var raviel = offered.FirstOrDefault(c => c.Id == CardId.Raviel);
+            var blackout = PendingBlackout();
+            var bodies = Bot.GetFaceupMonsters();
+            // Without a second Level 10, Assault cannot stop Blackout.
+            // Raviel gets its first chance to tribute only after the chain.
+            if (blackout != null && !bodies.Any(c => Beasts.Contains(c.Id)))
+                bodies = bodies.Where(c => !BlackoutThreatens(blackout, c)).ToList();
             // The Caesar fallback favors a grave Uria. With no opposing
             // backrow and at most two Traps in both graves, even Assault
             // reaching the grave leaves Uria below either 4000 DEF Beast.
             if (raviel != null && uria != null && uria.Location == CardLocation.Grave &&
-                Bot.HasInMonstersZone(Caesar, faceUp: true) && Enemy.GetSpellCount() == 0 &&
+                Bot.HasInMonstersZone(Caesar, faceUp: true) && !Enemy.GetSpells().Any(c => c != blackout?.RelatedCard) &&
                 Bot.Graveyard.Concat(Enemy.Graveyard).Count(c => c.HasType(CardType.Trap)) <= 2)
             {
                 if (hamon == null || DefaultCheckWhetherCardIdIsNegated(CardId.Hamon)) return raviel;
                 // Require two expendable bodies already present. With a
                 // level ten up, Assault itself can remove one enemy first.
-                var bodies = Bot.GetFaceupMonsters();
                 if (bodies.Count(c => c.IsCode(CardId.Martyr, CardId.Summoner)) >= 2 &&
                     Enemy.GetMonsterCount() >= (bodies.Any(c => Beasts.Contains(c.Id)) ? 3 : 2) &&
                     !DefaultCheckWhetherCardIdIsNegated(CardId.Raviel) && !DefaultCheckWhetherNumber41IsActive() &&
@@ -1642,7 +1740,7 @@ namespace WindBot.Game.AI.Decks
                 return hamon;
             }
             if (hamon == null || DefaultCheckWhetherCardIdIsNegated(CardId.Hamon)) return null;
-            int tributes = Bot.GetFaceupMonsters().Count(c => Sacred(c.Id));
+            int tributes = bodies.Count(c => Sacred(c.Id));
             for (int i = 0; i + 1 < Duel.SolvingChainIndex && i < Duel.CurrentChainInfo.Count; i++)
             {
                 ChainInfo next = Duel.CurrentChainInfo[i];
@@ -1710,6 +1808,10 @@ namespace WindBot.Game.AI.Decks
         public override void OnPosChange(ClientCard card, int previousPosition, int currentPosition)
         {
             base.OnPosChange(card, previousPosition, currentPosition);
+            if ((currentPosition & (int)CardPosition.FaceDown) != 0)
+            {
+                _paradiseProtected.Remove(card);
+            }
             if (card == null || card.Controller != 1 || card.Location != CardLocation.SpellZone) return;
             _oldSpells.Remove(card);
             if ((previousPosition & (int)CardPosition.FaceDown) != 0 &&
@@ -1775,6 +1877,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnChainEnd()
         {
             _protectiveHamon = _battleDestroyer = null;
+            _leftFieldThisChain.Clear();
             ObserveSpells();
             base.OnChainEnd();
         }
@@ -1917,6 +2020,12 @@ namespace WindBot.Game.AI.Decks
             }
             if (source == CardId.Assault && hint == HintMsg.SpSummon && cards.Any(c => c.Location == CardLocation.Extra))
                 return SelectNames(cards.Where(c => c.Location == CardLocation.Extra).ToList(), min, max, new[] { CardId.Chaos });
+            if (source == CardId.Assault && hint == HintMsg.Disable && min == 1 && max == 1)
+            {
+                var trap = PendingBlackout()?.RelatedCard;
+                if (trap != null && cards.Contains(trap) && !_leftFieldThisChain.Contains(trap) && trap.Controller == 1 &&
+                    trap.Location == CardLocation.SpellZone && trap.IsFaceup()) return new List<ClientCard> { trap };
+            }
             if (source == CardId.Assault && hint == HintMsg.FusionMaterial)
             {
                 var materials = cards.Where(c => c.Controller == 0 && Beasts.Contains(c.Id) &&
