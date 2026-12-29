@@ -51,6 +51,8 @@ namespace WindBot.Game.AI.Decks
             public const int VanityFiend = 47084486; // Vanity's Fiend
             public const int VanityRuler = 72634965; // Vanity's Ruler
             public const int VanityTrap = 5851097; // Vanity's Emptiness
+            public const int Chixiao = 69248256; // Swordsoul Grandmaster - Chixiao
+            public const int Taia = 56495147; // Swordsoul of Taia
         }
 
         private const int FlyingBeast = 4796100; // Chimera the Flying Mythical Beast
@@ -127,6 +129,34 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.MonsterSet, CardId.AshBlossomJoyousSpring, EmergencyBlock);
             AddExecutor(ExecutorType.SpellSet, CardId.Fusion, () => Bot.GetSpellCountWithoutField() < 5);
             FinishRoutes();
+        }
+
+        public override bool OnPreActivate(ClientCard card)
+        {
+            return base.OnPreActivate(card) && !(card.Id == CardId.AshBlossomJoyousSpring &&
+                card.Location == CardLocation.Hand && SaveAshForGuardian());
+        }
+
+        private bool SaveAshForGuardian()
+        {
+            // Ash can stop Taia's send here, but the lower search still resolves.
+            var links = Duel.CurrentChainInfo;
+            if (Duel.Player != 1 || links.Count < 2) return false;
+            var send = links[links.Count - 1];
+            var search = links[links.Count - 2];
+            if (send.ActivatePlayer != 1 || !send.IsActivateCode(CardId.Taia) || send.ActivateLocation != CardLocation.Grave ||
+                search.ActivatePlayer != 1 || !search.IsActivateCode(CardId.Chixiao) ||
+                search.ActivateLocation != CardLocation.MonsterZone || search.ActivateDescription != Util.GetStringId(CardId.Chixiao, 0))
+                return false;
+
+            if (Bot.GetMonsterCount() != 0 || !Bot.HasInExtra(CardId.Guardian) ||
+                Hand(CardId.Gazelle) || Hand(CardId.Mirror) || Hand(CardId.Coatl) || Hand(CardId.Apprentice) ||
+                Hand(CardId.Patchwork) && Bot.HasInDeck(CardId.Imp) && Bot.HasInDeck(CardId.Poly)) return false;
+            var bodies = Bot.Hand.Where(c => c.IsMonster()).ToList();
+            if (bodies.Count(c => c.Id == CardId.AshBlossomJoyousSpring) != 1) return false;
+            int names = bodies.Select(c => c.CurrentCode).Distinct().Count();
+            return names >= 2 && names <= 3 && (Hand(CardId.Poly) || Hand(CardId.Fusion) &&
+                bodies.Any(c => Race(c, CardRace.Beast | CardRace.Fiend)));
         }
 
         public override void OnChaining(int player, ClientCard card)

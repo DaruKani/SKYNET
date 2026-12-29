@@ -20,6 +20,7 @@ internal static class ChimeraChecks
     private const int Dragostapelia = 69946549, IllusionBeast = 38264974, FlyingBeast = 4796100;
     private const int Ash = 14558127, Called = 24224830, Imperm = 10045474, Duster = 18144506;
     private const int Colossus = 15291624, RaiOh = 71564252, Jowgen = 41855169, VanityRuler = 72634965;
+    private const int Chixiao = 69248256, Taia = 56495147, Monk = 32519092, Vishuda = 23431858;
     private static Deck _deck;
     private static GameAI _ai;
     private static Duel _duel;
@@ -66,9 +67,14 @@ internal static class ChimeraChecks
 
     private static void Chain(ClientCard card, int offset = 0)
     {
+        ChainDescription(card, card.Id * 16 + offset);
+    }
+
+    private static void ChainDescription(ClientCard card, int description)
+    {
         _ai.OnChaining(card, card.Controller);
         _duel.CurrentChain.Add(card);
-        _duel.CurrentChainInfo.Add(new ChainInfo(card, card.Controller, card.Id * 16 + offset));
+        _duel.CurrentChainInfo.Add(new ChainInfo(card, card.Controller, description));
         _duel.LastChainPlayer = card.Controller;
     }
 
@@ -946,24 +952,30 @@ internal static class ChimeraChecks
                     !_ai.HaveSelectedCards(), "A negated Fusion spends no materials and leaves no selection");
                 continue;
             }
-            _duel.SolvingChainIndex = 1;
-            var guardian = _bot.ExtraDeck.First(c => c.Id == Guardian);
-            Check(Pick(HintMsg.SpSummon, guardian) == guardian, "Take the offered Guardian Chimera");
-            var remaining = new List<ClientCard> { ash, body, other };
-            if (reverse) remaining.Reverse();
-            while (remaining.Count > 0)
-            {
-                var material = Pick(HintMsg.FusionMaterial, remaining.ToArray());
-                Check(remaining.Remove(material), "Use each offered Guardian material once including " + material.Name);
-            }
-            Send(ash);
-            Send(body);
-            Send(other);
-            Deploy(Guardian, 1);
-            Resolve(false);
-            Send(fusion);
+            var guardian = MakeGuardian(fusion, body, ash, other, reverse);
             Check(Accept(guardian), "Take the Guardian draw and destruction trigger with " + enemy.Name + " present");
         }
+    }
+
+    private static ClientCard MakeGuardian(ClientCard fusion, ClientCard body, ClientCard ash, ClientCard other, bool reverse)
+    {
+        _duel.SolvingChainIndex = 1;
+        var guardian = _bot.ExtraDeck.First(c => c.Id == Guardian);
+        Check(Pick(HintMsg.SpSummon, guardian) == guardian, "Take the offered Guardian Chimera");
+        var remaining = new List<ClientCard> { ash, body, other };
+        if (reverse) remaining.Reverse();
+        while (remaining.Count > 0)
+        {
+            var material = Pick(HintMsg.FusionMaterial, remaining.ToArray());
+            Check(remaining.Remove(material), "Use each offered Guardian material once including " + material.Name);
+        }
+        Send(ash);
+        Send(body);
+        Send(other);
+        Deploy(Guardian, 1);
+        Resolve(false);
+        Send(fusion);
+        return guardian;
     }
 
     private static void GuardianPoly() { GuardianWithWing(Poly); }
@@ -1322,6 +1334,174 @@ internal static class ChimeraChecks
         }
     }
 
+    private static void SwordsoulBoard(bool synchro)
+    {
+        _duel.Player = 1;
+        var enemy = _duel.Fields[1];
+        var monk = enemy.MonsterZone[5] = Card(Monk, CardLocation.MonsterZone, 1);
+        monk.Sequence = 5;
+        monk.IsSpecialSummoned = true;
+        if (synchro)
+        {
+            enemy.Banished.Add(Card(Vishuda, CardLocation.Removed, 1));
+            enemy.Graveyard.Add(Card(Taia, CardLocation.Grave, 1));
+            enemy.MonsterZone[0] = Card(Chixiao, CardLocation.MonsterZone, 1);
+            enemy.MonsterZone[0].IsSpecialSummoned = true;
+        }
+        else enemy.Graveyard.Add(Card(Vishuda, CardLocation.Grave, 1));
+        for (int i = 0; i < (synchro ? 3 : 4); ++i) enemy.Hand.Add(Card(0, CardLocation.Hand, 1));
+    }
+
+    private static int AshReply()
+    {
+        var cards = _bot.Hand.Where(c => c.Id == Ash).ToArray();
+        return _ai.OnSelectChain(cards, new int[cards.Length], new bool[cards.Length]);
+    }
+
+    private static void TaiaResponse()
+    {
+        foreach (string state in new[] { "Chixiao", "Taia", "reverse", "duplicate Ash", "no spell",
+            "no Guardian", "starter", "four names", "two names", "three names" })
+        {
+            int fourth = state == "duplicate Ash" ? Ash : state == "starter" ? Mirror :
+                state == "three names" || state == "four names" ? Imp : Called;
+            Fresh(Wing, Ash, state == "no spell" ? Duster : Poly, fourth, state == "four names" ? Tao : Called);
+            SwordsoulBoard(true);
+            if (state == "no Guardian")
+                foreach (var card in _bot.ExtraDeck.Where(c => c.Id == Guardian).ToList()) _bot.ExtraDeck.Remove(card);
+            var search = _duel.Fields[1].MonsterZone[0];
+            var mill = _duel.Fields[1].Graveyard.Single();
+            if (state == "reverse") ChainDescription(mill, 0);
+            if (state != "Taia") Chain(search);
+            if (state != "Chixiao" && state != "reverse") ChainDescription(mill, 0);
+            bool hold = state == "two names" || state == "three names";
+            Check((AshReply() < 0) == hold && !_ai.HaveSelectedCards(),
+                "Only conserve a scarce Guardian material against the Taia mill above Chixiao with " + state);
+        }
+    }
+
+    private static void DrawMain(params int[] ids)
+    {
+        var remaining = _deck.Cards.GroupBy(c => c.Id).SelectMany(g => g.Take(_bot.GetCardCountInDeck(g.Key))).ToList();
+        foreach (int id in ids)
+        {
+            remaining.Remove(remaining.First(c => c.Id == id));
+            _bot.Deck.RemoveAt(_bot.Deck.Count - 1);
+            _duel.AddCard(CardLocation.Hand, id, 0, -1, (int)CardPosition.FaceDownDefence);
+        }
+        _bot.SetInitialDeck(remaining);
+        _ai.OnDraw(0);
+    }
+
+    private static void ProtectGuardian(bool reverse)
+    {
+        var enemy = _duel.Fields[1];
+        var ash = Card(Ash, CardLocation.Hand, 1);
+        ChainDescription(ash, 0);
+        enemy.Hand.RemoveAt(0);
+        ash.Location = CardLocation.Grave;
+        enemy.Graveyard.Add(ash);
+        _ai.OnMove(ash, 1, (int)CardLocation.Hand, 1, (int)CardLocation.Grave);
+        var copies = _bot.Hand.Where(c => c.Id == Called).ToArray();
+        if (reverse) Array.Reverse(copies);
+        int answer = _ai.OnSelectChain(copies, new int[copies.Length], new bool[copies.Length]);
+        Check(answer >= 0 && answer < copies.Length, "Chain Called by the Grave to Ash on Guardian");
+        var called = copies[answer];
+        PlayFromHand(called);
+        ChainDescription(called, 0);
+        var targets = enemy.Graveyard.ToList();
+        if (reverse) targets.Reverse();
+        Check(Pick(HintMsg.Remove, targets.ToArray()) == ash, "Banish the discarded Ash instead of a spent Wyrm");
+        _duel.CurrentChainInfo.Last().Targets.Add(ash);
+        _duel.SolvingChainIndex = 3;
+        enemy.Graveyard.Remove(ash);
+        ash.Location = CardLocation.Removed;
+        enemy.Banished.Add(ash);
+        _ai.OnMove(ash, 1, (int)CardLocation.Grave, 1, (int)CardLocation.Removed);
+        _ai.OnChainSolved(3);
+        _duel.SolvingChainIndex = 2;
+        _duel.NegatedChainIndexList.Add(2);
+        _ai.OnChainSolved(2);
+    }
+
+    private static void SwordsoulDraw()
+    {
+        foreach (string state in new[] { "spent", "Monk", "Taia", "opposing Ash", "no third name" })
+        foreach (bool reverse in new[] { false, true })
+        {
+            Fresh(Wing, Ash, Poly, Called, Called);
+            SwordsoulBoard(state != "Monk");
+            var enemy = _duel.Fields[1];
+            var ash = _bot.Hand.Single(c => c.Id == Ash);
+            if (state != "Monk")
+            {
+                Chain(enemy.MonsterZone[0]);
+                if (state == "spent")
+                {
+                    Check(AshReply() == 0, "Answer an exposed Chixiao search");
+                    ChainDescription(ash, 0);
+                    Send(ash);
+                    _duel.NegatedChainIndexList.Add(1);
+                }
+                else
+                {
+                    ChainDescription(enemy.Graveyard.Single(), 0);
+                    Check(AshReply() == -1, "The upper Taia link cannot stop Chixiao's search");
+                    enemy.Graveyard.Add(Card(87052196, CardLocation.Grave, 1)); // Ashuna milled by Taia
+                    enemy.Hand.Add(Card(0, CardLocation.Hand, 1));
+                }
+                _duel.SolvingChainIndex = 2;
+                _ai.OnChainSolved(2);
+                _duel.SolvingChainIndex = 1;
+                _ai.OnChainSolved(1);
+                End();
+            }
+            _duel.Turn = 2;
+            _duel.Player = 0;
+            _duel.Phase = DuelPhase.Draw;
+            _ai.OnNewTurn();
+            _ai.OnNewPhase();
+            DrawMain(state == "no third name" ? Duster : MaxxC);
+            _duel.Phase = DuelPhase.Main1;
+            _ai.OnNewPhase();
+            var menu = StarterMenu(reverse);
+            foreach (var copy in _bot.Hand.Where(c => c.Id == Called)) Offer(menu, copy, 0);
+            var action = _ai.OnSelectIdleCmd(menu);
+            if (state == "spent" || state == "no third name")
+            {
+                Check(_bot.Graveyard.Contains(ash) == (state == "spent") &&
+                    action.Action == MainPhaseAction.MainAction.SetSpell && menu.SpellSetableCards[action.Index].Id == Called,
+                    "Keep the Normal Summon when only two Guardian names remain after " + state);
+                continue;
+            }
+            Check(action.Action == MainPhaseAction.MainAction.Summon && menu.SummonableCards[action.Index].Id == MaxxC,
+                "Only the actual Maxx C draw supplies the third Guardian name against " + state);
+            var body = Deploy(MaxxC, 1, true);
+            var fusion = _bot.Hand.Single(c => c.Id == Poly);
+            menu = ProbeMenu();
+            foreach (var card in _bot.Hand.Where(c => c.Id == Poly || c.Id == Called)) Offer(menu, card, 0);
+            action = _ai.OnSelectIdleCmd(menu);
+            Check(action.Action == MainPhaseAction.MainAction.Activate && menu.ActivableCards[action.Index] == fusion,
+                "Spend Polymerization once the Normal Summon supplies a field material");
+            PlayFromHand(fusion);
+            ChainDescription(fusion, 0);
+            var guardian = MakeGuardian(fusion, body, ash, _bot.Hand.Single(c => c.Id == Wing), reverse);
+            Check(_bot.Graveyard.Contains(fusion) && Accept(guardian), "Trigger Guardian with Polymerization in the graveyard");
+            Chain(guardian);
+            if (state == "opposing Ash") ProtectGuardian(reverse);
+            _duel.SolvingChainIndex = 1;
+            DrawMain(Gazelle, Mirror);
+            var options = enemy.GetFaceupMonsters().ToList();
+            if (reverse) options.Reverse();
+            var expected = enemy.MonsterZone[0] ?? enemy.MonsterZone[5];
+            Check(Pick(HintMsg.Destroy, options.ToArray()) == expected,
+                "After two draws destroy only " + expected.Name + " with Guardian");
+            _ai.OnChainSolved(1);
+            End();
+            Check(!_ai.HaveSelectedCards(), "No Guardian selection survives chain end");
+        }
+    }
+
     private static void Extensions()
     {
         int failures = 0;
@@ -1330,7 +1510,8 @@ internal static class ChimeraChecks
             ResolutionLocks, LarsAfterStoppedWing, ApprenticeCost, MirrorDodge, CoatlMove,
             DrawPressure, GuardianOne, GuardianTwo, IllusionAttacks, NegatedReduction,
             DuplicateIllusions, PatchworkBeforeApprentice, ChainRecovery, StrandedDefense, ClearSingleLock,
-            SecondLock, UnlockMirror, MirrorReset, GuardianPoly, GuardianQuick, UnlockCoatl, UnlockGuardian, GuardianPriority
+            SecondLock, UnlockMirror, MirrorReset, GuardianPoly, GuardianQuick, UnlockCoatl, UnlockGuardian, GuardianPriority,
+            TaiaResponse, SwordsoulDraw
         })
         {
             try { test(); }
