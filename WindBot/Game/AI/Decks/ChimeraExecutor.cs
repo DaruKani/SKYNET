@@ -168,10 +168,24 @@ namespace WindBot.Game.AI.Decks
 
         private ClientCard BaxiaTarget(ClientCard called)
         {
+            if (called.Location != CardLocation.SpellZone || !called.IsFacedown()) return null;
+            var links = Duel.CurrentChainInfo;
+            if (links.Count == 1)
+            {
+                // Removing the exact revival target prevents the summon even
+                // when Baxia can still destroy its other target.
+                var revive = links[0];
+                if (revive.ActivatePlayer != 1 || !revive.IsActivateCode(CardId.Baxia) ||
+                    revive.ActivateLocation != CardLocation.MonsterZone || revive.ActivateDescription != Util.GetStringId(CardId.Baxia, 1) ||
+                    DefaultCheckWhetherCardIsNegated(revive.RelatedCard) || revive.Targets.Count != 2 ||
+                    !revive.Targets.Any(c => c.Controller == 1 && c.IsOnField())) return null;
+                return revive.Targets.FirstOrDefault(c => c.Controller == 1 && c.Location == CardLocation.Grave &&
+                    c.IsMonster() && Enemy.Graveyard.Contains(c));
+            }
+
             // Both triggers can be ordered either way. Spend only the set copy
             // Baxia will shuffle, leaving the other copy available for a revival.
-            var links = Duel.CurrentChainInfo;
-            if (links.Count != 2 || called.Location != CardLocation.SpellZone || !called.IsFacedown()) return null;
+            if (links.Count != 2) return null;
             int index = links[0].IsActivateCode(CardId.Baxia) ? 0 : 1;
             var shuffle = links[index];
             var draw = links[1 - index];

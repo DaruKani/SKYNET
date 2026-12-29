@@ -1810,6 +1810,20 @@ internal static class ChimeraChecks
         RecordTarget(target);
     }
 
+    private static void BanishFromGrave(ClientCard card)
+    {
+        _duel.RemoveCard(CardLocation.Grave, card, 1, card.Sequence);
+        _duel.AddCard(CardLocation.Removed, card, 1, -1, (int)CardPosition.FaceUpAttack, card.Id);
+        _ai.OnMove(card, 1, (int)CardLocation.Grave, 1, (int)CardLocation.Removed);
+    }
+
+    private static void ShuffleCalled(ClientCard card)
+    {
+        _duel.RemoveCard(CardLocation.SpellZone, card, 0, card.Sequence);
+        _duel.AddCard(CardLocation.Deck, card, 0, -1, (int)CardPosition.FaceDownDefence, Called);
+        _ai.OnMove(card, 0, (int)CardLocation.SpellZone, 0, (int)CardLocation.Deck);
+    }
+
     private static void MoYeShuffle()
     {
         foreach (string state in new[] { "Duster", "other target", "shuffle", "draw first", "Crossout" })
@@ -1868,9 +1882,7 @@ internal static class ChimeraChecks
             _duel.SolvingChainIndex = 3;
             if (state != "Crossout")
             {
-                _duel.RemoveCard(CardLocation.Grave, moYe, 1, moYe.Sequence);
-                _duel.AddCard(CardLocation.Removed, moYe, 1, -1, (int)CardPosition.FaceUpAttack, MoYe);
-                _ai.OnMove(moYe, 1, (int)CardLocation.Grave, 1, (int)CardLocation.Removed);
+                BanishFromGrave(moYe);
                 _duel.NegatedChainIndexList.Add(state == "draw first" ? 1 : 2);
             }
             _ai.OnChainSolved(3);
@@ -1879,9 +1891,7 @@ internal static class ChimeraChecks
                 _duel.SolvingChainIndex = i;
                 if (_duel.CurrentChainInfo[i - 1].IsActivateCode(Baxia))
                 {
-                    _duel.RemoveCard(CardLocation.SpellZone, threatened, 0, threatened.Sequence);
-                    _duel.AddCard(CardLocation.Deck, threatened, 0, -1, (int)CardPosition.FaceDownDefence, Called);
-                    _ai.OnMove(threatened, 0, (int)CardLocation.SpellZone, 0, (int)CardLocation.Deck);
+                    ShuffleCalled(threatened);
                 }
                 else if (state == "Crossout") enemy.Hand.Add(Card(0, CardLocation.Hand, 1));
                 _ai.OnChainSolved(i);
@@ -1900,6 +1910,75 @@ internal static class ChimeraChecks
         }
     }
 
+    private static void BaxiaRevival()
+    {
+        foreach (string state in new[] { "shuffle", "removed", "Taia", "second Taia", "Mo Ye", "self" })
+        foreach (bool reverse in new[] { false, true })
+        {
+            var copies = SwordsoulFollowup(false, reverse);
+            var enemy = _duel.Fields[1];
+            var baxia = enemy.MonsterZone[0] = Card(Baxia, CardLocation.MonsterZone, 1);
+            baxia.IsSpecialSummoned = true;
+            if (state == "shuffle")
+            {
+                Chain(baxia);
+                RecordTarget(copies[1]);
+                Check(_ai.OnSelectChain(copies, new int[2], new bool[2]) == -1 && !_ai.HaveSelectedCards(),
+                    "Baxia's shuffle alone gives Called no revival target");
+                continue;
+            }
+            if (state == "Taia" || state == "Mo Ye")
+            {
+                ShuffleCalled(copies[1]);
+                copies = new[] { copies[0] };
+            }
+            if (state == "Mo Ye" || state == "self")
+                _duel.AddCard(CardLocation.Grave, MoYe, 1, -1, (int)CardPosition.FaceUpAttack);
+            if (state == "second Taia" || state == "removed")
+                _duel.AddCard(CardLocation.Grave, Taia, 1, -1, (int)CardPosition.FaceUpAttack);
+            var target = enemy.Graveyard.Last(c => c.Id == (state == "Mo Ye" || state == "self" ? MoYe : Taia));
+            var chixiao = state == "removed" ? Card(Chixiao, CardLocation.MonsterZone, 1) : null;
+            if (chixiao != null)
+            {
+                enemy.MonsterZone[1] = chixiao;
+                chixiao.Sequence = 1;
+            }
+            Chain(baxia, 1);
+            var destroy = state == "self" ? baxia : enemy.SpellZone[0];
+            RecordTarget(destroy);
+            RecordTarget(target);
+            if (chixiao != null)
+            {
+                Chain(chixiao, 1);
+                BanishFromGrave(target);
+                RecordTarget(baxia);
+            }
+            int reply = _ai.OnSelectChain(copies, new int[copies.Length], new bool[copies.Length]);
+            if (state == "removed")
+            {
+                Check(reply == -1 && !_ai.HaveSelectedCards(),
+                    "Do not replace a revival target banished for Chixiao's cost with another Taia");
+                continue;
+            }
+            Check(reply >= 0 && reply < copies.Length, "Chain Called to Baxia's two revival targets with " + state);
+            ActivateCalled(copies[reply], target, reverse);
+            _duel.SolvingChainIndex = 2;
+            BanishFromGrave(target);
+            _ai.OnChainSolved(2);
+            _duel.SolvingChainIndex = 1;
+            // Baxia still destroys the first target even though it cannot revive the second.
+            var origin = destroy.Location;
+            _duel.RemoveCard(origin, destroy, 1, destroy.Sequence);
+            _duel.AddCard(CardLocation.Grave, destroy, 1, -1, (int)CardPosition.FaceUpAttack,
+                destroy == baxia ? Baxia : Called);
+            _ai.OnMove(destroy, 1, (int)origin, 1, (int)CardLocation.Grave);
+            _ai.OnChainSolved(1);
+            End();
+            Send(copies[reply]);
+            Check(!_ai.HaveSelectedCards(), "No pending target after stopping Baxia's revival of " + target.Name);
+        }
+    }
+
     private static void Extensions()
     {
         int failures = 0;
@@ -1909,7 +1988,8 @@ internal static class ChimeraChecks
             DrawPressure, GuardianOne, GuardianTwo, IllusionAttacks, NegatedReduction,
             DuplicateIllusions, PatchworkBeforeApprentice, ChainRecovery, StrandedDefense, ClearSingleLock,
             SecondLock, UnlockMirror, MirrorReset, GuardianPoly, GuardianQuick, UnlockCoatl, UnlockGuardian, GuardianPriority,
-            TaiaResponse, SwordsoulDraw, PatchworkAfterTaia, RedirectedAsh, DuplicateCalled, PatchworkWithChain, MoYeShuffle
+            TaiaResponse, SwordsoulDraw, PatchworkAfterTaia, RedirectedAsh, DuplicateCalled, PatchworkWithChain,
+            MoYeShuffle, BaxiaRevival
         })
         {
             try { test(); }
