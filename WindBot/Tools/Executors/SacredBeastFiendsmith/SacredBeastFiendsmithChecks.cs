@@ -1098,6 +1098,72 @@ internal static class SacredBeastFiendsmithChecks
         }
     }
 
+    private static void MoYeToken()
+    {
+        // The reveal has already been paid. Only a separate, public copy
+        // of Mo Ye in the opposing grave can stop this token via Called by.
+        foreach (string state in new[] { "matching", "reversed", "Longyuan only" })
+        {
+            var f = DefensiveResponse(3);
+            var called = f.Add(C.CalledByTheGrave, CardLocation.SpellZone);
+            var imperm = f.Add(C.InfiniteImpermanence, CardLocation.SpellZone, 1);
+            called.Position = imperm.Position = (int)CardPosition.FaceDownDefence;
+            var moYe = OpposingMonster(f, MoYe, 0);
+            OpposingGrave(f, 93490856);
+            var copy = state == "Longyuan only" ? null : OpposingGrave(f, MoYe);
+            f.Link(moYe, MoYe * 16, false);
+            var answers = new[] { imperm, called };
+            if (state == "reversed") Array.Reverse(answers);
+            int choice = f.AI.OnSelectChain(answers, new int[2], new bool[2]);
+            var chosen = copy == null ? imperm : called;
+            Check(choice == Array.IndexOf(answers, chosen), "Stop Mo Ye's token with " + chosen.Name +
+                " (" + state + ", index " + choice + ")");
+            chosen.Position = (int)CardPosition.FaceUpAttack;
+            f.Link(chosen, 0, false);
+            var targets = copy == null ? new List<ClientCard> { moYe } : f.Enemy.Graveyard.ToList();
+            if (state == "reversed") targets.Reverse();
+            int hint = copy == null ? HintMsg.Disable : HintMsg.Remove;
+            Check(f.AI.OnSelectCard(targets, 1, 1, hint, false).Single() == (copy ?? moYe) &&
+                !f.AI.HaveSelectedCards() && (copy == null ? called : imperm).IsFacedown(),
+                "Target only the matching Mo Ye and keep the other answer set (" + state + ")");
+        }
+    }
+
+    private static void MoYeTokenControls()
+    {
+        foreach (string state in new[] { "disabled", "different link", "Synchro draw" })
+        {
+            var f = DefensiveResponse(3);
+            var called = f.Add(C.CalledByTheGrave, CardLocation.SpellZone);
+            called.Position = (int)CardPosition.FaceDownDefence;
+            OpposingGrave(f, MoYe);
+            if (state == "Synchro draw")
+            {
+                OpposingMonster(f, 69248256, 1);
+                f.Link(OpposingGrave(f, MoYe), 0, false);
+            }
+            else
+            {
+                var moYe = OpposingMonster(f, MoYe, 0);
+                if (state == "disabled")
+                    typeof(ClientCard).GetProperty("Disabled").SetValue(moYe, 1, null);
+                f.Link(moYe, MoYe * 16, false);
+                if (state == "different link")
+                {
+                    var chixiao = OpposingMonster(f, 69248256, 1);
+                    var martyr = f.Add(C.Martyr, CardLocation.MonsterZone);
+                    f.Link(chixiao, chixiao.Id * 16 + 1, false);
+                    f.Move(OpposingGrave(f, 93490856), CardLocation.Removed);
+                    f.Duel.CurrentChainInfo.Last().Targets.Add(martyr);
+                }
+            }
+            Func<int> answer = () => f.AI.OnSelectChain(new[] { called }, new[] { 0 }, new[] { false });
+            Check(answer() == -1 && !f.AI.HaveSelectedCards(), "No live Mo Ye token trigger (" + state + ")");
+            f.End(false);
+            Check(answer() == -1 && !f.AI.HaveSelectedCards(), "Reset Mo Ye response at chain end (" + state + ")");
+        }
+    }
+
     private static ClientCard OpenBlackout(Fixture f, ClientCard first, ClientCard second)
     {
         var wyrm = OpposingMonster(f, MoYe, 0);
@@ -1733,7 +1799,7 @@ internal static class SacredBeastFiendsmithChecks
               CaesarSetup, CaesarLethal, LacrimaDamageCost, BlackoutTributes, BlackoutDisable,
               BlackoutColumn, BlackoutRequiem, BlackoutImmunity, EngraverPayment,
               BlackoutRaviel, BaronneAssault, OtherDetach, StopBaronneRevival, BaronneRevivalControls,
-              ReserveAssault, AssaultAfterBlackout, MirroredAssault
+              ReserveAssault, AssaultAfterBlackout, MirroredAssault, MoYeToken, MoYeTokenControls
         })
         {
             try { test(); }

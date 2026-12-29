@@ -52,6 +52,7 @@ namespace WindBot.Game.AI.Decks
 
             // Other card references
             public const int SwordsoulBlackout = 14821890; // Swordsoul Blackout
+            public const int SwordsoulOfMoYe = 20001443; // Swordsoul of Mo Ye
         }
 
         private static readonly int[] Beasts = { CardId.Raviel, CardId.Hamon, CardId.Uria };
@@ -63,7 +64,7 @@ namespace WindBot.Game.AI.Decks
             // handler can spend a different copy of Impermanence.
             int imperm = Executors.IndexOf(Executors.First(e => e.CardId == CardId.InfiniteImpermanence));
             Executors.Insert(imperm, new CardExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, CoverBlackout));
-            Executors.Insert(imperm, new CardExecutor(ExecutorType.Activate, CardId.CalledByTheGrave, StopBaronneRevival));
+            Executors.Insert(imperm, new CardExecutor(ExecutorType.Activate, CardId.CalledByTheGrave, DenyRevivalOrToken));
             AddExecutor(ExecutorType.Activate, CardId.Varudras, VarudrasEffect);
             AddExecutor(ExecutorType.Activate, CardId.Chaos, () => Ready() && Enemy.GetFaceupMonsters().Any(c => !c.IsDisabled())
                 && (Duel.Player == 0 || Respond() || Enemy.BattlingMonster != null));
@@ -1689,20 +1690,34 @@ namespace WindBot.Game.AI.Decks
             return null;
         }
 
-        private bool StopBaronneRevival()
+        private bool DenyRevivalOrToken()
         {
-            // Let Baronne return to the Extra Deck, then its missing target
-            // prevents the revival. Keep Impermanence and Assault available.
-            if (Duel.Phase != DuelPhase.Standby || !Respond() || !Ready() || CannotBanish() ||
+            if (!Respond() || !Ready() || CannotBanish() ||
                 DefaultCheckWhetherSpellActivateWillBeNegated(Card) ||
                 Enemy.HasInSpellZone((int)Enums.Floodgate.Necrovalley, true, true) ||
                 Bot.HasInSpellZone((int)Enums.Floodgate.Necrovalley, true, true)) return false;
             var link = Duel.CurrentChainInfo.LastOrDefault();
-            if (link == null || link.ActivatePlayer != 1 || !link.IsActivateCode(CardId.Baronne) ||
-                link.ActivateLocation != CardLocation.MonsterZone || link.ActivateDescription != Util.GetStringId(CardId.Baronne, 2) ||
+            if (link == null || link.ActivatePlayer != 1 || link.ActivateLocation != CardLocation.MonsterZone ||
                 link.RelatedCard != Duel.GetCurrentChainCard() || !Enemy.MonsterZone.Contains(link.RelatedCard) ||
                 !link.RelatedCard.IsFaceup() || DefaultCheckWhetherCardIsNegated(link.RelatedCard) ||
-                Duel.NegatedChainIndexList.Contains(Duel.CurrentChainInfo.Count) || link.Targets.Count != 1) return false;
+                Duel.NegatedChainIndexList.Contains(Duel.CurrentChainInfo.Count)) return false;
+
+            // Banishing a different Mo Ye negates the token trigger by
+            // original name and leaves Impermanence available for Blackout.
+            if (link.IsActivateCode(CardId.SwordsoulOfMoYe) &&
+                link.ActivateDescription == Util.GetStringId(CardId.SwordsoulOfMoYe, 0))
+            {
+                var copies = Enemy.Graveyard.Where(c => c.Controller == 1 && c.Location == CardLocation.Grave &&
+                    c.IsMonster() && c.OriginalCodeRule == link.ActivateOriginalCodeRule).ToList();
+                if (copies.Count == 0) return false;
+                AI.SelectCard(copies);
+                return true;
+            }
+
+            // Let Baronne return to the Extra Deck, then its missing target
+            // prevents the revival. Keep Impermanence and Assault available.
+            if (Duel.Phase != DuelPhase.Standby || !link.IsActivateCode(CardId.Baronne) ||
+                link.ActivateDescription != Util.GetStringId(CardId.Baronne, 2) || link.Targets.Count != 1) return false;
             var target = link.Targets[0];
             if (target == null || target.Controller != 1 || target.Location != CardLocation.Grave ||
                 !target.IsMonster() || !Enemy.Graveyard.Contains(target)) return false;
