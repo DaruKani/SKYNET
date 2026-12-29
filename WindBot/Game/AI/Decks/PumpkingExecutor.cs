@@ -5807,6 +5807,21 @@ namespace WindBot.Game.AI.Decks
             return selected;
         }
 
+        private bool CanRecoverCallWithAsh()
+        {
+            // Once Great climbs into Legion it no longer protects Zombies.
+            // Keep Call face-up if another effect still depends on it.
+            if (Enemy.GetMonsterCount() != 0 || Enemy.GetSpellCount() != 0
+                || Bot.HasInHandOrInSpellZone(Vortex) || SaveCallForEldlich() || !ValidateDeck())
+                return false;
+            Position p = Capture(null);
+            return !p.Spent(Use.Climb) && !p.Rules.Maxx && !p.Rules.Fuwalos
+                && (p.Spent(Use.ArmySummon) || !p.Hand.Contains(Army) && !p.Grave.Contains(Army))
+                && p.Grave.Any(id => Revivals.Contains(id) && p.CanSpecial(id, Grave, true))
+                && p.Field.Any(b => b.Id == Great && b.Live && b.Xyz && b.Zombie
+                    && b.Materials.Length > 0 && ExtraStep(p, Legion, b) != null);
+        }
+
         private IList<ClientCard> SelectGreatPumpkingBounceTargets(
             IList<ClientCard> cards, int min, int max)
         {
@@ -5842,6 +5857,12 @@ namespace WindBot.Game.AI.Decks
                 ClientCard ownUtility = GetGreatPumpkingOwnUtilityBounceTarget(cards);
                 if (ownUtility != null)
                     result.Add(ownUtility);
+                if (max >= 2 && ownUtility != null && ownUtility.IsCode(Ash))
+                {
+                    ClientCard call = cards.FirstOrDefault(IsUnlinkedFaceupCall);
+                    if (call != null && CanRecoverCallWithAsh())
+                        result.Add(call);
+                }
             }
 
             if (result.Count < max && result.Any(c => c.Controller == 0 && c.IsCode(CardId.CallOfTheHaunted)))

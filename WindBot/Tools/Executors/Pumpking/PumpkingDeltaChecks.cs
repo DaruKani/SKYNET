@@ -2304,6 +2304,94 @@ internal static class PumpkingDeltaChecks
         Check(!CanPlanActivation(Samuel), "preserve Samuel's spent use after the revival");
     }
 
+    private enum AshReturn
+    {
+        Orphan, Reversed, Linked, Vortex, Lord, PendingArmy, NoLegion, Opposing
+    }
+
+    // Historical T22 with occupied planner slots. Fortification met Ash.
+    // Hubrow recovered Pumpking, and Samuel revived our own Ash.
+    private static void RecoverAshAndCall(AshReturn state)
+    {
+        Start();
+        Put(CardId.GhostBelle, H);
+        Put(CardId.MaxxC, H);
+        Put(CardId.InfiniteImpermanence, H);
+        var fort = Put(Fortification, S);
+        AddLink(fort);
+        AddLink(Put(Ash, G, 0, 1));
+        Solve(2);
+        Solve(1, true);
+        Move(fort, G);
+        var call = Put(Call, S, 2);
+        var ash = Put(Ash, G);
+        var great = Put(Great, M, 5);
+        bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == Great));
+        var pumpkin = Put(Ghost, CardLocation.Overlay);
+        great.RawOverlays.AddRange(new[] { Hubrow, Ghost });
+        AddLink(great, 1);
+        var army = Put(Army, H);
+        Solve(1);
+        if (state != AshReturn.PendingArmy)
+        {
+            AddLink(army);
+            Move(army, M);
+            Solve(1);
+            Move(army, CardLocation.Overlay);
+        }
+        bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == Samuel));
+        var samuel = Put(Samuel, M, 1);
+        var detached = state == AshReturn.PendingArmy ? Put(Reverie, CardLocation.Overlay) : army;
+        samuel.RawOverlays.AddRange(new[] { detached.Id, Changshi });
+        AddLink(samuel);
+        samuel.RawOverlays.Remove(detached.Id);
+        Move(detached, G);
+        Move(ash, M);
+        Solve(1);
+        if (state == AshReturn.Linked)
+            call.AddCardTarget(Put(Snake, M, 3));
+        if (state == AshReturn.Vortex)
+            Put(CardId.VortexOfTime, H);
+        if (state == AshReturn.Lord)
+            Put(Eldlich, G);
+        if (state == AshReturn.NoLegion)
+            foreach (var rank in bot.ExtraDeck.Where(c => c.Id == Legion).ToArray())
+                bot.ExtraDeck.Remove(rank);
+        var enemyCard = state == AshReturn.Opposing ? Put(RaiOh, M, 0, 1) : null;
+        var menu = Menu();
+        Offer(menu, great, 6, Great * 16 + 2);
+        var action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 6,
+            "use Great's effect to recover Ash: " + state);
+        AddLink(great, 2);
+        Check(Select(HintMsg.RemoveXyz, 1, 1, C(Hubrow, CardLocation.Overlay), pumpkin).Single() == pumpkin,
+            "detach Pumpking to give the recycled Call a revival target");
+        great.RawOverlays.Remove(Ghost);
+        Move(pumpkin, G);
+        var options = bot.GetMonsters().Concat(bot.GetSpells()).Concat(enemy.GetMonsters()).ToArray();
+        if (state == AshReturn.Reversed)
+            Array.Reverse(options);
+        var targets = Select(HintMsg.ReturnToHand, 1, 2, options);
+        Check(targets.Contains(ash), "return the revived Ash to hand");
+        if (state != AshReturn.Orphan && state != AshReturn.Reversed)
+        {
+            Check(!targets.Contains(call) && (enemyCard == null ? targets.Count == 1 : targets.Contains(enemyCard)),
+                "preserve Call when needed or answer the opponent first: " + state);
+            return;
+        }
+        Check(targets.Contains(call), "also return the orphaned Call before climbing into Legion");
+        duel.SolvingChainIndex = 1;
+        Move(ash, H);
+        Move(call, H);
+        Solve(1);
+        menu = Menu();
+        call.ActionIndex[4] = 4;
+        menu.SpellSetableCards.Add(call);
+        action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.SetSpell && action.Index == 4,
+            "set the recovered Call for the next turn");
+    }
+
     private static void SamuelMaterialsControl(bool hasArmy)
     {
         Start();
@@ -2541,6 +2629,8 @@ internal static class PumpkingDeltaChecks
             GraceOpening(false, offerLegion: false);
             GraceOpening(false, ashSearch: true);
             TributeArmy(ChangshiTribute.AfterMezuki, true);
+            foreach (AshReturn state in Enum.GetValues(typeof(AshReturn)))
+                RecoverAshAndCall(state);
         }
         finally
         {
