@@ -875,10 +875,10 @@ namespace WindBot.Game.AI.Decks
                             yield return new Step(Mary, Monster, Use.MaryRevive, id, from) { Slot = b.Zone };
             if (b.Materials.Length == 0)
                 yield break;
-            // Samuel needs a legal target before activating. After the cost
-            // has been paid, the newly detached Zombie is also a legal target.
+            // Any revivable Zombie, including Belle, Uni or Bloom, can enable
+            // Samuel. Apply preferences only after accounting for the detach.
             if (b.Id == Samuel && !p.Spent(Use.SamuelRevive) && p.Room() && !p.Rules.NoGrave
-                && p.Grave.Any(i => Revivals.Contains(i) && p.CanSpecial(i, Grave)))
+                && p.Grave.Any(i => p.CanSpecial(i, Grave) && p.Rules.Printed[i].Zombie))
             {
                 foreach (int pay in b.Materials.Distinct())
                     foreach (int id in Revivals)

@@ -440,11 +440,17 @@ internal static class PumpkingDeltaChecks
 
     private static bool CanSetCall()
     {
+        return CanPlanActivation(Ghost);
+    }
+
+    private static bool CanPlanActivation(int source)
+    {
         var type = typeof(PumpkingExecutor);
         var state = type.GetMethod("Capture", Hidden).Invoke(ai.Executor, new object[] { Menu() });
         var expand = type.GetMethod("Expand", BindingFlags.Static | BindingFlags.NonPublic);
         var moves = (System.Collections.IEnumerable)expand.Invoke(null, new[] { state });
-        return moves.Cast<object>().Any(m => (int)m.GetType().GetField("Source").GetValue(m) == Ghost);
+        return moves.Cast<object>().Any(m => (int)m.GetType().GetField("Source").GetValue(m) == source
+            && (ExecutorType)m.GetType().GetField("Kind").GetValue(m) == ExecutorType.Activate);
     }
 
     private static void Resources()
@@ -568,6 +574,68 @@ internal static class PumpkingDeltaChecks
         action = ai.OnSelectIdleCmd(menu);
         Check(action.Action == MainPhaseAction.MainAction.SpSummon && action.Index == 4,
             "use Samuel before Great to preserve both Rank 6 summons");
+    }
+
+    private static void SamuelAfterAsh(int original, bool denied = false)
+    {
+        Start();
+        duel.Turn = 4;
+        ai.OnNewTurn();
+        var target = Put(original, G);
+        if (original == Great)
+            bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == Great));
+        Put(Army, H);
+        var pumpkin = Put(Ghost, H);
+        AddLink(pumpkin);
+        var call = Put(Call, S);
+        Move(pumpkin, G);
+        Solve(1);
+        AddLink(call);
+        Move(pumpkin, M);
+        Solve(1);
+        AddLink(pumpkin, 1);
+        var changshi = Put(Changshi, M, 1);
+        Solve(1);
+        AddLink(changshi);
+        AddLink(Put(Ash, G, 0, 1));
+        Solve(2);
+        Solve(1, true);
+        Move(pumpkin, CardLocation.Overlay);
+        Move(changshi, CardLocation.Overlay);
+        bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == Samuel));
+        var samuel = Put(Samuel, M, 5);
+        samuel.RawOverlays.AddRange(new[] { Ghost, Changshi });
+        if (original == CardId.MaxxC || original == Great)
+        {
+            Check(!CanPlanActivation(Samuel), "Samuel needs a revivable Zombie before detaching, even with " + target.Name);
+            return;
+        }
+        var menu = Menu();
+        Offer(menu, samuel, 8, Samuel * 16);
+        var action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 8,
+            "Samuel can start with only " + target.Name + " in the graveyard");
+        AddLink(samuel);
+        Check(Select(HintMsg.RemoveXyz, 1, 1, changshi, pumpkin).Single() == pumpkin,
+            "detach Pumpking to form the second Level 6 pair with Army");
+        samuel.RawOverlays.Remove(Ghost);
+        Move(pumpkin, G);
+        Check(Select(HintMsg.SpSummon, 1, 1, target, pumpkin).Single() == pumpkin,
+            "target the newly detached Pumpking over the original Zombie");
+        if (denied)
+        {
+            AddLink(Put(CardId.GhostBelle, G, 0, 1));
+            Solve(2);
+            Solve(1, true);
+            Check(pumpkin.Location == G && samuel.OverlayCount == 1 && !CanPlanActivation(Samuel),
+                "Ghost Belle stops Samuel with the detach and use spent");
+        }
+        else
+        {
+            duel.SolvingChainIndex = 1;
+            Move(pumpkin, M);
+            Solve(1);
+        }
     }
 
     private const int Typhoon = 5318639, Cyclone = 8267140;
@@ -1584,6 +1652,11 @@ internal static class PumpkingDeltaChecks
         RankSix(false, false);
         RankSix(false, false, true);
         RankSix(true, true);
+        SamuelAfterAsh(CardId.GhostBelle);
+        SamuelAfterAsh(Uni);
+        SamuelAfterAsh(Bloom, true);
+        SamuelAfterAsh(CardId.MaxxC);
+        SamuelAfterAsh(Great);
         GreatSearch(false, Typhoon);
         GreatSearch(true, Cyclone);
         GreatSearch(false, 0);
