@@ -1798,6 +1798,86 @@ internal static class MillenniumEXODChecks
             "Reserve two slots only for a live delayed Temple, " + scenario);
     }
 
+    private static void DelayedMaiden(bool viaGolem)
+    {
+        const int maidenId = 37552929;
+        Start(2, viaGolem ? Golem : Temple, maidenId);
+        Make(58921041, CardLocation.SpellZone, 0, 1);
+        var maiden = InHand(maidenId);
+        bot.LifePoints = viaGolem ? 5001 : 3001;
+        if (viaGolem)
+        {
+            var golem = Move(InHand(Golem), CardLocation.SpellZone);
+            Check(Picks(golem, maiden, golem), "Use paid Golem before committing Maiden");
+            Link(golem, Desc(Golem, 1));
+            bot.LifePoints -= 2000;
+            duel.SolvingChainIndex = 1;
+            Move(golem, CardLocation.MonsterZone).Position = (int)CardPosition.FaceUpDefence;
+            Check(ai.OnSelectYesNo(Desc(Golem, 3)), "Accept Golem's delayed Temple search");
+            TakeFromDeck(FromDeck(Temple), CardLocation.Hand);
+            EndChain();
+        }
+        var temple = InHand(Temple);
+        var menu = SetOffers(temple);
+        OfferActivation(menu, maiden, Desc(maidenId, 0));
+        Check(ai.OnSelectIdleCmd(menu).Action == Command.SetSpell,
+            "Set Temple while preserving Maiden as its only material, via Golem=" + viaGolem);
+        Move(temple, CardLocation.SpellZone, 5).Position = (int)CardPosition.FaceDownDefence;
+        Check(!Picks(maiden, maiden), "Do not strand the newly Set Temple by placing Maiden early");
+        NextOwnTurn();
+        menu = SetOffers();
+        OfferActivation(menu, maiden, Desc(maidenId, 0));
+        OfferActivation(menu, temple, 0);
+        var action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == Command.Activate && menu.ActivableCards[action.Index] == temple,
+            "Choose Temple first when both activation offers return");
+        temple.Position = (int)CardPosition.FaceUpAttack;
+        Link(temple);
+        EndChain();
+        Check(Picks(temple, maiden, temple), "Use Temple's placement before Maiden's own ignition");
+        Link(temple, Desc(Temple, 0));
+        duel.SolvingChainIndex = 1;
+        Check(ai.OnSelectCard(new[] { maiden }, 1, 1, HintMsg.ToField, false).Single() == maiden,
+            "Commit Maiden through Temple, keeping the deck placement");
+        Move(maiden, CardLocation.SpellZone);
+        var shield = FromDeck(Shield);
+        Check(ai.OnSelectCard(new[] { FromDeck(Golem), shield }, 1, 1, HintMsg.ToField, false).Single() == shield,
+            "Reach Shield using the only spare monster");
+        TakeFromDeck(shield, CardLocation.SpellZone, 1);
+        EndChain();
+        Check(Picks(shield, shield) && bot.LifePoints == 3001 && !ai.HaveSelectedCards(),
+            "Use the last safely funded Shield payment after preserving Maiden");
+    }
+
+    private static void MaidenControl(string scenario)
+    {
+        const int maidenId = 37552929;
+        Start(2, Temple, maidenId, Arm, Imperm, Fires, 24224830);
+        Update(Make(58921041, CardLocation.SpellZone, 0, 1), scenario == "disabled");
+        Move(InHand(Temple), CardLocation.SpellZone, 5).Position = (int)CardPosition.FaceDownDefence;
+        var maiden = InHand(maidenId);
+        Move(InHand(Imperm), CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+        Move(InHand(Fires), CardLocation.SpellZone, 1).Position = (int)CardPosition.FaceDownDefence;
+        if (scenario != "three open")
+            Move(InHand(24224830), CardLocation.SpellZone, 2).Position = (int)CardPosition.FaceDownDefence;
+        if (scenario == "low LP") bot.LifePoints = 3000;
+        if (scenario == "direct Ankh") TakeFromDeck(FromDeck(Ankh), CardLocation.Hand);
+        Check(Picks(maiden, maiden) == (scenario != "two open"),
+            "Allow Maiden unless a live delayed Temple needs its slot, " + scenario);
+        if (scenario != "three open") return;
+        Link(maiden, Desc(maidenId, 0));
+        duel.SolvingChainIndex = 1;
+        Move(maiden, CardLocation.SpellZone, 2);
+        EndChain();
+        duel.Player = 1;
+        duel.Turn++;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        Link(Make(5318639, CardLocation.SpellZone, 1, 1));
+        Target(maiden);
+        Check(Offer(maiden, 1), "Accept the placed Maiden trigger against an opposing activation");
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -1972,6 +2052,10 @@ internal static class MillenniumEXODChecks
         foreach (string scenario in new[] { "hand Temple", "duplicate", "3001 LP", "3000 LP", "no material",
             "missing piece", "disabled", "no Fragrance", "three open", "direct Ankh", "established" })
             TempleZoneControl(scenario);
+        DelayedMaiden(false);
+        DelayedMaiden(true);
+        foreach (string scenario in new[] { "two open", "three open", "disabled", "low LP", "direct Ankh" })
+            MaidenControl(scenario);
         Console.WriteLine("Passed {0} MillenniumEXOD checks.", passed);
         return 0;
     }
