@@ -65,6 +65,10 @@ namespace WindBot.Game.AI.Decks
 
         private static readonly int[] Starters = { CardId.Cupsy, CardId.Cooky, CardId.Lollipo, CardId.Marshmao };
         private static readonly int[] Ways = { CardId.CupsyWay, CardId.LollipoWay, CardId.CookyWay };
+        private static readonly int[] SorrowcatTargets =
+        {
+            CardId.Herald, CardId.CupsyWay, CardId.CookyWay, CardId.LollipoWay, CardId.Marcher
+        };
 
         // Uses, including negated uses, are different from successful resolutions.
         // Never assume a search, placement or revival succeeded.
@@ -557,9 +561,13 @@ namespace WindBot.Game.AI.Decks
                 if (target != 0)
                     yield return new Play(ExecutorType.Activate, CardId.Mignon, CardLocation.SpellZone) { Target = target };
             }
-            bool catClimb = s.Has(CardId.Gravity) && !herald && s.Extra.Contains(CardId.Herald)
-                && (s.Has(CardId.Sorrowcat) || (s.Grave.Contains(CardId.Sorrowcat) && s.Grave.Any(Ways.Contains)
-                    && !s.GraveLocked && !s.CatReturned));
+            // Sorrowcat returns a different Synchro before reviving itself.
+            // A spent Herald can therefore be the target and the next summon.
+            bool heraldAvailable = s.Extra.Contains(CardId.Herald);
+            int recycle = !s.CatReturned && !s.GraveLocked && !s.Suppressed.Contains(CardId.Sorrowcat)
+                && (heraldAvailable || s.Grave.Contains(CardId.Herald)) ? Available(s.Grave, SorrowcatTargets) : 0;
+            bool catClimb = s.Has(CardId.Gravity) && !herald && ones.Count > 0
+                && ((s.Has(CardId.Sorrowcat) && heraldAvailable) || (s.Grave.Contains(CardId.Sorrowcat) && recycle != 0));
             if (!s.NoSpecial && !catClimb && links.Count > 0 && ones.Count > 0)
             {
                 Unit link = links.OrderBy(c => Rank(c.Id, new[] { CardId.Kagari, CardId.Gravity, CardId.Snatchy })).First();
@@ -651,17 +659,16 @@ namespace WindBot.Game.AI.Decks
 
             Unit tuner = s.Field.FirstOrDefault(c => c.FaceUp && c.Tuner && c.Level == 3
                 && (c.Id == CardId.Marcher || c.Id == CardId.Sorrowcat));
-            if (!s.NoSpecial && !herald && s.Extra.Contains(CardId.Herald) && ones.Count > 0)
+            if (!s.NoSpecial && !herald && ones.Count > 0)
             {
                 if (tuner.Id == CardId.Sorrowcat && tuner.Zone >= 5 && s.Extra.Contains(CardId.Gravity)
-                    && !s.GraveLocked && !s.NoGrave && s.Grave.Any(Ways.Contains))
+                    && !s.NoGrave && recycle != 0)
                     yield return SummonExtra(CardId.Gravity, tuner);
-                if (tuner.Id != 0)
+                if (tuner.Id != 0 && heraldAvailable)
                     yield return SummonExtra(CardId.Herald, tuner, ones.OrderBy(c => c.Id == CardId.Marshmao ? 0 : 1).First());
-                if (s.Grave.Contains(CardId.Sorrowcat) && !s.CatReturned && !s.GraveLocked && s.Room > 0
-                    && s.Grave.Any(Ways.Contains))
+                if (s.Grave.Contains(CardId.Sorrowcat) && recycle != 0 && s.Room > 0)
                     yield return new Play(ExecutorType.Activate, CardId.Sorrowcat, CardLocation.Grave)
-                        { Target = Available(s.Grave, Ways) };
+                        { Target = recycle };
             }
 
             bool freeExtension = ways.Count > 0 && s.Hand.Any(i => Starters.Contains(i)
@@ -1655,15 +1662,26 @@ namespace WindBot.Game.AI.Decks
         private bool MakeGravity()
         {
             ClientCard tuner = Body(CardId.Sorrowcat);
-            return tuner != null && tuner.Sequence >= 5 && Bot.HasInGraveyard(Ways)
+            return tuner != null && tuner.Sequence >= 5 && !BanishMaterials() && CanReturnSorrowcat()
                 && Ones().Count > 0 && Materials(tuner);
+        }
+
+        private bool CanReturnSorrowcat()
+        {
+            return !_catReturned && !Field(CardId.Herald) && !DefaultCheckWhetherCardIdIsNegated(CardId.Sorrowcat)
+                && !Enemy.HasInSpellZone(CardId.Necrovalley, true, true) && !SpecialSummonsBlocked()
+                && (Grave(CardId.Herald) || (Bot.HasInExtra(CardId.Herald) && Bot.HasInGraveyard(SorrowcatTargets)));
         }
 
         private bool SorrowcatEffect()
         {
-            if (!Ready() || Field(CardId.Herald) || Ones().Count == 0 || !Bot.HasInExtra(CardId.Herald))
+            if (!Ready() || Field(CardId.Herald) || Ones().Count == 0)
                 return false;
-            return Card.Location == CardLocation.Grave ? Bot.HasInGraveyard(Ways) : Duel.Player == 1;
+            if (Card.Location == CardLocation.Grave)
+                return (ActivateDescription == -1 || ActivateDescription == Util.GetStringId(CardId.Sorrowcat, 1))
+                    && CanReturnSorrowcat();
+            return Card.Location == CardLocation.MonsterZone && Duel.Player == 1 && Bot.HasInExtra(CardId.Herald)
+                && (ActivateDescription == -1 || ActivateDescription == Util.GetStringId(CardId.Sorrowcat, 0));
         }
 
         private bool MakeMarcher()
@@ -2206,8 +2224,10 @@ namespace WindBot.Game.AI.Decks
                     return Prefer(cards, min, max, CardId.LollipoWay, CardId.CupsyWay, CardId.CookyWay, CardId.Masquerena);
                 case CardId.Sorrowcat:
                     if (hint == HintMsg.ToDeck)
-                        return Prefer(cards, min, max, CardId.CupsyWay, CardId.CookyWay, CardId.LollipoWay);
-                    return Prefer(cards, min, max, CardId.Herald);
+                        return Prefer(cards.Where(c => c.Location == CardLocation.Grave).ToList(), min, max, SorrowcatTargets);
+                    if (hint == HintMsg.SpSummon)
+                        return Prefer(cards, min, max, CardId.Herald);
+                    break;
                 case CardId.Surprise:
                     if (hint == HintMsg.SpSummon)
                     {

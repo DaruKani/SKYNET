@@ -206,6 +206,101 @@ internal static class YummyChecks
             "preserve Herald and Elf");
     }
 
+    private static ClientCard SpentSynchro(int id)
+    {
+        var card = bot.ExtraDeck.First(c => c.Id == id);
+        bot.ExtraDeck.Remove(card);
+        card.Location = CardLocation.Grave;
+        card.Sequence = bot.Graveyard.Count;
+        bot.Graveyard.Add(card);
+        return card;
+    }
+
+    private static void SorrowcatRecovery()
+    {
+        const int Crow = 24508238;
+        foreach (string state in new[] { "Way", "Herald", "Crow", "Marcher", "no partner" })
+        {
+            Start(state == "no partner" ? new int[0] : new[] { Marshmao });
+            duel.Turn = 3;
+            ai.OnNewPhase();
+            bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == Gravity));
+            bot.MonsterZone[5] = Card(Gravity, CardLocation.MonsterZone);
+            bot.MonsterZone[5].Sequence = 5;
+            var cat = SpentSynchro(Sorrowcat);
+            var offers = new List<ClientCard>();
+            if (state == "Way" || state == "Marcher")
+                offers.Add(SpentSynchro(Marcher));
+            if (state != "Marcher")
+                offers.Add(SpentSynchro(CupsyWay));
+            bool spentHerald = state != "Marcher" && state != "Way";
+            if (spentHerald)
+                offers.Add(SpentSynchro(Herald));
+            if (state == "Crow")
+                offers.Reverse();
+
+            var main = Idle();
+            main.ActivableCards.Add(cat);
+            main.ActivableDescs.Add(Sorrowcat * 16 + 1);
+            main.ActivableIndexes.Add(0);
+            if (spentHerald && state != "no partner")
+                main.SpecialSummonableCards.Add(bot.ExtraDeck.Single(c => c.Id == LollipoWay));
+            var action = ai.OnSelectIdleCmd(main);
+            if (state == "no partner")
+            {
+                Check(action.Action == MainPhaseAction.MainAction.ToEndPhase && !ai.HaveSelectedCards(),
+                    "keep Sorrowcat in the grave without a non-Tuner");
+                continue;
+            }
+            Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 0,
+                "revive Sorrowcat before spending Marshmao in " + state);
+            Chain(cat, 1);
+            // The script targets another Synchro at activation. Returning it
+            // to the Extra Deck is part of resolution, not the cost.
+            var target = Select(HintMsg.ToDeck, 1, 1, offers.ToArray()).Single();
+            int expected = spentHerald ? Herald : state == "Marcher" ? Marcher : CupsyWay;
+            Check(target.Id == expected, "Sorrowcat returns the needed Synchro in " + state);
+            duel.CurrentChainInfo.Last().Targets.Add(target);
+            if (state == "Crow")
+            {
+                Chain(Card(Crow, CardLocation.Grave, 1), 0);
+                duel.CurrentChainInfo.Last().Targets.Add(target);
+                duel.SolvingChainIndex = 2;
+                bot.Graveyard.Remove(target);
+                target.Location = CardLocation.Removed;
+                bot.Banished.Add(target);
+                ai.OnMove(target, 0, (int)CardLocation.Grave, 0, (int)CardLocation.Removed);
+                ai.OnChainSolved(2);
+                Finish();
+                Check(bot.Graveyard.Contains(cat) && !bot.HasInExtra(Herald) && !ai.HaveSelectedCards(),
+                    "Crow removes Herald before Sorrowcat can return");
+                Check(Special(LollipoWay) == LollipoWay, "recover through Gravity and Marshmao after Crow");
+                continue;
+            }
+            duel.SolvingChainIndex = 1;
+            bot.Graveyard.Remove(target);
+            target.Location = CardLocation.Extra;
+            bot.ExtraDeck.Add(target);
+            ai.OnMove(target, 0, (int)CardLocation.Grave, 0, (int)CardLocation.Extra);
+            bot.Graveyard.Remove(cat);
+            var revived = bot.MonsterZone[1] = Card(Sorrowcat, CardLocation.MonsterZone);
+            revived.Sequence = 1;
+            revived.IsSpecialSummoned = true;
+            ai.OnMove(revived, 0, (int)CardLocation.Grave, 0, (int)CardLocation.MonsterZone);
+            Finish();
+            Check(Special(Herald) == Herald, "make Herald after Sorrowcat recycles " + state);
+            var pair = Select(HintMsg.SynchroMaterial, 2, 2, revived, bot.MonsterZone[0]);
+            Check(pair.Contains(revived) && pair.Contains(bot.MonsterZone[0]), "use Sorrowcat and Marshmao");
+        }
+
+        Start(Marshmao);
+        bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == Sorrowcat));
+        bot.MonsterZone[5] = Card(Sorrowcat, CardLocation.MonsterZone);
+        bot.MonsterZone[5].Sequence = 5;
+        SpentSynchro(Herald);
+        Check(Special(Gravity) == Gravity, "link away Sorrowcat to recover the spent Herald");
+    }
+
     private static void Interruptions()
     {
         Start(Snatchy);
@@ -1543,6 +1638,7 @@ internal static class YummyChecks
             NamedCardsManager.Init(args[0]);
             Search();
             Routes();
+            SorrowcatRecovery();
             Interruptions();
             Recovery();
             ArenaDecisions();
