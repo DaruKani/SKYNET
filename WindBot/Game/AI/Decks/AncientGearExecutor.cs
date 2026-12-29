@@ -83,6 +83,8 @@ namespace WindBot.Game.AI.Decks
         private int summons, fusionTarget, fusionSource;
         private ClientCard ballistaTarget, doubleAttacker;
         private MegatonPayment payment;
+        private ChainInfo giantFusion;
+        private ClientCard giantGolem;
         private ClientCard handImpermanence, handNegateTarget;
         private bool chixiaoUsed;
         private int searchLockedThrough;
@@ -803,6 +805,8 @@ namespace WindBot.Game.AI.Decks
             advanceUsed = freeGolem = urgentUsed = gearOnly = machineAttacks = setLocked = noAdvance = boostUsed = false;
             summons = fusionTarget = fusionSource = 0;
             payment = null;
+            giantFusion = null;
+            giantGolem = null;
             handImpermanence = handNegateTarget = null;
             chixiaoUsed = false;
             if (Duel.Turn == 1) searchLockedThrough = 0;
@@ -821,6 +825,8 @@ namespace WindBot.Game.AI.Decks
             RetireMenu();
             fusionTarget = fusionSource = 0;
             payment = null;
+            giantFusion = null;
+            giantGolem = null;
             handImpermanence = handNegateTarget = null;
             ballistaTarget = null;
         }
@@ -922,6 +928,8 @@ namespace WindBot.Game.AI.Decks
             RetireMenu();
             ballistaTarget = null;
             payment = null;
+            giantFusion = null;
+            giantGolem = null;
             handImpermanence = handNegateTarget = null;
             fusionTarget = fusionSource = 0;
         }
@@ -1568,6 +1576,12 @@ namespace WindBot.Game.AI.Decks
                     fusionTarget = ChooseFusion(cards);
                     var selected = Prefer(cards, min, max, fusionTarget, CardId.Giant, CardId.Ultimate, CardId.Megaton, CardId.Howitzer);
                     ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+                    if (selected != null && selected.Count == 1 && selected[0].Id == CardId.Giant
+                        && link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Fusion))
+                    {
+                        giantFusion = link;
+                        giantGolem = null;
+                    }
                     if (selected != null && selected.Count == 1 && selected[0].Id == CardId.Megaton
                         && link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Fusion))
                         payment = new MegatonPayment { Link = link };
@@ -1577,8 +1591,15 @@ namespace WindBot.Game.AI.Decks
                 // Tanker in hand for the follow-up summon after the Fusion resolves.
                 if (hint == HintMsg.FusionMaterial)
                 {
-                    List<ClientCard> materials = cards.Where(c => c.Controller == 0)
-                        .OrderByDescending(c => c.Location == CardLocation.MonsterZone && c.CurrentCode == CardId.Golem)
+                    // A single field Golem unlocks Deck materials for the entire
+                    // group, including when the server asks for one card at a time.
+                    bool giant = giantFusion != null && giantFusion == Duel.GetCurrentSolvingChainInfo();
+                    ClientCard first = null;
+                    if (giant && (giantGolem == null || cards.Contains(giantGolem)))
+                        first = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.MonsterZone
+                            && c.CurrentCode == CardId.Golem).OrderByDescending(c => c.Id == CardId.Dark).FirstOrDefault();
+                    List<ClientCard> materials = cards.Where(c => c.Controller == 0).Distinct()
+                        .OrderByDescending(c => giant ? c == first : c.Location == CardLocation.MonsterZone && c.CurrentCode == CardId.Golem)
                         .ThenByDescending(c => fusionTarget == CardId.Megaton && c.Id == CardId.Golem)
                         .ThenByDescending(c => c.Location == CardLocation.Deck)
                         .ThenBy(c => source == CardId.Hound && ActiveGiant(c))
@@ -1590,6 +1611,7 @@ namespace WindBot.Game.AI.Decks
                         .ThenByDescending(c => Grave(c.Id))
                         .ThenBy(c => c.Attack).Take(Math.Max(1, min)).ToList();
                     if (materials.Count < min || materials.Count > max) return null;
+                    if (first != null && materials.Contains(first)) giantGolem = first;
                     if (payment != null && payment.Link == Duel.GetCurrentSolvingChainInfo() && payment.Dark == null)
                         payment.Dark = materials.FirstOrDefault(c => c.Location == CardLocation.MonsterZone
                             && c.Id == CardId.Dark && c.CurrentCode == CardId.Golem && !c.IsDisabled());

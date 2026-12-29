@@ -307,6 +307,42 @@ internal static class AncientGearChecks
         FinishChain();
     }
 
+    private static void GiantMaterials(string condition)
+    {
+        bool twin = condition == "two Dark Golems";
+        bool restricted = condition == "restricted offer";
+        Start(1, Id.Fusion, Id.Dark, twin ? Id.Dark : Id.Golem, Id.Tanker, Id.Statue);
+        ClientCard dark = LeaveHand(Id.Dark, CardLocation.MonsterZone);
+        UpdateValue(dark, Query.Alias, Id.Golem);
+        ClientCard other = LeaveHand(twin ? Id.Dark : Id.Golem, CardLocation.MonsterZone, 1);
+        if (twin) UpdateValue(other, Query.Alias, Id.Golem);
+        ClientCard tanker = LeaveHand(Id.Tanker, CardLocation.MonsterZone, 2);
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true };
+        OfferHandEffect(menu, Id.Fusion);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Fuse with both Golem names on field, " + condition);
+        BeginLink(LeaveHand(Id.Fusion, CardLocation.SpellZone));
+        duel.SolvingChainIndex = 1;
+        ClientCard giant = bot.ExtraDeck.First(c => c.Id == Id.Giant);
+        Check(ai.OnSelectCard(new[] { bot.ExtraDeck.First(c => c.Id == Id.Megaton), giant }, 1, 1,
+            HintMsg.SpSummon, false).Single() == giant, "Select Giant before spending materials");
+        var offers = new[] { other, DeckCard(Id.Box), dark, DeckCard(Id.Wyvern) }.ToList();
+        if (!restricted) offers.AddRange(new[] { tanker, DeckCard(Id.Statue) });
+        if (condition == "reversed") offers.Reverse();
+        int batch = condition == "together" || restricted ? 4 : 1;
+        int field = 0;
+        for (int count = 0; count < 4; count += batch)
+        {
+            var picks = ai.OnSelectCard(offers, batch, batch, HintMsg.FusionMaterial, false);
+            Check(picks.Count == batch && picks.All(c => offers.Remove(c)), "Pay with distinct offered materials");
+            field += picks.Count(c => c.Location == CardLocation.MonsterZone);
+            Check(field == (restricted ? 2 : 1), "Use only the necessary field Golem names, " + condition);
+        }
+        Check(!ai.HaveSelectedCards() && (restricted || offers.Contains(tanker) && (twin || offers.Contains(other))),
+            "Preserve Tanker and the piercing original Golem when the Deck covers the balance");
+        ai.OnChainSolved(1);
+        FinishChain();
+    }
+
     private static void ScheduleChecks(bool occupied)
     {
         Start(1, Id.Exceptional, Id.Urgent);
@@ -1440,6 +1476,8 @@ internal static class AncientGearChecks
         GolemSearch(false);
         GolemSearch(true);
         FusionChecks();
+        foreach (string condition in new[] { "restricted offer", "repeated", "reversed", "together", "two Dark Golems" })
+            GiantMaterials(condition);
         ScheduleChecks(false);
         ScheduleChecks(true);
         ScheduleLinks(false);
