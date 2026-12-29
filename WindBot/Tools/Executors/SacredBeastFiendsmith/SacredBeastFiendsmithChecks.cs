@@ -1799,28 +1799,33 @@ internal static class SacredBeastFiendsmithChecks
         }
     }
 
+    private static void SpendQixingSpell(Fixture f, ClientCard qixing)
+    {
+        var called = f.Add(C.CalledByTheGrave, CardLocation.SpellZone);
+        var target = OpposingGrave(f, MoYe);
+        f.Link(called, 0, false);
+        f.Duel.CurrentChainInfo.Last().Targets.Add(target);
+        f.Link(qixing, Qixing * 16 + 2, true);
+        f.Move(called, CardLocation.Removed);
+        f.AI.OnChainSolved(2);
+        f.Duel.SolvingChainIndex = 1;
+        f.Move(target, CardLocation.Removed);
+        f.End(false, 1);
+    }
+
     private static void HamonBelowDraw()
     {
         // A synthetic opponent uses Reckless Greed (outside the stock
         // Swordsoul list) between Hamon's trigger and our response window.
-        foreach (string state in new[] { "live", "reversed", "1201", "spell spent" })
+        foreach (string state in new[] { "live", "reversed", "1201", "spell spent",
+            "defender 1200", "defender 1201", "defender spell spent" })
         {
             var f = DefensiveResponse(5);
             var qixing = OpposingMonster(f, Qixing, 4);
-            if (state == "spell spent")
-            {
-                var called = f.Add(C.CalledByTheGrave, CardLocation.SpellZone);
-                var target = OpposingGrave(f, MoYe);
-                f.Link(called, 0, false);
-                f.Duel.CurrentChainInfo.Last().Targets.Add(target);
-                f.Link(qixing, Qixing * 16 + 2, true);
-                f.Move(called, CardLocation.Removed);
-                f.AI.OnChainSolved(2);
-                f.Duel.SolvingChainIndex = 1;
-                f.Move(target, CardLocation.Removed);
-                f.End(false, 1);
-            }
-            f.Bot.LifePoints = state == "1201" ? 1201 : 1200;
+            if (state.EndsWith("spell spent")) SpendQixingSpell(f, qixing);
+            if (state.StartsWith("defender"))
+                f.Add(C.Martyr, CardLocation.MonsterZone, 3).Position = (int)CardPosition.FaceUpDefence;
+            f.Bot.LifePoints = state.EndsWith("1201") ? 1201 : 1200;
             f.Duel.Phase = DuelPhase.BattleStart;
             f.AI.OnNewPhase();
             var hamon = f.Add(C.Hamon, CardLocation.Grave);
@@ -1835,7 +1840,9 @@ internal static class SacredBeastFiendsmithChecks
             f.Enemy.SpellZone[2] = draw;
             f.Link(draw, 0, false);
             Func<int> answer = () => f.AI.OnSelectChain(traps, new[] { C.Assault * 16, C.Assault * 16 }, new bool[2]);
-            bool hold = state == "live" || state == "reversed";
+            // Only the Spell/Trap banish can resolve above the shield.
+            // The summon banish would trigger on the following chain.
+            bool hold = state == "live" || state == "reversed" || state == "defender 1200";
             int choice = answer();
             Check((hold ? choice == -1 : choice >= 0 && choice < traps.Length) && !f.AI.HaveSelectedCards(),
                 "Check the pending Hamon beneath Reckless Greed before exposing Assault (" + state + ")");
@@ -1852,6 +1859,70 @@ internal static class SacredBeastFiendsmithChecks
             var options = state == "reversed" ? new[] { hamon, martyr } : new[] { martyr, hamon };
             Check(f.AI.OnSelectCard(options, 1, 1, HintMsg.SpSummon, false).Single() == hamon &&
                 !f.AI.HaveSelectedCards(), "Select the offered Hamon after the intervening chain ends");
+        }
+    }
+
+    private static void QixingDefender()
+    {
+        foreach (string state in new[] { "Martyr", "safe", "attack position", "second attacker",
+            "monster spent", "spell spent", "one burn safe", "Raviel", "Raviel reversed" })
+        {
+            var f = DefensiveResponse(5);
+            var qixing = OpposingMonster(f, Qixing, 4);
+            if (state == "second attacker") OpposingMonster(f, 69248256, 1);
+            if (state == "monster spent")
+            {
+                var previous = f.Add(C.FiendsmithEngraver, CardLocation.MonsterZone);
+                f.Summoned(previous);
+                f.Link(qixing, Qixing * 16 + 1, true);
+                f.Move(previous, CardLocation.Removed);
+                f.End(false);
+            }
+            if (state == "spell spent" || state == "one burn safe") SpendQixingSpell(f, qixing);
+            f.Bot.LifePoints = state == "safe" ? 2401 : state == "spell spent" ? 1200 :
+                state == "one burn safe" ? 1201 : 2400;
+            bool pair = state.StartsWith("Raviel");
+            var defender = f.Add(pair ? C.Raviel : C.Martyr, CardLocation.MonsterZone, 3);
+            if (state != "attack position") defender.Position = (int)CardPosition.FaceUpDefence;
+            var hamon = f.Add(C.Hamon, CardLocation.Grave);
+            var summoner = pair ? f.Add(C.Summoner, CardLocation.Grave) : null;
+            var trap = f.Add(C.Assault, CardLocation.SpellZone, 3);
+            trap.Position = (int)CardPosition.FaceDownDefence;
+            f.Duel.Phase = DuelPhase.BattleStart;
+            f.AI.OnNewPhase();
+            Func<int> answer = () => f.AI.OnSelectChain(new[] { trap }, new[] { C.Assault * 16 }, new[] { false });
+            bool hold = state == "Martyr" || state == "spell spent";
+            Check(answer() == (hold ? -1 : 0) && !f.AI.HaveSelectedCards(),
+                "Compare Qixing's burns with a single defender (" + state + ", " + f.Bot.LifePoints + " LP)");
+            if (hold)
+            {
+                f.Duel.Phase = DuelPhase.BattleStep;
+                f.AI.OnNewPhase();
+                f.Enemy.BattlingMonster = qixing;
+                f.Bot.BattlingMonster = defender;
+                f.Bot.UnderAttack = true;
+                f.AI.OnAttack();
+                Check(answer() == -1 && !f.AI.HaveSelectedCards(), "Keep the trap set while Martyr blocks Qixing");
+            }
+            if (!pair) continue;
+            // Qixing can remove the Normal Trap, but it still resolves.
+            // Two Level 10s can disable Qixing before its summon trigger.
+            trap.Position = (int)CardPosition.FaceUpAttack;
+            f.Link(trap, C.Assault * 16, false);
+            f.Link(qixing, Qixing * 16 + 2, true);
+            f.Move(trap, CardLocation.Removed);
+            f.Bot.LifePoints -= 1200;
+            f.AI.OnChainSolved(2);
+            f.Duel.SolvingChainIndex = 1;
+            var options = state == "Raviel" ? new[] { summoner, hamon } : new[] { hamon, summoner };
+            Check(f.AI.OnSelectCard(options, 1, 1, HintMsg.SpSummon, false).Single() == hamon,
+                "Revive Hamon beside Raviel despite the trap's banishment");
+            f.Move(hamon, CardLocation.MonsterZone);
+            hamon.Position = (int)CardPosition.FaceUpDefence;
+            f.Summoned(hamon);
+            Check(f.AI.OnSelectYesNo(C.Assault * 16 + 2) &&
+                f.AI.OnSelectCard(new[] { qixing }, 1, 1, HintMsg.Disable, false).Single() == qixing &&
+                !f.AI.HaveSelectedCards(), "Disable Qixing with both Level 10s before the delayed burn");
         }
     }
 
@@ -2314,7 +2385,7 @@ internal static class SacredBeastFiendsmithChecks
               BlackoutRaviel, BaronneAssault, OtherDetach, StopBaronneRevival, BaronneRevivalControls,
               ReserveAssault, AssaultAfterBlackout, MirroredAssault, MoYeToken, MoYeTokenControls,
               QixingAfterBlackout, QixingControls, UriaBeforeQixing, UriaBeforeQixingControls,
-              QixingColumn, AssaultAfterHamon, PendingHamonProtection, HamonBelowDraw
+              QixingColumn, AssaultAfterHamon, PendingHamonProtection, HamonBelowDraw, QixingDefender
         })
         {
             try { test(); }

@@ -1865,23 +1865,37 @@ namespace WindBot.Game.AI.Decks
             if (Card.Location != CardLocation.SpellZone || !Card.IsFacedown() || _hamonShield ||
                 _qixingMonsterUsed && _qixingSpellUsed || !LiveQixing()) return false;
 
-            // Even after another response, Qixing can banish Assault and
-            // deal damage before a lower Hamon protection link resolves.
-            if (!_qixingSpellUsed && Bot.LifePoints <= 1200 && Duel.GetCurrentChainCard() != null)
+            // Only the trap banish can resolve above Hamon's protection.
+            // The summon banish would start a new chain after the shield.
+            bool trapLethal = !_qixingSpellUsed && Bot.LifePoints <= 1200;
+            if (Duel.GetCurrentChainCard() != null)
             {
                 for (int i = 0; i < Duel.CurrentChainInfo.Count; i++)
                 {
                     var pending = Duel.CurrentChainInfo[i];
                     if (pending.ActivatePlayer == 0 && pending.IsActivateCode(CardId.Hamon) &&
                         pending.ActivateDescription == Util.GetStringId(CardId.Hamon, 2) &&
-                        !Duel.NegatedChainIndexList.Contains(i + 1)) return true;
+                        !Duel.NegatedChainIndexList.Contains(i + 1)) return trapLethal;
                 }
             }
 
             // Banishing a Normal Trap does not stop it resolving. With the
             // summon banish spent, Hamon can still block the attacks.
-            if (_qixingMonsterUsed || Bot.GetMonsterCount() != 0)
-                return !_qixingSpellUsed && Bot.LifePoints <= 1200;
+            if (_qixingMonsterUsed) return trapLethal;
+            int burn = _qixingSpellUsed ? 1200 : 2400;
+            if (Bot.GetMonsterCount() != 0)
+            {
+                if (trapLethal) return true;
+                // A lone Qixing cannot pierce the defender. Only a second
+                // original Level 10 lets Assault disable it before the banish.
+                if (Duel.Player != 1 || Duel.Phase < DuelPhase.BattleStart || Bot.LifePoints > burn ||
+                    Bot.GetMonsterCount() != 1 || Enemy.GetMonsterCount() != 1 ||
+                    Enemy.GetFaceupMonsters().Any(c => c.CanDirectAttack || c.EquipCards.Count != 0)) return false;
+                var defender = Bot.GetFaceupMonsters().FirstOrDefault();
+                if (defender == null || !defender.IsDefense() || !Sacred(defender.Id) || DefaultOnBecomeTarget(defender) ||
+                    Enemy.BattlingMonster != null && Bot.BattlingMonster != defender) return false;
+                return !Beasts.Contains(defender.Id) || !Beasts.Any(id => Hand(id) || Grave(id));
+            }
 
             // On an empty field Assault cannot make a pair to disable Qixing.
             // Count the pending direct attack, but not earlier declarations.
@@ -1890,7 +1904,7 @@ namespace WindBot.Game.AI.Decks
                 attacks = Enemy.GetFaceupMonsters().Where(c => c.IsAttack() && c.Attack > 0 &&
                     (c == Enemy.BattlingMonster || !_enemyAttackers.Contains(c) && !c.Attacked))
                     .Sum(c => (long)c.Attack);
-            return attacks < Bot.LifePoints && attacks + (_qixingSpellUsed ? 1200 : 2400) >= Bot.LifePoints;
+            return attacks < Bot.LifePoints && attacks + burn >= Bot.LifePoints;
         }
 
         private bool SaveAssault()
