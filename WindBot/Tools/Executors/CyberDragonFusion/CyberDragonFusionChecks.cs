@@ -1291,6 +1291,79 @@ internal static class CyberDragonFusionChecks
             "Select the available 2100 ATK Machine after paying Nachster's cost");
     }
 
+    private static void MirrorForceResponses(bool controls)
+    {
+        Start(2);
+        duel.Phase = DuelPhase.BattleStart;
+        ai.OnNewPhase();
+        ClientCard wurm = Body(Id.Wurm, 1);
+        ClientCard rampage = Body(Id.Rampage, 2);
+        ClientCard regulus = Body(Id.Regulus, 3);
+        ClientCard little = Body(Id.Little, 6);
+        duel.AddCard(CardLocation.MonsterZone, 69247929, 1, 2, (int)CardPosition.FaceUpAttack); // Gene-Warped Warwolf
+        ClientCard warwolf = duel.Fields[1].MonsterZone[2];
+        UpdateStats(warwolf);
+        bot.BattlingMonster = rampage;
+        duel.Fields[1].BattlingMonster = warwolf;
+        int banish = Id.Little * 16 + 1;
+        int negate = Id.Regulus * 16 + 1;
+        var offers = new[] { little, regulus };
+        var effects = new[] { banish, negate };
+        var optional = new[] { false, false };
+        duel.AddCard(CardLocation.SpellZone, 44095762, 1, 1, (int)CardPosition.FaceUpAttack); // Mirror Force
+        ClientCard mirror = duel.Fields[1].SpellZone[1];
+        BeginLink(mirror);
+        if (controls)
+        {
+            ClientCard infinity = Body(Id.Infinity, 4);
+            infinity.RawOverlays.Add(Id.Nova);
+            Check(ai.OnSelectChain(new[] { little, regulus, infinity }, new[] { banish, negate, 0 },
+                new[] { false, false, false }, 0) == 2, "Use Infinity's offered negate before spending Regulus");
+            bot.MonsterZone[4] = null;
+            Check(ai.OnSelectChain(new[] { little }, new[] { banish }, new[] { false }, 0) == 0,
+                "Keep S:P available when no Regulus response is offered");
+            FinishChain();
+            wurm.Position = rampage.Position = (int)CardPosition.FaceUpDefence;
+            bot.BattlingMonster = regulus;
+            BeginLink(mirror);
+            Check(ai.OnSelectChain(offers, effects, optional, 0) == 0,
+                "Keep S:P priority when the other two Machines are in defense");
+            FinishChain();
+            return;
+        }
+        Check(ai.OnSelectChain(offers, effects, optional, 0) == 1 && !ai.HaveSelectedCards(),
+            "Negate the revealed Mirror Force with Regulus before S:P can leave the other attackers exposed");
+        Check(ai.OnSelectChain(new[] { regulus, little }, new[] { negate, banish }, optional, 0) == 0,
+            "Use the reversed Regulus response index");
+        Check(ai.OnSelectCard(new[] { regulus }, 1, 1, HintMsg.ToGrave, false).Single() == regulus
+            && !ai.HaveSelectedCards(), "Pay with the only offered Therion without leftover S:P targets");
+        duel.RemoveCard(CardLocation.MonsterZone, regulus, 0, regulus.Sequence);
+        duel.AddCard(CardLocation.Grave, regulus, 0, 0, regulus.Position, regulus.RawId);
+        ai.OnMove(regulus, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Grave);
+        BeginLink(regulus, negate);
+        Check(ai.OnSelectChain(new[] { little }, new[] { banish }, new[] { false }, 0) == -1,
+            "Do not respond to our own Regulus link with S:P");
+        duel.SolvingChainIndex = 2;
+        ai.OnChainSolved(2);
+        duel.NegatedChainIndexList.Add(1);
+        duel.SolvingChainIndex = 1;
+        ai.OnChainSolved(1);
+        FinishChain();
+
+        duel.Turn = 4;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        duel.RemoveCard(CardLocation.Grave, regulus, 0, regulus.Sequence);
+        duel.AddCard(CardLocation.MonsterZone, regulus, 0, 3, regulus.Position, regulus.RawId);
+        duel.RemoveCard(CardLocation.SpellZone, mirror, 1, mirror.Sequence);
+        duel.AddCard(CardLocation.SpellZone, 56120475, 1, 1, (int)CardPosition.FaceUpAttack); // Sakuretsu Armor
+        BeginLink(duel.Fields[1].SpellZone[1]);
+        duel.ChainTargetOnly.Add(rampage);
+        Check(ai.OnSelectChain(offers, effects, optional, 0) == 0,
+            "Sakuretsu Armor targets one attacker and leaves the normal response order intact");
+        FinishChain();
+    }
+
     private static void BudgetChecks()
     {
         Start(1, Id.Future, Id.Core);
@@ -1394,6 +1467,8 @@ internal static class CyberDragonFusionChecks
         NachsterRevival(Id.Dragon);
         NachsterRevival(Id.Luminous);
         NachsterRevival(Id.Herz);
+        MirrorForceResponses(false);
+        MirrorForceResponses(true);
         BudgetChecks();
         Console.WriteLine("Passed {0} CyberDragonFusion checks.", checks);
         return 0;

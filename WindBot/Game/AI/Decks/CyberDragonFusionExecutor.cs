@@ -292,6 +292,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Infinity, InfinityEffect);
             AddExecutor(ExecutorType.Activate, CardId.Dawn, () => Ready() && (AI.SelectingEffectYn || Respond()
                 || ActivateDescription == Util.GetStringId(CardId.Dawn, 0)));
+            AddExecutor(ExecutorType.Activate, CardId.Regulus, ProtectAttackers);
             AddExecutor(ExecutorType.Activate, CardId.Little, LittleEffect);
             AddExecutor(ExecutorType.SpSummon, CardId.Jizukiru, TributeThreat);
             AddExecutor(ExecutorType.Activate, CardId.Future, () => Planned(!Field(CardId.Future) && Bot.HasInDeck(CardId.Dragon)
@@ -1498,6 +1499,22 @@ namespace WindBot.Game.AI.Decks
             if (Monster(CardId.Nova) && Monster(CardId.Eternity)) return UseMaterials(CardId.Eternity, CardId.Knight);
             if (Monster(CardId.Core) && Hand(CardId.Disablaster)) return UseMaterials(CardId.Core, CardId.Knight);
             return Monster(CardId.Dawn) && UseMaterials(CardId.Genius, CardId.Knight);
+        }
+
+        private bool ProtectAttackers()
+        {
+            // S:P can dodge Mirror Force itself but leaves the other attackers exposed.
+            // Regulus can pay with itself and keep the rest of the board in battle.
+            if (Duel.Player != 0 || Duel.Phase < DuelPhase.BattleStart || Duel.Phase > DuelPhase.Battle
+                || Duel.SolvingChainIndex != 0 || !Respond() || !Ready()
+                || Card.Controller != 0 || Card.Location != CardLocation.MonsterZone || !Card.IsFaceup()
+                || ActivateDescription != Util.GetStringId(CardId.Regulus, 1)) return false;
+            ChainInfo link = Duel.CurrentChainInfo.LastOrDefault();
+            return link != null && link.ActivatePlayer == 1 && link.IsActivateCode(_CardId.MirrorForce)
+                && link.ActivateLocation == CardLocation.SpellZone && link.RelatedCard == Duel.GetCurrentChainCard()
+                && link.RelatedCard.IsFaceup() && !DefaultCheckWhetherCardIsNegated(link.RelatedCard)
+                && !Duel.NegatedChainIndexList.Contains(Duel.CurrentChainInfo.Count)
+                && Bot.GetFaceupMonsters().Count(c => c != Card && c.IsAttack()) >= 2;
         }
 
         private bool RegulusEffect()
