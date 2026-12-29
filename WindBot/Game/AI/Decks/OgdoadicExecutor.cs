@@ -628,7 +628,12 @@ namespace WindBot.Game.AI.Decks
                         continue;
                     int[] order = source == Nunu ? new[] { Zohah, Nauya, Aramasa, Saji } : new[] { Keurse, Nunu, Aron };
                     if (reserveNormal && source == Nauya && p.Deck.Contains(Keurse)) order = new[] { Keurse };
-                    if (reserveNormal && source == Nunu && p.Deck.Contains(Zohah)) order = new[] { Zohah };
+                    // With a free partner for King, keep Nauya in the deck
+                    // for its hand effect and send Zohah as recovery instead.
+                    if (source == Nunu && p.Deck.Contains(Zohah) && (reserveNormal
+                        || p.Field.Count == 0 && !p.Spent(Use.Self) && NormalSerpent(p)
+                            && p.CanSpecial(Nunu, CardLocation.Grave) && BridgeUnused(p)))
+                        order = new[] { Zohah };
                     foreach (int id in order.Where(i => p.Deck.Contains(i) && (source == Nunu
                         ? !p.Rules.NonDark.Contains(i) : !p.Rules.NonLight.Contains(i))).Take(2))
                         yield return new Step(source, CardLocation.Hand) { Mill = id, Pay = source, PayFrom = CardLocation.Hand };
@@ -713,6 +718,22 @@ namespace WindBot.Game.AI.Decks
                         && (p.Grave.Contains(Nauya) || p.Has(Nauya)));
         }
 
+        private static bool NormalSerpent(Position p)
+        {
+            return !p.Spent(Use.Normal) && p.Hand.Contains(NightSword) && !p.Rules.UnavailableNormals.Contains(NightSword)
+                && !p.Hand.Contains(Keurse) && p.Rules.Search && p.Extra.Contains(King)
+                && !p.Rules.Negated.Contains(King) && p.CanSpecial(King, CardLocation.Extra);
+        }
+
+        private static bool CanRaiseNunu(Position p)
+        {
+            return p.Grave.Contains(Nunu) && !p.Spent(Use.Self) && !p.Rules.Negated.Contains(Nunu)
+                && !(p.Hand.Contains(Nauya) && !p.Spent(Use.LightMill) && IndependentMills(p))
+                && p.CanSpecial(Nunu, CardLocation.Grave) && (p.Field.Count == 0
+                    || p.Field.Any(b => b.FaceUp && (Remnants.Contains(b.Code) || b.Code == Keurse || b.Code == Aron || b.Code == Token)))
+                && (!p.Root || p.Rules.Offers.Any(o => o != null && o.Source == Nunu && o.From == CardLocation.Grave));
+        }
+
         private static IEnumerable<Step> Raise(Position p)
         {
             if (p.Rules.NoGrave)
@@ -722,10 +743,7 @@ namespace WindBot.Game.AI.Decks
                     || p.Field.Any(b => b.FaceUp && b.Level == 4)))
                 foreach (int pay in p.Hand.Distinct().OrderBy(i => Keep(p, i)).Take(2))
                     yield return new Step(Zohah, CardLocation.Grave) { PayFrom = CardLocation.Hand, Pay = pay };
-            if (p.Grave.Contains(Nunu) && !p.Spent(Use.Self) && !p.Rules.Negated.Contains(Nunu)
-                && !(p.Hand.Contains(Nauya) && !p.Spent(Use.LightMill) && IndependentMills(p))
-                && p.CanSpecial(Nunu, CardLocation.Grave) && (p.Field.Count == 0
-                    || p.Field.Any(b => b.FaceUp && (Remnants.Contains(b.Code) || b.Code == Keurse || b.Code == Aron || b.Code == Token))))
+            if (CanRaiseNunu(p))
                 yield return new Step(Nunu, CardLocation.Grave);
             bool light = p.Grave.Contains(Keurse) && !p.Spent(Use.KeurseRevive)
                 && !p.Rules.Negated.Contains(Keurse) && p.CanSpecial(Keurse, CardLocation.Grave, true);
@@ -1014,12 +1032,18 @@ namespace WindBot.Game.AI.Decks
             }
             if (p.Active(Lizardose) && p.Rules.Draw && !p.Rules.NoGrave && !p.Rules.NoRemove && !p.Spent(Use.Draw) && p.Deck.Count > 1)
             {
+                // A drawn Night Sword can return through Daybreak even
+                // after the normal summon. Keep a LIGHT/DARK target for Bao.
+                int preferred = 0;
+                if (!p.Spent(Use.Recycle | Use.Night) && !p.Rules.Banish && p.Grave.Contains(Daybreak)
+                    && p.Grave.Contains(NightSword) && p.Field.Any(b => b.FaceUp && b.Power != p.Rules.Printed[NightSword].Power))
+                    preferred = NightSword;
+                else if (p.Spent(Use.Self) && p.Grave.Contains(Nunu) && p.Has(Nauya)
+                    && p.Field.Any(b => b.FaceUp && b.Power != 0))
+                    preferred = Nunu;
                 foreach (int id in new[] { Nunu, Zohah, NightSword, Saji, Aramasa, Kusanagi, Nauya, Keurse })
                 {
-                    if (!p.Grave.Contains(id))
-                        continue;
-                    if (id != Nunu && p.Spent(Use.Self) && p.Grave.Contains(Nunu) && p.Has(Nauya)
-                        && p.Field.Any(c => c.Power != 0 && c.FaceUp))
+                    if (preferred != 0 && id != preferred || !p.Grave.Contains(id))
                         continue;
                     int power = p.Rules.Printed[id].Power;
                     Body target = p.Field.Where(b => b.FaceUp && b.Power != power).OrderBy(b => b.Power).FirstOrDefault();
@@ -1188,11 +1212,24 @@ namespace WindBot.Game.AI.Decks
                 if (offered)
                     yield break;
             }
-            foreach (Step m in Mills(p)) yield return m;
+            // A live Rain supplies Nunu without a Normal Summon. Keep
+            // Night Sword for the discard and Daybreak's later recycle.
+            bool rainDiscard = p.Root && p.Field.Count == 0 && p.Enemies == 0 && p.Hand.Contains(NightSword)
+                && !p.Hand.Contains(Nunu) && !p.Grave.Contains(Nunu) && p.Deck.Contains(Nunu) && p.Deck.Contains(Zohah)
+                && !p.Spent(Use.Self | Use.Recycle | Use.Night | Use.Draw) && !p.Rules.NoRemove && !p.Rules.SpellNegate
+                && p.CanActivate(SnakeRain) && p.Rules.Offers.Any(o => o != null && o.Source == SnakeRain)
+                && p.CanSpecial(Nunu, CardLocation.Grave) && BridgeUnused(p);
+            foreach (Step m in Mills(p))
+            {
+                if (rainDiscard && m.Source == SnakeRain && (m.Pay == AshBlossomJoyousSpring || m.Pay == MaxxC
+                    || m.Pay == CalledByTheGrave) && p.Hand.Count(i => i == m.Pay) == 1)
+                    continue;
+                yield return m;
+            }
             foreach (Step m in Raise(p)) yield return m;
             if (!p.Spent(Use.Normal) && p.Room())
                 foreach (int id in new[] { Nauya, Saji, Aramasa, Zohah, Kusanagi, NightSword, Nunu })
-                    if (p.Hand.Contains(id) && !p.Rules.UnavailableNormals.Contains(id)
+                    if (!(rainDiscard && id == NightSword) && p.Hand.Contains(id) && !p.Rules.UnavailableNormals.Contains(id)
                         && (!(id == Nunu || id == Nauya) || !IndependentMills(p)))
                         yield return new Step(id, CardLocation.Hand, Effect.Card, ExecutorType.Summon);
             foreach (Step m in Engines(p)) yield return m;
@@ -1261,7 +1298,7 @@ namespace WindBot.Game.AI.Decks
             b.Restricted = source == Prayers;
             b.RitualSummoned = proper;
             b.Lock = source == Nunu && id == Nunu && from == CardLocation.Grave;
-            b.BanishOnLeave = b.Lock || source == Keurse && id != Keurse || source == NightSword;
+            b.BanishOnLeave = b.Lock || source == Keurse && id != Keurse || source == NightSword && from == CardLocation.Grave;
             if (b.Zone >= 5)
             {
                 if (id == Spider || id == Unicorn || id == Lizardose) b.Arrows = 1 << (b.Zone == 5 ? 1 : 3);
@@ -1581,9 +1618,18 @@ namespace WindBot.Game.AI.Decks
                 if (m.Batch.Contains(fast ? Zohah : NightSword) && !m.Batch.Contains(fast ? NightSword : Zohah))
                     risk += 70;
             }
-            if (id == Nunu && m.From == CardLocation.Grave && p.Grave.Contains(Zohah) && !p.Spent(Use.Recover | Use.Normal)
-                && !p.Hand.Contains(Zohah) && p.Hand.Count > 0 && !p.Spent(Use.LightMill) && !p.Hand.Contains(Nauya))
-                risk += 83;
+            if ((id == Nunu || id == Zohah) && m.From == CardLocation.Grave && p.Grave.Contains(Zohah)
+                && !p.Spent(Use.Recover | Use.Normal))
+            {
+                // Revive Nunu before normal summoning the non-Ogdoadic.
+                // Paying Zohah still makes sense if it loads a drawn Keurse.
+                bool normalSerpent = NormalSerpent(p);
+                if (id == Nunu && !normalSerpent
+                    && !p.Hand.Contains(Zohah) && p.Hand.Count > 0 && !p.Spent(Use.LightMill) && !p.Hand.Contains(Nauya))
+                    risk += 83;
+                if (id == Zohah && normalSerpent && (p.Has(Nunu) || CanRaiseNunu(p)))
+                    risk += 83;
+            }
             if (id == Nunu && m.From == CardLocation.Grave && p.Hand.Contains(Nauya) && !p.Spent(Use.LightMill)
                 && p.Deck.Contains(Keurse) && !p.Grave.Contains(Keurse))
                 risk += 130;
@@ -2677,8 +2723,11 @@ namespace WindBot.Game.AI.Decks
                     break;
                 case CardId.Lizardose:
                     if (hint == HintMsg.Remove)
+                    {
+                        bool recycle = (_used & (Use.Recycle | Use.Night)) == 0 && Grave(Daybreak) && CanMill();
                         return Prefer(cards.Where(c => c.Location == CardLocation.Grave).ToList(), min, max,
-                            CardId.Nunu, CardId.Zohah, CardId.NightSword, CardId.Saji, CardId.Aramasa, CardId.Kusanagi, CardId.Nauya, CardId.Keurse);
+                            recycle ? NightSword : Nunu, Nunu, Zohah, NightSword, Saji, Aramasa, Kusanagi, Nauya, Keurse);
+                    }
                     if (hint == HintMsg.Target)
                         return Threat(cards, min, max) ?? Prefer(cards, min, max, CardId.Token, CardId.Nauya, CardId.Lizardose);
                     break;

@@ -709,6 +709,58 @@ internal class OgdoadicChecks
         f.Solve(1);
     }
 
+    private static void RainBeforeSerpent(bool reverse)
+    {
+        var f = new OgdoadicChecks();
+        var rain = f.Add(SnakeRain, L.Hand);
+        var snake = f.Add(NightSword, L.Hand);
+        var ash = f.Add(14558127, L.Hand);
+        var maxx = f.Add(23434538, L.Hand);
+        var called = f.Add(24224830, L.Hand);
+        var menu = f.Menu();
+        var normals = new[] { snake, ash, maxx };
+        if (reverse) Array.Reverse(normals);
+        for (int i = 0; i < normals.Length; ++i)
+        {
+            normals[i].ActionIndex[0] = i;
+            menu.SummonableCards.Add(normals[i]);
+        }
+        Offer(menu, rain, 2);
+        var action = f.ai.OnSelectIdleCmd(menu);
+        Assert(action.Action == A.Activate && action.Index == 2,
+            "activate Snake Rain before normal Night Sword, reversed " + reverse);
+        f.Move(rain, L.SpellZone);
+        var costs = f.Bot.Hand.ToArray();
+        if (reverse) Array.Reverse(costs);
+        Assert(f.ai.OnSelectCard(costs, 1, 1, HintMsg.Discard, false).Single() == snake,
+            "discard the drawn Night Sword and retain both hand traps, reversed " + reverse);
+        f.Move(snake, L.Grave);
+        f.Chain(rain);
+        if (!reverse)
+        {
+            f.duel.SolvingChainIndex = 1;
+            var offered = new[] { Aron, Zohah, Nunu, Keurse, Saji, Nauya }.Select(id => Card(id, L.Deck)).ToArray();
+            var sent = f.ai.OnSelectCard(offered, 4, 4, HintMsg.ToGrave, false);
+            Assert(sent.Count == 4 && sent.All(offered.Contains)
+                && new HashSet<int>(sent.Select(c => c.Id)).SetEquals(new[] { Nunu, Nauya, Keurse, Zohah }),
+                "resolved Rain loads the four Ogdoadics after Night Sword was paid as cost");
+            return;
+        }
+        // If Ash resolves, the discard stays spent and the four sends never happened.
+        f.Chain(f.Add(14558127, L.Grave, 1));
+        f.Solve(2);
+        f.Solve(1, true);
+        f.Move(rain, L.Grave);
+        menu = f.Menu();
+        menu.SummonableCards.Add(ash);
+        menu.SummonableCards.Add(maxx);
+        menu.SpellSetableCards.Add(called);
+        action = f.ai.OnSelectIdleCmd(menu);
+        Assert(action.Action == A.SetSpell && !f.ai.HaveSelectedCards()
+            && f.Bot.Graveyard.SequenceEqual(new[] { snake, rain }) && f.Bot.Hand.SequenceEqual(new[] { ash, maxx, called }),
+            "after negated Rain set Called by with no invented revival or stale send");
+    }
+
     private static void KeepCalledBy()
     {
         var f = new OgdoadicChecks();
@@ -834,6 +886,205 @@ internal class OgdoadicChecks
         var pair = f.ai.OnSelectCard(new[] { serpent, nauya }, 2, 2, HintMsg.XyzMaterial, false);
         Assert(pair.Count == 2 && pair.Contains(serpent) && pair.Contains(nauya),
             "keep Keurse and overlay Nauya with Night Sword");
+    }
+
+    // ivanryan1, Nunu + Discard, drawn Night Sword Serpent variation.
+    private static void DrawnSerpent(bool ash, bool reverse)
+    {
+        var f = new OgdoadicChecks();
+        var nunu = f.Add(Nunu, L.Hand);
+        var snake = f.Add(NightSword, L.Hand);
+        f.Add(14558127, L.Hand);
+        f.Add(23434538, L.Hand);
+        f.Add(ash ? 23434538 : 24224830, L.Hand);
+        string label = ", Ash " + ash + ", reversed " + reverse;
+        var menu = f.Menu();
+        nunu.ActionIndex[0] = 2;
+        snake.ActionIndex[0] = 5;
+        menu.SummonableCards.Add(reverse ? nunu : snake);
+        menu.SummonableCards.Add(reverse ? snake : nunu);
+        Offer(menu, nunu, 3, Nunu * 16);
+        var action = f.ai.OnSelectIdleCmd(menu);
+        Assert(action.Action == A.Activate && action.Index == 3, "use Nunu before normal Night Sword" + label);
+        f.Chain(nunu);
+        f.Move(nunu, L.Grave);
+        ClientCard zohah = null;
+        if (ash)
+        {
+            f.Chain(Card(14558127, L.Grave, 1));
+            f.Solve(2);
+            f.Solve(1, true);
+            Assert(f.Bot.Graveyard.Contains(nunu) && f.Bot.HasInDeck(Zohah),
+                "Ash stops the send but Nunu remains paid");
+        }
+        else
+        {
+            f.duel.SolvingChainIndex = 1;
+            Assert(f.DeckPick(HintMsg.ToGrave, Nauya, Zohah, Saji) == Zohah,
+                "load Zohah as backup with Night Sword in hand" + label);
+            zohah = f.Add(Zohah, L.Grave);
+            f.Solve(1);
+        }
+        menu = f.Menu();
+        menu.SummonableCards.Add(snake);
+        if (!reverse && zohah != null) Offer(menu, zohah, 1, Zohah * 16 + 1);
+        Offer(menu, nunu, 7, Nunu * 16 + 1);
+        if (reverse && zohah != null) Offer(menu, zohah, 1, Zohah * 16 + 1);
+        action = f.ai.OnSelectIdleCmd(menu);
+        Assert(action.Action == A.Activate && action.Index == 7 && !f.ai.HaveSelectedCards(),
+            "revive Nunu on an empty field without paying Zohah" + label);
+        f.Chain(nunu, 1);
+        f.duel.SolvingChainIndex = 1;
+        f.Move(nunu, L.MonsterZone);
+        f.Solve(1);
+        menu = f.Menu();
+        menu.SummonableCards.Add(snake);
+        if (zohah != null) Offer(menu, zohah, 1, Zohah * 16 + 1);
+        action = f.ai.OnSelectIdleCmd(menu);
+        Assert(action.Action == A.Summon && action.Index == 5, "normal the drawn Night Sword" + label);
+        f.duel.LastSummonPlayer = 0;
+        f.ai.OnSummoning();
+        f.Move(snake, L.MonsterZone, 1);
+        menu = f.Menu();
+        var king = f.Bot.ExtraDeck.First(c => c.Id == King);
+        king.ActionIndex[1] = 4;
+        menu.SpecialSummonableCards.Add(king);
+        if (zohah != null) Offer(menu, zohah, 1, Zohah * 16 + 1);
+        action = f.ai.OnSelectIdleCmd(menu);
+        Assert(action.Action == A.SpSummon && action.Index == 4, "overlay for King with three cards retained" + label);
+        var pair = f.ai.OnSelectCard(new[] { snake, nunu }, 2, 2, HintMsg.XyzMaterial, false);
+        Assert(pair.Count == 2 && pair.Contains(nunu) && pair.Contains(snake) && f.Bot.Hand.Count == 3,
+            "King uses Nunu and Night Sword" + label);
+        f.ai.CleanSelectMaterials();
+        foreach (var material in pair)
+        {
+            f.Move(material, L.Overlay);
+            king.RawOverlays.Add(material.RawId);
+        }
+        f.Move(king, L.MonsterZone);
+        f.duel.SummoningCards.Add(king);
+        f.ai.OnSpSummoned();
+        f.duel.SummoningCards.Clear();
+        menu = f.Menu();
+        Offer(menu, king, 2);
+        if (zohah != null) Offer(menu, zohah, 1, Zohah * 16 + 1);
+        action = f.ai.OnSelectIdleCmd(menu);
+        Assert(action.Action == A.Activate && action.Index == 2, "use the first King before a discard" + label);
+        Assert(f.Pick(HintMsg.RemoveXyz, snake, nunu) == Nunu, "detach spent Nunu" + label);
+        king.RawOverlays.Remove(nunu.RawId);
+        f.Move(nunu, L.Grave);
+        f.Chain(king);
+        f.duel.SolvingChainIndex = 1;
+        Assert(f.DeckPick(HintMsg.AddToHand, Habakiri, Aron, Nauya) == Nauya, "King finds Nauya for Keurse" + label);
+        var nauya = f.Add(Nauya, L.Hand);
+        f.Solve(1);
+        menu = f.Menu();
+        Offer(menu, nauya, 6, Nauya * 16);
+        if (zohah != null) Offer(menu, zohah, 1, Zohah * 16 + 1);
+        action = f.ai.OnSelectIdleCmd(menu);
+        Assert(action.Action == A.Activate && action.Index == 6, "activate the searched Nauya" + label);
+        f.Chain(nauya);
+        f.Move(nauya, L.Grave);
+        f.duel.SolvingChainIndex = 1;
+        Assert(f.DeckPick(HintMsg.ToGrave, Nunu, Aron, Keurse) == Keurse, "Nauya loads Keurse" + label);
+        var keurse = f.Add(Keurse, L.Grave);
+        f.Solve(1);
+        Assert(f.Accept(keurse) && f.Pick(HintMsg.Release, king) == King,
+            "Keurse can release the searched-out King" + label);
+    }
+
+    private static void DrawnKeurse()
+    {
+        var f = new OgdoadicChecks();
+        var nunu = f.Add(Nunu, L.Hand);
+        var snake = f.Add(NightSword, L.Hand);
+        var keurse = f.Add(Keurse, L.Hand);
+        var ash = f.Add(14558127, L.Hand);
+        var maxx = f.Add(23434538, L.Hand);
+        Assert(f.Accept(nunu), "Nunu opens with Night Sword and Keurse in hand");
+        f.Chain(nunu);
+        f.Move(nunu, L.Grave);
+        f.duel.SolvingChainIndex = 1;
+        Assert(f.DeckPick(HintMsg.ToGrave, Nauya, Zohah) == Zohah, "Zohah can load the drawn Keurse");
+        var zohah = f.Add(Zohah, L.Grave);
+        f.Solve(1);
+        Assert(f.Accept(zohah, 1) && f.Pick(HintMsg.ToGrave, snake, ash, maxx, keurse) == Keurse,
+            "a live Keurse payment still justifies Zohah with Night Sword drawn");
+        f.Move(keurse, L.Grave);
+        f.Chain(zohah, 1);
+        f.duel.SolvingChainIndex = 1;
+        f.Move(zohah, L.Hand);
+        f.Solve(1);
+        Assert(f.Bot.Graveyard.Contains(keurse) && f.Bot.Hand.Contains(snake) && !f.ai.HaveSelectedCards(),
+            "Zohah keeps the drawn Night Sword and clears its cost selection");
+    }
+
+    private static void SerpentPayment(bool offered, bool reverse, bool direct)
+    {
+        var f = new OgdoadicChecks();
+        // After the first King was tributed both materials reached the grave.
+        // Only Nunu has used its own revival.
+        var nunu = f.Add(Nunu, L.Grave);
+        f.Chain(nunu, 1);
+        f.Solve(1);
+        var snake = f.Add(NightSword, L.Grave);
+        var day = f.Add(Daybreak, L.Grave);
+        var nauya = f.Add(Nauya, L.MonsterZone);
+        var tokens = new[] { f.Add(Token, L.MonsterZone), f.Add(Token, L.MonsterZone) };
+        var liz = f.Bot.ExtraDeck.First(c => c.Id == Lizardose);
+        f.Move(liz, L.MonsterZone, 5);
+        string label = ", Night Sword offered " + offered + ", reversed " + reverse + ", direct " + direct;
+        if (direct)
+            Assert(f.Accept(liz), "accept Lizardose before the cost prompt" + label);
+        else
+        {
+            var menu = f.Menu();
+            Offer(menu, liz, 6);
+            var action = f.ai.OnSelectIdleCmd(menu);
+            Assert(action.Action == A.Activate && action.Index == 6, "activate Lizardose on the token climb" + label);
+        }
+        var costs = new List<ClientCard> { nauya, nunu };
+        if (offered) costs.Add(snake);
+        if (reverse) costs.Reverse();
+        var payment = f.ai.OnSelectCard(costs, 1, 1, HintMsg.Remove, false).Single();
+        Assert(payment == (offered ? snake : nunu), "banish Night Sword for Daybreak when offered" + label);
+        f.Move(payment, L.Removed);
+        var targets = new[] { liz, nauya, tokens[0], tokens[1] }.Where(c => c.Attack != payment.Attack).ToArray();
+        var target = f.ai.OnSelectCard(targets, 1, 1, HintMsg.Target, false).Single();
+        Assert(targets.Contains(target) && !f.ai.HaveSelectedCards(), "target a different ATK after payment" + label);
+        f.Chain(liz);
+        if (!offered || reverse || direct) return;
+
+        // Nibiru removes the target before the draw. Daybreak still has the
+        // banished cost, as well as Nauya which was revived by Keurse.
+        f.Chain(Card(27204311, L.Hand, 1));
+        f.duel.SolvingChainIndex = 2;
+        f.Move(liz, L.Grave);
+        f.Move(nauya, L.Removed);
+        foreach (var token in tokens) f.duel.RemoveCard(L.MonsterZone, token, 0, token.Sequence);
+        f.Add(27204312, L.MonsterZone);
+        f.Add(27204311, L.MonsterZone, 1);
+        f.Solve(2);
+        f.Solve(1);
+        Assert(f.Bot.Banished.Contains(snake) && !f.ai.HaveSelectedCards(),
+            "interrupted Lizardose keeps the cost spent and clears target state");
+        var recovery = f.Menu();
+        Offer(recovery, day, 3, Daybreak * 16 + 1);
+        var next = f.ai.OnSelectIdleCmd(recovery);
+        Assert(next.Action == A.Activate && next.Index == 3, "start Daybreak recovery after Nibiru");
+        f.Move(day, L.Removed);
+        Assert(f.Pick(HintMsg.ToDeck, nauya, snake) == NightSword, "return Night Sword over the banished Nauya");
+        f.Chain(day, 1);
+        f.duel.SolvingChainIndex = 1;
+        f.Move(snake, L.Deck);
+        typeof(ClientField).GetMethod("TrackAddToDeck", Flags).Invoke(f.Bot, new object[] { NightSword });
+        Assert(f.ai.OnSelectYesNo(Daybreak * 16 + 2)
+            && f.DeckPick(HintMsg.ToGrave, Aron, Saji, NightSword) == NightSword,
+            "send the returned Night Sword by effect for the Primal Being Token");
+        f.Move(snake, L.Grave);
+        typeof(ClientField).GetMethod("TrackRemoveFromDeck", Flags).Invoke(f.Bot, new object[] { NightSword });
+        f.Solve(1);
+        Assert(f.Accept(snake), "take the live Night Sword revival after Daybreak");
     }
 
     private static void BattleOrder()
@@ -1713,6 +1964,16 @@ internal class OgdoadicChecks
             RavielDamage(5000, DuelPhase.BattleStart, false, true, Raviel);
             RavielDamage(5000, DuelPhase.BattleStep, false, false, Raviel);
             RavielDamage(5000, DuelPhase.Main2, false, true, Knight);
+            DrawnSerpent(true, false);
+            DrawnSerpent(false, false);
+            DrawnSerpent(false, true);
+            SerpentPayment(false, false, false);
+            SerpentPayment(true, false, false);
+            SerpentPayment(true, true, false);
+            SerpentPayment(true, true, true);
+            DrawnKeurse();
+            RainBeforeSerpent(false);
+            RainBeforeSerpent(true);
             Console.WriteLine("Passed " + checkedCount + " synthetic checks.");
             return 0;
         }

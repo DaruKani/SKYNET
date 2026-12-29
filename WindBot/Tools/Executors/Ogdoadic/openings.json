@@ -759,5 +759,48 @@
     "spells": [
       "Mitsurugi Prayers"
     ]
+  },
+  {
+    "name": "Nunu revives before normal Night Sword and Lizardose banishes it for Daybreak",
+    "hand": [
+      "Nunu, the Ogdoadic Remnant",
+      "Night Sword Serpent",
+      "Ash Blossom & Joyous Spring",
+      "Maxx \"C\"",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Nunu, the Ogdoadic Remnant", "Grave"],
+      ["Zohah, the Ogdoadic Boundless", "Grave"],
+      ["Nunu, the Ogdoadic Remnant", "MonsterZone"],
+      ["Night Sword Serpent", "MonsterZone"],
+      ["King of the Feral Imps", "MonsterZone"],
+      ["Nauya, the Ogdoadic Remnant", "Hand"],
+      ["Nauya, the Ogdoadic Remnant", "Grave"],
+      ["Keurse, the Ogdoadic Light", "Grave"],
+      ["Keurse, the Ogdoadic Light", "MonsterZone"],
+      ["Nauya, the Ogdoadic Remnant", "MonsterZone"],
+      ["Ogdoadic Daybreak", "Hand"],
+      ["Ogdoadic Daybreak", "SpellZone"],
+      ["Link Spider", "MonsterZone"],
+      ["Haggard Lizardose", "MonsterZone"],
+      ["Night Sword Serpent", "Removed"],
+      ["Knightmare Unicorn", "MonsterZone"],
+      ["A Bao A Qu, the Lightless Shadow", "MonsterZone"],
+      ["King of the Feral Imps", "MonsterZone"],
+      ["Ame no Habakiri no Mitsurugi", "Hand"],
+      ["Ame no Murakumo no Mitsurugi", "MonsterZone"]
+    ],
+    "board": [
+      "A Bao A Qu, the Lightless Shadow",
+      "Aron, the Ogdoadic King",
+      "Futsu no Mitama no Mitsurugi",
+      "Ame no Murakumo no Mitsurugi",
+      "I:P Masquerena"
+    ],
+    "spells": [
+      "Mitsurugi Prayers",
+      "Mitsurugi Great Purification"
+    ]
   }
 ]
