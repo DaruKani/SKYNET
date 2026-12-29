@@ -1717,30 +1717,46 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
-        // Re-evaluate only an actual fallback offer. Do not divert the
-        // opening planner or commit both blockers into an established board.
+        // Against a board, spend both bodies only for an immediate battle
+        // upgrade. The Fusion can attack a monster, but cannot attack directly.
+        private bool PhantomBattle(Table t)
+        {
+            if (Duel.Turn <= 1 || Duel.Phase != DuelPhase.Main1 || !Duel.MainPhase.CanBattlePhase ||
+                t.Wall <= 0 || t.Original.Any(c => c.CanAttack && c.Attack > t.Wall) ||
+                DefaultCheckWhetherNumber41IsActive() ||
+                Enemy.GetFaceupMonsters().Any(c => !c.IsDisabled() &&
+                    c.IsCode(CardId.FossilDyna, CardId.VanitysFiend, CardId.Kristya)) ||
+                Enemy.GetSpells().Concat(Bot.GetSpells()).Any(c => c.IsFaceup() && !c.IsDisabled() &&
+                    c.IsCode(CardId.Necrovalley, CardId.VanitysEmptiness, _CardId.SkillDrain))) return false;
+            return Bot.ExtraDeck.Any(c => c.Id == CardId.Rose && c.Data != null && c.Data.Attack > t.Wall);
+        }
+
         private bool CanRecoverPhantom(bool lazuli)
         {
             if (_stop || _lifetime.IsCancellationRequested || Duel.Player != 0 || Duel.MainPhase == null ||
-                Duel.CurrentChain.Count != 0 || AI.SelectingEffectYn || EnemyBoard() ||
+                Duel.CurrentChain.Count != 0 || AI.SelectingEffectYn ||
                 !Bot.HasInExtra(CardId.Phantom) || Field(CardId.Phantom) ||
                 DefaultCheckWhetherCardIdIsNegated(CardId.Phantom) ||
                 enemyResolvedEffectIdList.Contains(_CardId.MaxxC) ||
                 enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos)) return false;
             Table t = ReadTable();
-            if (t.Search && t.Open(CardId.Phantom) && t.Deck.Any(Knight)) return true;
+            bool board = EnemyBoard();
+            if (!board && t.Search && t.Open(CardId.Phantom) && t.Deck.Any(Knight)) return true;
             if (!CanRecyclePhantom(lazuli ? 1 : 2) || !t.Open(CardId.Phantom, 1) ||
                 !t.Redirect && Bot.HasInSpellZone(CardId.Necrovalley, true, true)) return false;
+            if (board) return PhantomBattle(t);
             return t.Extra.Contains(CardId.Rose) || t.Extra.Contains(CardId.Seraphinite) ||
                 lazuli && t.Extra.Contains(CardId.Zirconia);
         }
 
-        private bool LazuliExtension()
+        private bool PhantomExtension()
         {
+            bool duplicate = Hand(CardId.Nepyrim);
             if (ActivateDescription != Util.GetStringId(CardId.Nepyrim, 1) || Card.Location != CardLocation.MonsterZone ||
-                Bot.GetMonsterCount() != 1 || !Hand(CardId.Lazuli) || _uses.Contains(CardId.Nepyrim * 16 + 1) ||
-                Bot.Hand.Any(c => c.IsCode(CardId.Armadillo, CardId.Hollow, CardId.Quartz, CardId.Garnet, CardId.Nepyrim)) ||
-                !CanRecoverPhantom(true)) return false;
+                Bot.GetMonsterCount() != 1 || (duplicate ? !EnemyBoard() : !Hand(CardId.Lazuli)) ||
+                _uses.Contains(CardId.Nepyrim * 16 + 1) || Card.CurrentCode != CardId.Nepyrim ||
+                Bot.Hand.Any(c => c.IsCode(CardId.Armadillo, CardId.Hollow, CardId.Quartz, CardId.Garnet)) ||
+                !CanRecoverPhantom(!duplicate)) return false;
             Table t = ReadTable();
             return t.Space > 0 && t.Active(CardId.Nepyrim) && t.Zone(true, false, CardId.Nepyrim) >= 0;
         }
@@ -1752,7 +1768,7 @@ namespace WindBot.Game.AI.Decks
             if (AI.SelectingEffectYn || ActivateDescription == Util.GetStringId(CardId.Nepyrim, 0))
                 return Ready() && DefaultCheckWhetherBotCanSearch();
             return Ready() && (Hand(CardId.Armadillo) || Hand(CardId.Nepyrim) && Field(CardId.Armadillo) || Hand(CardId.Garnet) && !Hand(CardId.Dispersion) && !Field(CardId.Phantom)
-                || LazuliExtension());
+                || PhantomExtension());
         }
 
         private bool MakePhantom()
@@ -1769,10 +1785,13 @@ namespace WindBot.Game.AI.Decks
         private bool RecoverWithPhantom()
         {
             if (_lifetime.IsCancellationRequested || !Field(CardId.Nepyrim)) return false;
-            bool lazuli = Bot.HasInMonstersZone(CardId.Lazuli, faceUp: true);
-            if (!lazuli && Bot.GetFaceupMonsters().Count(c => c.Id == CardId.Nepyrim) < 2) return false;
-            if (!CanRecoverPhantom(lazuli)) return false;
-            return Spend(lazuli ? CardId.Lazuli : CardId.Nepyrim, CardId.Nepyrim);
+            var bodies = Bot.GetFaceupMonsters().Where(c => c.CurrentCode == c.Id).ToList();
+            var nepyrim = bodies.FirstOrDefault(c => c.Id == CardId.Nepyrim);
+            var partner = bodies.FirstOrDefault(c => c.Id == CardId.Lazuli) ??
+                bodies.FirstOrDefault(c => c != nepyrim && c.Id == CardId.Nepyrim);
+            if (nepyrim == null || partner == null || !CanRecoverPhantom(partner.Id == CardId.Lazuli)) return false;
+            AI.SelectMaterials(new[] { partner, nepyrim });
+            return true;
         }
 
         private bool PhantomEffect()

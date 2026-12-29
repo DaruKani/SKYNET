@@ -94,12 +94,12 @@ internal static class GemKnightChecks
             return c;
         }
 
-        internal void GoSecond()
+        internal void GoSecond(int threat = 89631139)
         {
             Duel.Turn = 2;
             AI.OnNewTurn();
             AI.OnNewPhase();
-            Threat();
+            Threat(threat);
         }
 
         internal void OpponentMain()
@@ -1317,6 +1317,128 @@ internal static class GemKnightChecks
         }
     }
 
+    private static void DrollBattleNormal()
+    {
+        // Route 02 after the first Normal Summon. Droll follows the
+        // Dispersion search, before there is a Fusion in the Graveyard.
+        foreach (int partner in new[] { C.Lazuli, C.Nepyrim })
+        foreach (int life in new[] { 1000, 8000 })
+        {
+            var f = new Fixture();
+            f.GoSecond(46986414); // Dark Magician, 2500 ATK
+            f.Bot.LifePoints = life;
+            var nep = f.Add(C.Nepyrim, CardLocation.MonsterZone, 1);
+            var spare = f.Hand(partner);
+            foreach (int id in new[] { C.AshBlossomJoyousSpring, C.EffectVeiler, C.InfiniteImpermanence, C.CalledByTheGrave })
+                f.Hand(id);
+            f.Duel.LastSummonPlayer = 0;
+            f.AI.OnSummoning();
+            Check(f.AI.OnSelectEffectYn(nep, C.Nepyrim * 16), "Start the Nepyrim search before Droll");
+            f.Link(nep, C.Nepyrim * 16, true);
+            var dispersion = Card(C.Dispersion, CardLocation.Deck, 0);
+            var search = new[] { Card(C.Hollow, CardLocation.Deck, 0), dispersion };
+            Check(f.AI.OnSelectCard(search, 1, 1, HintMsg.AddToHand, false).Single() == dispersion,
+                "Open with Dispersion before the search lock");
+            var held = f.Hand(C.Dispersion);
+            f.End(false);
+            f.Link(Card(94145021, CardLocation.Hand, 1), 94145021 * 16, true);
+            f.End(false);
+
+            var menu = Activate(held, C.Dispersion * 16);
+            Fixture.Offer(menu, nep, C.Nepyrim * 16 + 1);
+            menu.CanBattlePhase = true;
+            var selected = f.Select(menu);
+            if (life == 1000)
+            {
+                Check(selected == held && !f.AI.HaveSelectedCards(),
+                    "Keep the hand and field Fusion available when Phantom would cost all remaining LP");
+                continue;
+            }
+            Check(selected == nep, "Use Nepyrim's extra Normal Summon into Dark Magician under Droll with " + spare.Name);
+            f.Link(nep, C.Nepyrim * 16 + 1, true);
+            Check(f.AI.OnSelectCard(new[] { spare }, 1, 1, HintMsg.Summon, false).Single() == spare,
+                "Normal Summon the offered partner from hand");
+            f.Bot.Hand.Remove(spare);
+            spare.Location = CardLocation.MonsterZone;
+            spare.Sequence = 2;
+            spare.Position = (int)CardPosition.FaceUpAttack;
+            f.Bot.MonsterZone[2] = spare;
+            f.AI.OnMove(spare, 0, (int)CardLocation.Hand, 0, (int)CardLocation.MonsterZone);
+            f.AI.OnSummoning();
+            f.End(false);
+            var follow = Activate(held, C.Dispersion * 16);
+            follow.CanBattlePhase = true;
+            Check(f.Select(follow, C.Masquerena, C.Phantom) == f.Extra(C.Phantom),
+                "Follow the extra Normal Summon with Phantom despite held Dispersion");
+        }
+    }
+
+    private static void DrollBattlePair()
+    {
+        foreach (int partner in new[] { C.Nepyrim, C.Lazuli })
+        foreach (string state in new[] { "3000 ATK", "1000 LP", "no battle", "Maxx C", "Necrovalley", "live", "reverse" })
+        {
+            var f = new Fixture();
+            f.GoSecond(state == "3000 ATK" ? 89631139 : 46986414);
+            var nep = f.Add(C.Nepyrim, CardLocation.MonsterZone, 1);
+            var other = f.Add(partner, CardLocation.MonsterZone, 2);
+            int interruption = state == "Maxx C" ? C.MaxxC : 94145021;
+            f.Link(Card(interruption, CardLocation.Hand, 1), interruption * 16, true);
+            f.End(false);
+            if (state == "1000 LP") f.Bot.LifePoints = 1000;
+            if (state == "Necrovalley")
+            {
+                var valley = Card(C.Necrovalley, CardLocation.SpellZone, 1);
+                f.Enemy.SpellZone[valley.Sequence = 5] = valley;
+            }
+            bool reverse = state == "reverse";
+            bool recover = state == "live" || reverse;
+            var menu = new MainPhase { CanBattlePhase = state != "no battle" };
+            var offered = reverse ? new[] { C.Phantom, C.Masquerena } : new[] { C.Masquerena, C.Phantom };
+            var action = f.Select(menu, offered);
+            Check(recover ? action == f.Extra(C.Phantom) : action == null && !f.AI.HaveSelectedCards(),
+                "Recheck the turn-two Phantom pair with " + other.Name + " under " + state);
+            if (!recover) continue;
+
+            var bodies = reverse ? new[] { other, nep } : new[] { nep, other };
+            var link = f.AI.OnSelectCard(bodies, 2, 2, HintMsg.LinkMaterial, false);
+            Check(link.Count == 2 && link.Contains(nep) && link.Contains(other), "Link the two distinct offered Gems");
+            f.AI.CleanSelectMaterials();
+            foreach (var card in link) f.Pay(card, CardLocation.Grave);
+            var phantom = f.Add(C.Phantom, CardLocation.MonsterZone, 5);
+            var recycle = Activate(phantom, C.Phantom * 16 + 1);
+            recycle.CanBattlePhase = true;
+            Check(f.Select(recycle) == phantom, "Use Phantom's Fusion effect through Droll");
+            f.Bot.LifePoints -= 1000;
+            f.Link(phantom, C.Phantom * 16 + 1, true);
+            var choices = new[] { f.Extra(C.Seraphinite), f.Extra(C.Rose) }.ToList();
+            if (partner == C.Lazuli) choices.Add(f.Extra(C.Zirconia));
+            if (reverse) choices.Reverse();
+            Check(f.AI.OnSelectCard(choices, 1, 1, HintMsg.SpSummon, false).Single() == f.Extra(C.Rose),
+                "Lady Rose can beat the 2500 ATK blocker");
+            var materials = f.AI.OnSelectCard(bodies, 2, 2, HintMsg.FusionMaterial, false);
+            Check(materials.Count == 2 && materials.Contains(nep) && materials.Contains(other) && f.Bot.LifePoints == 7000,
+                "Pay 1000 LP and recycle both Link materials");
+            foreach (var card in materials) f.Bot.Graveyard.Remove(card);
+            var rose = f.Add(C.Rose, CardLocation.MonsterZone, 2);
+            f.AI.OnMove(rose, 0, (int)CardLocation.Extra, 0, (int)CardLocation.MonsterZone);
+            f.End(false);
+
+            f.Duel.Phase = DuelPhase.BattleStep;
+            f.AI.OnNewPhase();
+            var battle = f.Duel.BattlePhase;
+            battle.CanMainPhaseTwo = true;
+            battle.AttackableCards.Add(phantom);
+            battle.AttackableCards.Add(rose);
+            rose.ActionIndex[(int)BattlePhaseAction.BattleAction.Attack] = 1;
+            var attack = f.AI.OnSelectBattleCmd(battle);
+            var target = f.Enemy.MonsterZone[0];
+            Check(attack.Action == BattlePhaseAction.BattleAction.Attack && attack.Index == 1 &&
+                f.AI.OnSelectCard(new[] { target }, 1, 1, HintMsg.AttackTarget, true).Single() == target,
+                "Use the restricted Fusion against Dark Magician and save Phantom for the open lane");
+        }
+    }
+
     public static void Main(string[] args)
     {
         Config.Load(new string[0]);
@@ -1325,7 +1447,7 @@ internal static class GemKnightChecks
         int failures = 0;
         foreach (var test in new Action[]
         {
-            LazuliAfterSearch, TwoNepyrim, PreservePhantomPair, StrandedPhantom, TestCrystal,
+            LazuliAfterSearch, TwoNepyrim, PreservePhantomPair, DrollBattleNormal, DrollBattlePair, StrandedPhantom, TestCrystal,
             PhantomCost, DrollLock, PaidHollow, DispersionMode, BrilliantFirst, HollowNegate,
             SprindBounce, LittleKnight, RoseStart, QuartzResolution, PhantomResolution,
             TractWithLurrie, EngraverWithLurrie, ZoneAnnouncements, SeraphiniteNormal,
