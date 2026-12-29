@@ -2005,6 +2005,87 @@ internal static class GateGuardianChecks
             "Preserve the starter instead of preempting Mirrorjade into a set response (" + state + ")");
     }
 
+    // A second way to protect Wall is to complete the reserve with Foolish
+    // Burial first. A negated spell pays no monster and grants no summon.
+    private static void BurialBeforeWall(int missing, string state, bool reverse)
+    {
+        Start(2, Wall, Foolish, Prey, state == "dark" ? DarkElement : DoubleAttack);
+        int[] names = new[] { Sanga, Kazejin, Suijin }.Where(id => id != missing).ToArray();
+        ClientCard first = Move(Offer(names[0]), Zone.Hand);
+        ClientCard second = Move(Offer(state == "duplicate" ? names[0] : names[1]),
+            state == "grave" ? Zone.Grave : Zone.Hand);
+        if (state != "clear") Opponent(0, Zone.SpellZone);
+        if (state == "Qixing") Opponent(Qixing, Zone.MonsterZone);
+        if (state == "field") Move(Offer(names[0]), Zone.SpellZone);
+        if (state == "locked") Opponent(30459350, Zone.SpellZone, 1);
+        if (state == "Macro") Opponent(30241314, Zone.SpellZone, 1);
+        if (state == "no copy")
+        {
+            Move(Offer(missing), Zone.Removed);
+            Move(Offer(missing), Zone.Removed);
+        }
+        ClientCard backup = state == "retry" ? Move(Offer(Foolish), Zone.Hand) : null;
+        Menu();
+        if (reverse) Activate(Hand(Wall));
+        Activate(Hand(Foolish));
+        if (backup != null) Activate(backup);
+        if (!reverse) Activate(Hand(Wall));
+        if (state != "open" && state != "grave" && state != "retry" && state != "Ash")
+        {
+            Choose(Action.Activate, reverse ? 0 : 1, "Keep Wall first when early Burial is unsuitable (" + state + ")");
+            if (state != "dark") return;
+            // A destroyed Wall does not invalidate the Dark Element route.
+            Move(Hand(Wall), Zone.Grave);
+            Menu();
+            Activate(Hand(Foolish));
+            Choose(Action.Activate, 0, "Enable the held Dark Element with Foolish Burial");
+            Link(Move(Hand(Foolish), Zone.SpellZone));
+            duel.SolvingChainIndex = 1;
+            ClientCard dark = Offer(DarkGuardian);
+            Check(Pick(HintMsg.ToGrave, Offer(missing), dark, Offer(names[0])) == dark,
+                "Preserve the Dark Guardian dump when Dark Element is already held");
+            Move(dark, Zone.Grave);
+            Resolve();
+            return;
+        }
+        Choose(Action.Activate, reverse ? 1 : 0, "Send the missing name before exposing Wall (" + state + ")");
+        ClientCard spell = Move(Hand(Foolish), Zone.SpellZone, 1);
+        Link(spell);
+        if (state == "Ash" || state == "retry")
+        {
+            Link(Opponent(Ash, Zone.Grave));
+            duel.SolvingChainIndex = 2;
+            duel.NegatedChainIndexList.Add(1);
+            ai.OnChainSolved(2);
+            Resolve();
+            Move(spell, Zone.Grave);
+            Menu();
+            Activate(Hand(Wall));
+            if (backup == null)
+            {
+                Choose(Action.Activate, 0, "Use Wall after Ash denies the only Burial");
+                return;
+            }
+            Activate(backup);
+            Choose(Action.Activate, 1, "Retry using the remaining offered Burial after Ash");
+            spell = Move(backup, Zone.SpellZone, 1);
+            Link(spell);
+        }
+        duel.SolvingChainIndex = 1;
+        ClientCard cost = Offer(missing);
+        ClientCard[] choices = { Offer(DarkGuardian), Offer(names[1]), cost, Offer(names[0]) };
+        if (reverse) Array.Reverse(choices);
+        Check(Pick(HintMsg.ToGrave, choices) == cost, "Send the exact missing name from the offered Deck monsters");
+        Move(cost, Zone.Grave);
+        Resolve();
+        Move(spell, Zone.Grave);
+        Menu();
+        Activate(Hand(Wall));
+        Special(Extra(Combined));
+        Choose(Action.SpSummon, 0, "After Burial resolves, protect Wall with the newly offered Combined");
+        Materials(HintMsg.FusionMaterial, new[] { first, second, cost }, second, cost, first);
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -2163,6 +2244,14 @@ internal static class GateGuardianChecks
                 MirrorjadeOpening(state, false);
                 MirrorjadeOpening(state, true);
             }
+            foreach (string state in new[] { "clear", "duplicate", "field", "locked", "Macro", "no copy",
+                "Qixing", "dark", "open", "grave", "Ash", "retry" })
+            {
+                BurialBeforeWall(Suijin, state, false);
+                BurialBeforeWall(Suijin, state, true);
+            }
+            BurialBeforeWall(Sanga, "open", true);
+            BurialBeforeWall(Kazejin, "open", false);
             foreach (string state in new[] { "impHero", "impPair", "impWall", "impBare" })
             {
                 MirrorjadeBackrow(state, false);

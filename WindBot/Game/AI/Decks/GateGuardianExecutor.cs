@@ -97,6 +97,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Summon, CardId.Prisma, PrismaBeforeWall);
             AddExecutor(ExecutorType.Activate, CardId.Ghoul, GhoulEffect);
             AddExecutor(ExecutorType.SpSummon, CardId.Combined, CombinedBeforeWall);
+            AddExecutor(ExecutorType.Activate, CardId.Foolish, FoolishBeforeWall);
             AddExecutor(ExecutorType.Activate, CardId.Wall, () => Card.Location == CardLocation.SpellZone
                 && Card.IsFaceup() && Live() && Bot.LifePoints > QixingDamage(false));
             AddExecutor(ExecutorType.Activate, CardId.Wall, PlayWall);
@@ -310,18 +311,36 @@ namespace WindBot.Game.AI.Decks
             return Enemy.SpellZone.Take(5).Any(c => c != null && c.IsFacedown());
         }
 
+        private bool NeedsWallProtection()
+        {
+            return EnemyHasSetBackrow()
+                && WallOffered() && !Bot.HasInSpellZone(CardId.Wall, true, true)
+                && !Bot.HasInMonstersZone(CardId.Combined, true, faceUp: true)
+                && !Enemy.HasInSpellZone(_CardId.SkillDrain, true, true) && !Bot.HasInSpellZone(_CardId.SkillDrain, true, true)
+                && (_qixingMonsterUsed || !QixingActive()) && !CanFinish();
+        }
+
         private bool CombinedBeforeWall()
         {
             // A set spell/trap may target Wall as soon as it is activated.
             // Summon its protection first when all three costs can be paid
             // from hand or grave, keeping any field pair intact.
-            if (Card.Controller != 0 || Card.Location != CardLocation.Extra || Card.IsDisabled() || !Live()
-                || !EnemyHasSetBackrow()
-                || !WallOffered() || Bot.HasInSpellZone(CardId.Wall, true, true)
-                || Bot.HasInMonstersZone(CardId.Combined, true, faceUp: true)
-                || Enemy.HasInSpellZone(_CardId.SkillDrain, true, true) || Bot.HasInSpellZone(_CardId.SkillDrain, true, true)
-                || !_qixingMonsterUsed && QixingActive() || Observe().Reserve != Trio || CanFinish()) return false;
-            return StartProcedure();
+            return Card.Controller == 0 && Card.Location == CardLocation.Extra && !Card.IsDisabled() && Live()
+                && Observe().Reserve == Trio && NeedsWallProtection() && StartProcedure();
+        }
+
+        private bool FoolishBeforeWall()
+        {
+            // Supply a missing reserve name before exposing Wall. If the
+            // send fails, the next menu still decides from the actual zones.
+            if (!NeedsWallProtection() || !Bot.HasInExtra(CardId.Combined) || !CanBanish()
+                || Util.GetBotAvailZonesFromExtraDeck(CardType.Fusion) == 0
+                || DefaultCheckWhetherCardIdIsNegated(CardId.Combined) || CanSendDarkGuardian()
+                || Bot.HasInSpellZone(CardId.Necrovalley, true, true) || Enemy.HasInSpellZone(CardId.Necrovalley, true, true)
+                || DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck)) return false;
+            Materials state = Observe();
+            int missing = Trio & ~state.Reserve;
+            return state.Field == 0 && Pieces.Any(id => NameBit(id) == missing && Bot.HasInDeck(id));
         }
 
         private bool PrismaBeforeWall()
