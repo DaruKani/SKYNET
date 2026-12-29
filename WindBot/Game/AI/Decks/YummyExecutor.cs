@@ -90,7 +90,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Herald, () => Card.Location == CardLocation.MonsterZone
                 && Respond() && !DefaultCheckWhetherCardIdIsNegated(CardId.Herald));
             AddExecutor(ExecutorType.Activate, CardId.LittleKnight, LittleKnightEffect);
-            AddExecutor(ExecutorType.Activate, CardId.Cupsy, () => Ready() && DefaultCheckWhetherBotCanSearch());
+            AddExecutor(ExecutorType.Activate, CardId.Cupsy, CupsyEffect);
             AddExecutor(ExecutorType.Activate, CardId.Cooky, () => Ready() && Enemy.GetFaceupMonsters().Count > 0);
             AddExecutor(ExecutorType.Activate, CardId.Lollipo, () => Ready() && Enemy.Graveyard.Count > 0);
             AddExecutor(ExecutorType.Activate, CardId.Marshmao, () => Card.Location == CardLocation.MonsterZone && Ready()
@@ -1712,6 +1712,16 @@ namespace WindBot.Game.AI.Decks
                 || (ActivateDescription == -1 && (AI.SelectingEffectYn || Duel.LastSummonedCards.Contains(Card)));
         }
 
+        private bool CupsyEffect()
+        {
+            if (!Ready() || Card.Location != CardLocation.MonsterZone
+                || (ActivateDescription != -1 && ActivateDescription != Util.GetStringId(CardId.Cupsy, 1)))
+                return false;
+            // Under a search lock, Lua only offers this trigger after a Synchro
+            // effect summoned Cupsy. It draws directly if no search is legal.
+            return DefaultCheckWhetherBotCanSearch() || (Card.IsSpecialSummoned && DefaultCheckWhetherBotCanDraw());
+        }
+
         private bool SnatchyEffect()
         {
             if (!Ready())
@@ -2041,7 +2051,9 @@ namespace WindBot.Game.AI.Decks
                 live.Add(CardId.Cooky);
             if (!_usedTriggers.Contains(CardId.Marshmao) && !Field(CardId.Assist) && (Bot.HasInDeck(CardId.Assist) || Bot.HasInBanished(CardId.Assist)))
                 live.Add(CardId.Marshmao);
-            if (!_usedTriggers.Contains(CardId.Cupsy) && DefaultCheckWhetherBotCanSearch())
+            // A Way's return gives Cupsy a draw even under a search-only lock.
+            if (!_usedTriggers.Contains(CardId.Cupsy) && !DefaultCheckWhetherCardIdIsNegated(CardId.Cupsy)
+                && DefaultCheckWhetherBotCanDraw() && Bot.HasInDeck(MainNames))
                 live.Add(CardId.Cupsy);
             if (!_usedTriggers.Contains(CardId.Lollipo) && Enemy.Graveyard.Count > 0)
                 live.Add(CardId.Lollipo);

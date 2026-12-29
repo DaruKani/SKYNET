@@ -942,6 +942,86 @@ internal static class YummyChecks
         }
     }
 
+    private static void CupsyDrawUnderSearchLock()
+    {
+        const int RaiOh = 71564252, Colossus = 15291624, Droll = 94145021;
+        foreach (int block in new[] { RaiOh, Colossus })
+        {
+            Start(Cupsy);
+            ai.OnNewPhase();
+            duel.Fields[1].MonsterZone[0] = Card(block, CardLocation.MonsterZone, 1);
+            var cupsy = bot.MonsterZone[0];
+            // These are predicate guards only. A Normal Summon cannot earn
+            // Cupsy's draw, and the core offers neither choice under Droll.
+            var trigger = ai.Executor.Executors.Single(e => e.CardId == Cupsy && e.Type == ExecutorType.Activate);
+            ai.Executor.SetCard(ExecutorType.Activate, cupsy, Cupsy * 16 + 1);
+            Check(!trigger.Func(), "no draw from a normal Cupsy under " + block);
+            Chain(Card(Droll, CardLocation.Grave, 1), 0);
+            Finish();
+            cupsy.IsSpecialSummoned = true;
+            ai.Executor.SetCard(ExecutorType.Activate, cupsy, Cupsy * 16 + 1);
+            Check(!trigger.Func(), "Droll also prevents drawing under " + block);
+            duel.Turn++;
+            duel.Player = 1;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            // A Synchro revival makes the draw-only trigger legal. There
+            // is no +2 yes/no prompt when the search is unavailable.
+            cupsy = bot.MonsterZone[0] = Card(Cupsy, CardLocation.MonsterZone);
+            cupsy.IsSpecialSummoned = true;
+            foreach (int offset in new[] { 0, 2 })
+            {
+                ai.Executor.SetCard(ExecutorType.Activate, cupsy, Cupsy * 16 + offset);
+                Check(!trigger.Func(), "only Cupsy's summon trigger can draw under " + block);
+            }
+            Check(block == RaiOh ? Accept(cupsy, 1) : ai.OnSelectEffectYn(cupsy, -1),
+                "take Cupsy's offered draw after Droll expires under " + block);
+            Check(!ai.HaveSelectedCards(), "draw-only Cupsy leaves no search selection");
+
+            Start(LollipoWay);
+            duel.Fields[1].MonsterZone[0] = Card(block, CardLocation.MonsterZone, 1);
+            Chain(bot.MonsterZone[0], 0);
+            duel.SolvingChainIndex = 1;
+            var materials = Select(HintMsg.SpSummon, 2, 2, Card(Cooky, CardLocation.Grave),
+                Card(Marshmao, CardLocation.Grave), Card(Cupsy, CardLocation.Grave));
+            Check(materials.All(c => c.Id != Cooky), "Lollipo Way still revives negated materials");
+            Finish();
+            cupsy = bot.MonsterZone[1] = Card(Cupsy, CardLocation.MonsterZone, 0, true);
+            cupsy.Sequence = 1;
+            cupsy.IsSpecialSummoned = true;
+            Check(!Accept(cupsy, 1), "decline the negated Cupsy trigger under " + block);
+        }
+
+        foreach (string state in new[] { "Droll", "Cooky", "Marshmao", "both" })
+        {
+            Start(CupsyWay);
+            duel.Player = 1;
+            duel.Turn = 4;
+            ai.OnNewTurn();
+            if (state == "Droll")
+            {
+                Chain(Card(Droll, CardLocation.Grave, 1), 0);
+                Finish();
+            }
+            duel.Fields[1].MonsterZone[0] = Card(RaiOh, CardLocation.MonsterZone, 1);
+            int partner = state == "Marshmao" ? Marshmao : Cooky;
+            foreach (int id in new[] { state == "both" ? Marshmao : LollipoWay, Cupsy, partner })
+                bot.Graveyard.Add(Card(id, CardLocation.Grave));
+            var way = bot.MonsterZone[0];
+            Chain(Card(23434538, CardLocation.Grave, 1), 0);
+            Chain(way, 1);
+            bot.MonsterZone[0] = null;
+            way.Location = CardLocation.Extra;
+            duel.SolvingChainIndex = 2;
+            var pair = Select(HintMsg.SpSummon, 1, 2, bot.Graveyard.ToArray());
+            int second = state == "Droll" ? LollipoWay : state == "both" ? Marshmao : Cupsy;
+            Check(pair.Any(c => c.Id == partner) && pair.Any(c => c.Id == second),
+                "revive a live Cupsy draw behind removal and Assist under " + state);
+            ai.OnChainSolved(2);
+            Finish();
+        }
+    }
+
     private static void CupsyAtResolution()
     {
         const int BookOfMoon = 14087893, CallOfTheHaunted = 97077563, Kristya = 59509952;
@@ -1422,6 +1502,7 @@ internal static class YummyChecks
             OpponentTurnSearch();
             QuickSynchroWindow();
             CupsyAtResolution();
+            CupsyDrawUnderSearchLock();
             SimultaneousRemoval();
             BounceAfterCookyWay();
             CookyAttackTarget();
