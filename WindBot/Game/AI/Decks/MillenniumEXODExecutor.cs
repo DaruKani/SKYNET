@@ -44,6 +44,8 @@ namespace WindBot.Game.AI.Decks
             public const int Kelbek = 25926710; // Kelbek the Ancient Vanguard
             public const int ShaddollBeast = 3717252; // Shaddoll Beast
             public const int RyzealCross = 6798031; // Ryzeal Cross
+            public const int ShangriIra = 73542331; // Kashtira Shangri-Ira
+            public const int Unicorn = 68304193; // Kashtira Unicorn
         }
 
         private static readonly int[] Pieces = { CardId.LeftArm, CardId.RightArm, CardId.LeftLeg, CardId.RightLeg, CardId.Head };
@@ -420,10 +422,16 @@ namespace WindBot.Game.AI.Decks
                 .Sum() < Enemy.LifePoints;
         }
 
-        private static bool CanClearDefense(ClientCard defender)
+        private bool ProtectedShangriIra(ClientCard defender)
+        {
+            return defender.IsFaceup() && defender.IsDefense() && defender.IsCode(CardId.ShangriIra)
+                && defender.OverlayCount > 0 && !DefaultCheckWhetherCardIsNegated(defender);
+        }
+
+        private bool CanClearDefense(ClientCard defender)
         {
             return defender.IsFaceup() && defender.IsDefense() && !defender.IsMonsterInvincible()
-                && !defender.IsMonsterDangerous();
+                && !defender.IsMonsterDangerous() && !ProtectedShangriIra(defender);
         }
 
         private bool DirectFinishAfterDefense(IList<int> attacks, ClientCard defender)
@@ -1090,6 +1098,25 @@ namespace WindBot.Game.AI.Decks
             if (attacker.IsCode(CardId.Exodia))
                 attacker.RealPower = ProjectedAttack(attacker, defender);
             return true;
+        }
+
+        public override BattlePhaseAction OnSelectAttackTarget(ClientCard attacker, IList<ClientCard> defenders)
+        {
+            // OnBattle has first choice of lethal attacks. On a normal attack
+            // or replay, prefer removing a threat to merely stripping material.
+            if (attacker.IsCode(CardId.Exodia) && defenders.Any(ProtectedShangriIra))
+            {
+                var targets = defenders.Where(c => c.IsFaceup() && c.IsAttack() && !c.IsMonsterInvincible())
+                    .OrderByDescending(c => c.IsCode(CardId.Unicorn) && !DefaultCheckWhetherCardIsNegated(c));
+                foreach (ClientCard target in targets)
+                {
+                    attacker.RealPower = attacker.GetAttackPower();
+                    target.RealPower = GetBattleTargetPower(target);
+                    if (OnPreBattleBetween(attacker, target) && attacker.RealPower > target.RealPower)
+                        return AI.Attack(attacker, target);
+                }
+            }
+            return base.OnSelectAttackTarget(attacker, defenders);
         }
 
         public override BattlePhaseAction OnBattle(IList<ClientCard> attackers, IList<ClientCard> defenders)

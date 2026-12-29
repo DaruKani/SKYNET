@@ -3058,6 +3058,112 @@ internal static class MillenniumEXODChecks
             "Use Ankh in the last monster zone with 1001 LP, " + label);
     }
 
+    private static ClientCard DefendingShangri(string scenario)
+    {
+        var xyz = Make(73542331, CardLocation.MonsterZone, 0, 1);
+        xyz.Position = (int)CardPosition.FaceUpDefence;
+        if (scenario != "no material") xyz.RawOverlays.Add(32909498);
+        if (scenario == "disabled") Update(xyz, true);
+        return xyz;
+    }
+
+    // At 3000 opposing LP only Incarnate clears 3000 DEF. The extra
+    // Sengenjin supplies lethal direct damage only if that attack clears.
+    private static void ShangriExtension(string scenario)
+    {
+        Start(2, Shield, Golem, Gaia, Sengenjin, Ash);
+        Link(Make(91800273, CardLocation.Grave, 0, 1));
+        EndChain();
+        var shield = Move(InHand(Shield), CardLocation.SpellZone);
+        var gaia = Move(InHand(Gaia), CardLocation.MonsterZone, 4);
+        ObserveSummon(gaia, false);
+        Move(gaia, CardLocation.Removed);
+        SummonPlaced(shield, 0);
+        SummonPlaced(InHand(Golem), 1);
+        DefendingShangri(scenario);
+        duel.Fields[1].LifePoints = 3000;
+        var seng = InHand(Sengenjin);
+        var ankh = InHand(Ankh);
+        Check(Picks(scenario == "live" ? ankh : seng, seng, ankh),
+            "Count a sole defending Shangri-Ira as removable only without live replacement, " + scenario);
+    }
+
+    private static void ShangriBattle(string scenario, bool reverse)
+    {
+        Start(2, Shield, Heart, Blaze);
+        var boss = Move(bot.ExtraDeck[0], CardLocation.MonsterZone);
+        bot.LifePoints = 6000;
+        Move(InHand(Shield), CardLocation.MonsterZone, 1).Position = (int)CardPosition.FaceUpDefence;
+        Move(InHand(Heart), CardLocation.MonsterZone, 2).Position = (int)CardPosition.FaceUpDefence;
+        Make(71832012, CardLocation.SpellZone, 5, 1);
+        var xyz = DefendingShangri(scenario);
+        // Wraitsoth with EARTH, LIGHT, DARK, FIRE and WIND visible.
+        using (var stream = new MemoryStream())
+        using (var writer = new BinaryWriter(stream))
+        using (var reader = new BinaryReader(stream))
+        {
+            writer.Write((int)Query.Defence);
+            writer.Write(3500);
+            stream.Position = 0;
+            xyz.Update(reader, duel);
+        }
+        var unicorn = Make(68304193, CardLocation.MonsterZone, 1, 1);
+        ObservedAttack(unicorn, 3000);
+        var offers = new List<ClientCard> { xyz, unicorn };
+        var expected = unicorn;
+        if (scenario == "other lethal" || scenario == "replay")
+        {
+            var fenrir = Make(32909498, CardLocation.MonsterZone, 2, 1);
+            ObservedAttack(fenrir, 2900);
+            offers.Add(fenrir);
+            if (scenario == "other lethal") duel.Fields[1].LifePoints = 3100;
+            else offers.Remove(unicorn);
+            expected = fenrir;
+        }
+        if (scenario == "only defender" || scenario == "disabled" || scenario == "no material")
+        {
+            if (scenario == "only defender") offers.Remove(unicorn);
+            expected = xyz;
+        }
+        if (scenario == "piercing")
+        {
+            var spell = Move(InHand(Blaze), CardLocation.SpellZone);
+            Link(spell);
+            duel.SolvingChainIndex = 1;
+            Check(ai.OnSelectCard(new[] { boss }, 1, 1, HintMsg.Faceup, false).Single() == boss,
+                "Grant piercing to the attacking Incarnate");
+            Move(spell, CardLocation.Grave);
+            EndChain();
+            duel.Fields[1].LifePoints = 2500;
+            expected = xyz;
+        }
+        if (scenario == "disabled boss") Update(boss, true);
+        if (scenario == "too weak") bot.LifePoints = 2900;
+        if (reverse) offers.Reverse();
+        duel.Phase = DuelPhase.BattleStep;
+        ai.OnNewPhase();
+        var battle = duel.BattlePhase = new BattlePhase { CanMainPhaseTwo = true, CanEndPhase = true };
+        battle.AttackableCards.Add(boss);
+        var command = ai.OnSelectBattleCmd(battle);
+        string label = scenario + ", reverse=" + reverse;
+        if (scenario == "disabled boss" || scenario == "too weak")
+        {
+            Check(command.Action != BattlePhaseAction.BattleAction.Attack && !ai.HaveSelectedCards(),
+                "Do not force a losing attack on Unicorn, " + label);
+            return;
+        }
+        Check(command.Action == BattlePhaseAction.BattleAction.Attack && command.Index == 0,
+            "Use the offered Incarnate against Kashtira, " + label);
+        Check(ai.OnSelectCard(offers, 1, 1, HintMsg.AttackTarget, true).Single() == expected && !ai.HaveSelectedCards(),
+            "Prefer real battle damage to attacking a protected defender, " + label);
+        if (scenario != "live") return;
+        duel.Phase = DuelPhase.DamageCal;
+        bot.BattlingMonster = boss;
+        duel.Fields[1].BattlingMonster = unicorn;
+        Check(Offer(boss, 0) && bot.LifePoints - unicorn.Attack == 3000,
+            "Incarnate can gain 6000 ATK for 3000 battle damage through Unicorn");
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -3344,6 +3450,12 @@ internal static class MillenniumEXODChecks
         foreach (string scenario in new[] { "no spare", "low LP", "one S/T", "three MZ", "no Golem", "no Shield",
             "no Temple", "spent Golem", "spent Temple", "held Temple", "faceup Temple", "placed without spare", "new turn" })
             RecoverShieldPlacement(scenario);
+        foreach (bool reverse in new[] { false, true })
+            foreach (string scenario in new[] { "live", "disabled", "no material", "other lethal", "piercing",
+                "replay", "only defender", "disabled boss", "too weak" })
+                ShangriBattle(scenario, reverse);
+        foreach (string scenario in new[] { "live", "disabled", "no material" })
+            ShangriExtension(scenario);
         Console.WriteLine("Passed {0} MillenniumEXOD checks.", passed);
         return 0;
     }
