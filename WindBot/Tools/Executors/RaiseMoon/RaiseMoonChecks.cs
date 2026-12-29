@@ -1666,6 +1666,74 @@ internal static class RaiseMoonChecks
         }
     }
 
+    private static void VillageDelayedMaterials()
+    {
+        const int book = 14087893, elf = 15025844;
+        foreach (string state in new[] { "Book", "Book disabled Cielo", "End Phase", "Veiler", "disabled Village" })
+        foreach (bool reverse in new[] { false, true })
+        {
+            Open(Fallen);
+            duel.Turn = 2;
+            SetSpellAt(bot.Hand.Single(), 2);
+            NextTurn();
+            var field = EnemyFieldCard(68462976, CardLocation.SpellZone, 5);
+            if (state == "disabled Village")
+                Disable(field);
+            EnemyFieldCard(elf, CardLocation.MonsterZone, 0);
+            EnemyFieldCard(7894706, CardLocation.MonsterZone, 1);
+            var carol = Monster(Carol, 0);
+            var lapi = Monster(Lapi, 1);
+            var cielo = Monster(Cielo, 2);
+            if (state == "Book disabled Cielo")
+                Disable(cielo);
+            if (state == "Veiler")
+                Monster(97268402, 3);
+            bool chained = state.StartsWith("Book");
+            if (chained)
+            {
+                Link(EnemyFieldCard(book, CardLocation.SpellZone, 0), null);
+                duel.CurrentChainInfo[0].Targets.Add(lapi);
+                duel.ChainTargets.Add(lapi);
+            }
+            else
+            {
+                duel.Phase = DuelPhase.End;
+                ai.OnNewPhase();
+            }
+            string label = state + " reverse=" + reverse;
+            Check("Use Lapi before the delayed overlay " + label,
+                ai.OnSelectChain(new[] { lapi }, new[] { Desc(Lapi, 2) }, new[] { false }, 0) == 0);
+            Link(lapi, 2, true);
+            var offers = bot.ExtraDeck.Where(c => c.IsCode(Ptolemy, Number76, Bets, Jackpot)).ToArray();
+            var materials = new[] { carol, lapi, cielo };
+            if (reverse)
+            {
+                Array.Reverse(offers);
+                Array.Reverse(materials);
+            }
+            Check("Choose JACKPOT before Lapi resolves " + label, Pick(HintMsg.SpSummon, offers).IsCode(Jackpot));
+
+            // Native 509 and 513 prompts straddle MSG_CHAIN_SOLVED.
+            // At CL1, MSG_CHAIN_END also occurs before material selection.
+            ai.OnChainSolved(chained ? 2 : 1);
+            if (!chained)
+            {
+                ai.OnChainEnd();
+                duel.LastChainPlayer = -1;
+                duel.LastChainLocation = 0;
+                duel.CurrentChain.Clear();
+                duel.CurrentChainInfo.Clear();
+                duel.SolvingChainIndex = 0;
+            }
+            var pair = ai.OnSelectCard(materials, 2, 3, HintMsg.XyzMaterial, false);
+            bool keepCaster = state != "Veiler" && state != "disabled Village";
+            Check("Retain Cielo only when Fallen needs her " + label,
+                pair.Count == 2 && pair.Contains(carol) && pair.Contains(keepCaster ? lapi : cielo));
+            if (chained)
+                Finish(remaining: 1);
+        }
+    }
+
     private static void FallenSpellLocks()
     {
         const int order = 61740673, fragrance = 58921041;
@@ -4064,6 +4132,7 @@ internal static class RaiseMoonChecks
         FragranceSetTiming();
         VillageLapi();
         VillagePlanner();
+        VillageDelayedMaterials();
         OgreOrFallen();
         GraveRecovery();
         MatchDecisions();

@@ -3179,7 +3179,7 @@ namespace WindBot.Game.AI.Decks
             return choice;
         }
 
-        private IList<ClientCard> ChooseMaterials(IList<ClientCard> cards, int min, int max)
+        private IList<ClientCard> ChooseMaterials(IList<ClientCard> cards, int min, int max, bool lapiJackpot)
         {
             if (max == 0)
                 return min == 0 ? new List<ClientCard>() : null;
@@ -3191,7 +3191,7 @@ namespace WindBot.Game.AI.Decks
                     return new[] { xyz };
             }
             int count = Math.Min(max, Math.Max(min, 2));
-            ClientCard keep = _lapiJackpot != null && _lapiJackpot == Duel.GetCurrentSolvingChainInfo() ? KeepCasterForFallen() : null;
+            ClientCard keep = lapiJackpot ? KeepCasterForFallen() : null;
             List<ClientCard> choices = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.MonsterZone && c.Level == 7)
                 .OrderBy(c => c == keep).ThenBy(MaterialPriority)
                 .Take(count).ToList();
@@ -3201,6 +3201,10 @@ namespace WindBot.Game.AI.Decks
         public override IList<ClientCard> OnSelectXyzMaterial(IList<ClientCard> cards, int min, int max)
         {
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            // Lapi requests materials after MSG_CHAIN_SOLVED, even after
+            // MSG_CHAIN_END at link one. Consume the pending choice once.
+            bool lapiJackpot = _lapiJackpot != null && (_lapiJackpot == link || Duel.CurrentChainInfo.Count == 0);
+            _lapiJackpot = null;
             if (SolvingShowdown() != null && cards.All(c => c.Location == CardLocation.Hand))
                 return SelectAttachments(link.RelatedCard, cards, min, max);
             if (link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.AriseHeart) &&
@@ -3213,7 +3217,7 @@ namespace WindBot.Game.AI.Decks
                     .ThenByDescending(c => c.Controller == 0 && c.IsFacedown()).FirstOrDefault();
                 return attach == null ? null : new[] { attach };
             }
-            return ChooseMaterials(cards, min, max);
+            return ChooseMaterials(cards, min, max, lapiJackpot);
         }
 
         private ClientCard ActivationChoice(ClientCard source, IList<ClientCard> cards, int hint)
@@ -3310,6 +3314,8 @@ namespace WindBot.Game.AI.Decks
 
         public override IList<ClientCard> OnSelectCard(IList<ClientCard> cards, int min, int max, int hint, bool cancelable)
         {
+            if (hint != HintMsg.XyzMaterial)
+                _lapiJackpot = null;
             if (max < 1 || cards.Count < min)
                 return base.OnSelectCard(cards, min, max, hint, cancelable);
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
@@ -3595,13 +3601,13 @@ namespace WindBot.Game.AI.Decks
             _squeezeSearchMode = false;
             _reviveWithFallen = false;
             _dodgeTarget = null;
-            _lapiJackpot = null;
         }
 
         public override void OnNewPhase()
         {
             RetireForecast();
             _carolSummon = false;
+            _lapiJackpot = null;
             base.OnNewPhase();
         }
 
@@ -3629,6 +3635,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnNewTurn()
         {
             base.OnNewTurn();
+            _lapiJackpot = null;
             RetireForecast();
             if (OwnTurn || _lastTurn == 0 || Duel.Turn <= _lastTurn)
                 _setUnderFragrance.Clear();
@@ -3674,6 +3681,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnChaining(int player, ClientCard card)
         {
             base.OnChaining(player, card);
+            _lapiJackpot = null;
             _decision = null;
             if (player != 0)
             {
@@ -3739,8 +3747,6 @@ namespace WindBot.Game.AI.Decks
             if (chainIndex > 0 && chainIndex <= Duel.CurrentChainInfo.Count)
             {
                 ChainInfo answer = Duel.CurrentChainInfo[chainIndex - 1];
-                if (answer == _lapiJackpot)
-                    _lapiJackpot = null;
                 if (_fallenActivated && NegatedFallenActivation(chainIndex, answer))
                     _fallenActivated = false;
                 if (answer.ActivatePlayer == 1 && answer.ActivateLocation == CardLocation.MonsterZone)
@@ -3887,6 +3893,8 @@ namespace WindBot.Game.AI.Decks
         {
             _pendingSource = null;
             _decision = null;
+            if (_lapiJackpot != Duel.CurrentChainInfo.FirstOrDefault())
+                _lapiJackpot = null;
             ClearPromptState();
             base.OnChainEnd();
         }
