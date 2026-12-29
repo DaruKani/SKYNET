@@ -1300,11 +1300,12 @@ namespace WindBot.Game.AI.Decks
             return completed;
         }
 
-        private bool CanWaitForSilvera(Position s, MainPhase main)
+        private bool CanWaitForSilvera(MainPhase main)
         {
-            if (!s.Fuwalos || s.Maxx || s.Battle || s.EnemyCards != 0 || s.NoSpecial || s.SkillDrain
-                || !s.Room || !s.Extra.Contains(CardId.Silvera) || s.Negated.Contains(CardId.Silvera)
-                || s.Negated.Contains(CardId.Woes) || !s.Deck.Any(IsForest) && !s.Hand.Any(IsForest))
+            if (!enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos) || enemyResolvedEffectIdList.Contains(CardId.MaxxC)
+                || main.CanBattlePhase || EnemyBoard() || !SilveraEnabled() || Bot.MonsterZone.Take(5).All(c => c != null)
+                || !Bot.HasInExtra(CardId.Silvera) || DefaultCheckWhetherCardIdIsNegated(CardId.Woes)
+                || !Bot.HasInDeck(SearchMonsters) && !Bot.Hand.Any(c => IsForest(c.Id)))
                 return false;
             bool ready = Bot.GetSpells().Any(c => c.Id == CardId.Woes && c.IsFacedown() && !c.IsDisabled())
                 || main.SpellSetableCards.Any(c => c.Id == CardId.Woes && c.Location == CardLocation.Hand
@@ -1350,7 +1351,7 @@ namespace WindBot.Game.AI.Decks
                 var best = new Choice { Score = Evaluate(root) };
                 // RivalDraws counts only future draws. Keep the one-draw Woes
                 // payoff when the recruited pair is already on the board.
-                if (CanWaitForSilvera(root, main))
+                if (CanWaitForSilvera(main))
                     best.Score += 52;
                 var frontier = new List<Branch> { new Branch { Board = root } };
                 for (int d = 0; d < maxDepth && frontier.Count != 0 && _nodes < maxNodes; d++)
@@ -1564,6 +1565,11 @@ namespace WindBot.Game.AI.Decks
             }
             AddExecutor(kind, id, () =>
             {
+                // A planner timeout must not turn a ready Woes pair into an
+                // extra Fuwalos draw. Only hold the pair on an empty board.
+                if (kind == ExecutorType.SpSummon && _choice == null && _packet == Duel.MainPhase && IsIdleOffer()
+                    && Bot.GetMonsterCount() == 2 && CanWaitForSilvera(_packet))
+                    return false;
                 if (_choice != null && _packet == Duel.MainPhase && _choice.First == null
                     && _choice.Alternatives > 0 && IsIdleOffer() && kind != ExecutorType.SpellSet
                     && id != CardId.Baronne && !(id == CardId.Vengeance && Card.Location == CardLocation.MonsterZone))

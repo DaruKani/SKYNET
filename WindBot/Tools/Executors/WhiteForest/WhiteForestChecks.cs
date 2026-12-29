@@ -1238,9 +1238,33 @@ internal static class WhiteForestChecks
         return main;
     }
 
+    private static MainPhaseAction AfterSilvyDecision(bool offerWoes, bool blockPlanner)
+    {
+        if (!blockPlanner)
+            return ai.OnSelectIdleCmd(AfterSilvyMenu(offerWoes));
+        var gate = (SemaphoreSlim)typeof(WhiteForestExecutor).GetField("ForestSlots",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic).GetValue(null);
+        int held = 0;
+        try
+        {
+            while (gate.Wait(0))
+                held++;
+            int before = PlannerCounter("_timeouts");
+            var result = ai.OnSelectIdleCmd(AfterSilvyMenu(offerWoes));
+            Check(PlannerCounter("_timeouts") == before + 1, "one timed-out search for the full menu");
+            return result;
+        }
+        finally
+        {
+            if (held > 0)
+                gate.Release(held);
+        }
+    }
+
     private static void RecheckWoesAfterRecruitment()
     {
         const int Fuwalos = 42141493;
+        foreach (bool blockPlanner in new[] { false, true })
         foreach (var scenario in new[] { "absent", "negated", "disabled", "opposition", "unoffered", "resolved" })
         {
             Start();
@@ -1286,8 +1310,8 @@ internal static class WhiteForestChecks
             if (scenario == "opposition")
                 duel.Fields[1].MonsterZone[0] = Card(46986414, CardLocation.MonsterZone, 1);
 
-            var main = AfterSilvyMenu(scenario != "unoffered");
-            var choice = ai.OnSelectIdleCmd(main);
+            var choice = AfterSilvyDecision(scenario != "unoffered", blockPlanner);
+            var main = duel.MainPhase;
             if (scenario != "resolved")
             {
                 Check(choice.Action == MainPhaseAction.MainAction.SpSummon,
@@ -1302,7 +1326,7 @@ internal static class WhiteForestChecks
             woes.Position = (int)CardPosition.FaceDownDefence;
             woes.Sequence = 0;
             ai.OnMove(woes, 0, (int)CardLocation.Hand, 0, (int)CardLocation.SpellZone);
-            Check(ai.OnSelectIdleCmd(AfterSilvyMenu(false)).Action != MainPhaseAction.MainAction.SpSummon,
+            Check(AfterSilvyDecision(false, blockPlanner).Action != MainPhaseAction.MainAction.SpSummon,
                 "keep Astellar and Silvy for the opponent's turn after setting Woes");
         }
     }
