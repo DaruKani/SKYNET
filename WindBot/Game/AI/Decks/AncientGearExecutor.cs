@@ -1154,6 +1154,13 @@ namespace WindBot.Game.AI.Decks
             if (Card.Location != CardLocation.Hand) return true;
             if (Duel.Phase == DuelPhase.Standby || Duel.Player == 1) return true;
             if (Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2) return false;
+            // Advance can draw this Quick-Play before the next idle menu.
+            // Decline this window and recheck the actual Catapult offer there.
+            const int drawAfterChain = 0x10000 | 0x8000;
+            if (CurrentTiming != -1 && (CurrentTiming & drawAfterChain) == drawAfterChain && Duel.CurrentChain.Count == 0
+                && freeGolem && !catapultUsed && Field(CardId.Advance) && Hand(CardId.Catapult)
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Catapult) && !DefaultCheckAllAvailableSpellColumnNegated()
+                && CatapultCanFuse() && StatueCanFinish() && CatapultBeforeSchedule()) return false;
             return Planned(true);
         }
 
@@ -1495,14 +1502,12 @@ namespace WindBot.Game.AI.Decks
             return StatueDamageCloses(GiantDamage(Attack(CardId.Giant), 0), Enemy.LifePoints, boostUsed);
         }
 
-        private bool CatapultBeforeSchedule(MainPhase menu)
+        private bool CatapultBeforeSchedule()
         {
             // Ballista removes one defender's stats, but its body also stops
             // Statue from joining Giant against two monsters.
             if (Enemy.GetMonsterCount() != 2 || urgentUsed || gearOnly || darkUsed
                 || Hand(CardId.Fusion) || Hand(CardId.Statue) || Bot.Hand.Count < 2
-                || !menu.ActivableCards.Any(c => c.Id == CardId.Urgent && c.Location == CardLocation.Hand
-                    && !DefaultCheckWhetherCardIsNegated(c) && !DefaultCheckWhetherSpellActivateWillBeNegated(c))
                 || !Searchable(CardId.Statue) || !Bot.HasInDeck(CardId.Tanker)
                 || Gears.Where(id => id != CardId.Tanker).Sum(id => Bot.GetCardCountInDeck(id)) < 5) return false;
             int zero = Enemy.GetFaceupMonsters().Where(c => !c.IsShouldNotBeTarget() && !c.IsShouldNotBeMonsterTarget())
@@ -1535,7 +1540,10 @@ namespace WindBot.Game.AI.Decks
                 && !catapultUsed && Ready() && !DefaultCheckWhetherSpellActivateWillBeNegated(Card)
                 && Field(CardId.Advance) && CatapultCanFuse()
                 && (menu.SpecialSummonableCards.Any(c => c.Id == CardId.Statue && c.Location == CardLocation.Hand)
-                    ? StatueCanFinish() || CatapultForTanker() : StatueCanFinish() && CatapultBeforeSchedule(menu));
+                    ? StatueCanFinish() || CatapultForTanker()
+                    : menu.ActivableCards.Any(c => c.Id == CardId.Urgent && c.Location == CardLocation.Hand
+                        && !DefaultCheckWhetherCardIsNegated(c) && !DefaultCheckWhetherSpellActivateWillBeNegated(c))
+                        && StatueCanFinish() && CatapultBeforeSchedule());
         }
 
         private bool CatapultEffect()

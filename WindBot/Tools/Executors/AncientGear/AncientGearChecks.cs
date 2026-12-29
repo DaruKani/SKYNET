@@ -337,6 +337,71 @@ internal static class AncientGearChecks
             "Discard spent Catapult over the last Statue with " + condition);
     }
 
+    private static void DrawnSchedule(string condition, bool defer)
+    {
+        bool noCatapult = condition == "no Catapult";
+        Start(2, Id.Wyvern, Id.Advance, Id.Fortress, noCatapult ? Id.Golem : Id.Catapult,
+            noCatapult ? Id.AshBlossomJoyousSpring : Id.Catapult, Id.Urgent);
+        ClientCard drawn = bot.Hand.Single(c => c.Id == Id.Urgent);
+        bot.Hand.Remove(drawn);
+        Disable(Opponent(69248256, 0));
+        Opponent(84815190, 1);
+        duel.AddCard(CardLocation.SpellZone, 0, 1, 0, (int)CardPosition.FaceDownDefence);
+        if (condition == "Ballista exact") duel.Fields[1].LifePoints = 7700;
+        if (condition == "insufficient") duel.Fields[1].LifePoints = 8701;
+        ClientCard fortress = LeaveHand(Id.Fortress, CardLocation.SpellZone);
+        if (condition == "no Fortress") FieldToGrave(fortress);
+        ClientCard advance = LeaveHand(Id.Advance, CardLocation.SpellZone, 1);
+        ClientCard wyvern = LeaveHand(Id.Wyvern, CardLocation.MonsterZone);
+        if (condition != "normal available")
+        {
+            duel.LastSummonPlayer = 0;
+            duel.SummoningCards.Add(wyvern);
+            ai.OnSummoning();
+            duel.SummoningCards.Clear();
+        }
+        // After paying the tribute the last idle menu still contains only Advance.
+        MainPhase prior = Ignition(advance, 0);
+        if (condition != "no ignition")
+            Check(ai.OnSelectIdleCmd(prior).Action == Action.Activate, "Advance releases Wyvern before the draw");
+        FieldToGrave(wyvern);
+        if (condition != "no ignition")
+        {
+            BeginLink(advance, Id.Advance * 16);
+            duel.SolvingChainIndex = 1;
+        }
+        duel.AddCard(CardLocation.Hand, drawn, 0, -1, 0, drawn.RawId);
+        ai.OnDraw(0);
+        if (condition != "no ignition")
+        {
+            ai.OnChainSolved(1);
+            FinishChain();
+        }
+        if (condition == "Main2")
+        {
+            duel.Phase = DuelPhase.Main2;
+            ai.OnNewPhase();
+        }
+        if (condition == "response")
+        {
+            ClientCard droll = Make(94145021, CardLocation.Grave);
+            droll.Controller = 1;
+            BeginLink(droll, droll.Id * 16);
+        }
+        // Native draw prompt combines TIMING_TOHAND, TIMING_DRAW and TIMING_CHAIN_END.
+        int timing = condition == "chain end only" ? 0x8000 : condition == "draw only" ? 0x10000
+            : condition == "draw and chain end" ? 0x18000 : 0x218000;
+        int answer = ai.OnSelectChain(new[] { drawn }, new[] { Id.Urgent * 16 }, new[] { false }, timing);
+        Check(answer == (defer ? -1 : 0) && !ai.HaveSelectedCards(), "Handle the Urgent draw window with " + condition);
+        if (!defer) return;
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        OfferHandEffect(menu, Id.Urgent, Id.Urgent * 16);
+        if (condition != "no Catapult offer") OfferHandEffect(menu, Id.Catapult, Id.Catapult * 16);
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.Activate && move.Index == (condition == "no Catapult offer" ? 0 : 1),
+            "Recheck the idle offers after declining the Quick-Play prompt with " + condition);
+    }
+
     private static void FieldToGrave(ClientCard card)
     {
         CardLocation from = card.Location;
@@ -2166,6 +2231,11 @@ internal static class AncientGearChecks
             TankerBeforeGiant(condition, false);
         foreach (string condition in new[] { "open", "exact", "Fusion held" })
             TankerBeforeGiant(condition, true);
+        foreach (string condition in new[] { "chain end only", "draw only", "response", "no ignition", "Main2",
+            "Ballista exact", "insufficient", "no Catapult", "normal available", "no Fortress" })
+            DrawnSchedule(condition, false);
+        foreach (string condition in new[] { "native timing", "draw and chain end", "no Catapult offer" })
+            DrawnSchedule(condition, true);
         FusionChecks();
         foreach (string condition in new[] { "restricted offer", "repeated", "reversed", "together", "two Dark Golems" })
             GiantMaterials(condition);
