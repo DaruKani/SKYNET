@@ -59,6 +59,11 @@ namespace WindBot.Game.AI.Decks
             public const int CrimsonGaia = 98173209; // Crimson Gaia
             public const int RedRisingDragon = 66141736; // Red Rising Dragon
             public const int ScarredDragon = 87451661; // Scarred Dragon Archfiend
+            public const int Scheiren = 572850; // Tearlaments Scheiren
+            public const int Havnis = 37961969; // Tearlaments Havnis
+            public const int Merrli = 74078255; // Tearlaments Merrli
+            public const int Keldo = 63542003; // Keldo the Sacred Protector
+            public const int Mudora = 99937011; // Mudora the Sword Oracle
         }
 
         private static readonly int[] Pieces = { CardId.Kazejin, CardId.Suijin, CardId.Sanga };
@@ -82,6 +87,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.WindWater, GuardianEffect);
             AddExecutor(ExecutorType.Activate, CardId.Called, StopMirrorjadeWipe);
             AddExecutor(ExecutorType.Activate, CardId.Called, StopScarredDragon);
+            AddExecutor(ExecutorType.Activate, CardId.Called, StopTearFusion);
             AddExecutor(ExecutorType.Activate, CardId.Called, StopRedRising);
             AddExecutor(ExecutorType.Activate, CardId.Called, DefaultCalledByTheGrave);
             AddExecutor(ExecutorType.Activate, CardId.Imperm, ProtectGuardian);
@@ -542,20 +548,47 @@ namespace WindBot.Game.AI.Decks
                 && BanishGraveTrigger(CardId.ScarredDragon, 0);
         }
 
+        private ClientCard GraveTriggerAt(int index, int id, int offset)
+        {
+            ChainInfo link = Duel.CurrentChainInfo[index];
+            if (link.ActivatePlayer != 1 || link.ActivateLocation != CardLocation.Grave
+                || !link.IsActivateCode(id) || link.ActivateDescription != Util.GetStringId(id, offset)
+                || Duel.NegatedChainIndexList.Contains(index + 1) || DefaultCheckWhetherCardIdIsNegated(id)) return null;
+            // Scarred's current name is Red Dragon Archfiend in the GY.
+            // Called checks original names, so keep the triggering instance.
+            ClientCard target = link.RelatedCard;
+            return target.Controller == 1 && target.Location == CardLocation.Grave && target.IsCode(id)
+                && Enemy.Graveyard.Contains(target) ? target : null;
+        }
+
         private bool BanishGraveTrigger(int id, int offset)
         {
-            if (DefaultCheckWhetherCardIdIsNegated(id)) return false;
             for (int i = 0; i < Duel.CurrentChainInfo.Count; i++)
             {
+                ClientCard target = GraveTriggerAt(i, id, offset);
+                if (target == null) continue;
+                AI.SelectCard(target);
+                return true;
+            }
+            return false;
+        }
+
+        private bool StopTearFusion()
+        {
+            if (!CanChainCalled() || DefaultSpellWillBeNegated()) return false;
+            // Resolve from the top of the chain. Each Fusion needs its own
+            // triggering card. A higher shuffle targeting that copy already
+            // removes it, while a shuffler merely in the GY may never be used.
+            var returning = new HashSet<ClientCard>();
+            for (int i = Duel.CurrentChainInfo.Count - 1; i >= 0; i--)
+            {
                 ChainInfo link = Duel.CurrentChainInfo[i];
-                if (link.ActivatePlayer != 1 || link.ActivateLocation != CardLocation.Grave
-                    || !link.IsActivateCode(id) || link.ActivateDescription != Util.GetStringId(id, offset)
-                    || Duel.NegatedChainIndexList.Contains(i + 1)) continue;
-                // Scarred's current name is Red Dragon Archfiend in the GY.
-                // Called checks original names, so keep the triggering instance.
-                ClientCard target = link.RelatedCard;
-                if (target.Controller != 1 || target.Location != CardLocation.Grave || !target.IsCode(id)
-                    || !Enemy.Graveyard.Contains(target)) continue;
+                if (link.IsActivateCode(CardId.Keldo, CardId.Mudora)
+                    && !Duel.NegatedChainIndexList.Contains(i + 1) && !DefaultCheckWhetherCardIsNegated(link.RelatedCard))
+                    returning.UnionWith(link.Targets);
+                if (!link.IsActivateCode(CardId.Scheiren, CardId.Havnis, CardId.Merrli)) continue;
+                ClientCard target = GraveTriggerAt(i, link.ActivateId, 1);
+                if (target == null || returning.Contains(target)) continue;
                 AI.SelectCard(target);
                 return true;
             }

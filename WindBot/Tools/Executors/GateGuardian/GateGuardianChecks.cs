@@ -3048,6 +3048,94 @@ internal static class GateGuardianChecks
         Check(Pick(HintMsg.Remove, targets) == dragon, "Banish the activating Scarred despite a shared name and duplicate");
     }
 
+    private static void CalledAgainstTear(int id, string state, bool reverse)
+    {
+        const int scheiren = 572850, havnis = 37961969, kit = 92731385;
+        Start(1, Ash);
+        ClientCard called = Move(Offer(Called), Zone.SpellZone, 2);
+        called.Position = (int)CardPosition.FaceDownDefence;
+        duel.Player = 1;
+        duel.Turn++;
+        ai.OnNewTurn();
+        Opponent(0, Zone.Extra);
+        ClientCard duplicate = Opponent(id, Zone.Grave);
+        ClientCard target = Opponent(id, state == "hand" ? Zone.Hand : Zone.Grave);
+        ClientCard expected = target;
+        if (state == "hand")
+        {
+            Link(target, id * 16);
+            expected = null;
+        }
+        else if (state == "Kitkallos")
+        {
+            Link(Opponent(kit, Zone.Grave), kit * 16 + 2);
+            expected = null;
+        }
+        else Link(target, id * 16 + 1);
+        if (state == "negated")
+        {
+            duel.NegatedChainIndexList.Add(1);
+            expected = null;
+        }
+        if (state == "late")
+        {
+            Resolve();
+            expected = null;
+        }
+        if (state == "covered" || state == "Ash")
+        {
+            Link(Opponent(kit, Zone.Grave), kit * 16 + 2);
+            if (state == "Ash")
+            {
+                // Ash can stop Kitkallos milling five. It does not answer
+                // the separate Fusion trigger below Kitkallos.
+                ClientCard ash = Hand(Ash);
+                Link(ash);
+                Move(ash, Zone.Grave);
+            }
+        }
+        if (state == "other" || state == "moved top" || state == "negated top" || state == "shuffle top")
+        {
+            target = Opponent(id == scheiren ? havnis : scheiren, Zone.Grave);
+            Link(target, target.Id * 16 + 1);
+            if (state == "other") expected = target;
+            if (state == "negated top") duel.NegatedChainIndexList.Add(2);
+        }
+        if (state == "moved" || state == "moved top")
+        {
+            Link(Opponent(55623480, Zone.Grave), 55623480 * 16 + 1);
+            Move(target, Zone.Removed);
+            foreach (int cost in new[] { Sanga, Suijin, Kazejin, Wall, Pot, Foolish })
+                Move(Opponent(cost, Zone.Grave), Zone.Removed);
+            if (state == "moved") expected = null;
+        }
+        if (state == "shuffle" || state == "different" || state == "shuffle top" || state == "available"
+            || state == "negated shuffle")
+        {
+            ClientCard shuffler = Opponent(reverse ? 63542003 : 99937011, Zone.Grave);
+            if (state != "available")
+            {
+                Link(shuffler);
+                Move(shuffler, Zone.Removed);
+                Target(state == "different" ? duplicate : target);
+                if (state == "shuffle") expected = null;
+                if (state == "negated shuffle") duel.NegatedChainIndexList.Add(2);
+            }
+        }
+        int result = ai.OnSelectChain(new[] { called }, new[] { 0 }, new bool[1]);
+        if (expected == null)
+        {
+            Check(result == -1 && !ai.HaveSelectedCards(), "Hold Called outside the live Tearlaments Fusion, " + state);
+            return;
+        }
+        Check(result == 0, "Answer the live Tearlaments Fusion, " + id + ", " + state);
+        called.Position = (int)CardPosition.FaceUpAttack;
+        Link(called);
+        ClientCard[] targets = duel.Fields[1].Graveyard.Where(c => c.IsMonster()).ToArray();
+        if (reverse) Array.Reverse(targets);
+        Check(Pick(HintMsg.Remove, targets) == expected, "Select the highest live Fusion trigger by exact instance");
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -3303,6 +3391,19 @@ internal static class GateGuardianChecks
             {
                 CalledAgainstScarred(state, false);
                 CalledAgainstScarred(state, true);
+            }
+            foreach (string state in new[] { "hand", "Kitkallos", "negated", "late", "moved", "shuffle",
+                "Fusion", "covered", "Ash", "available", "different", "other", "negated top", "moved top", "shuffle top",
+                "negated shuffle" })
+            {
+                CalledAgainstTear(572850, state, false);
+                CalledAgainstTear(572850, state, true);
+            }
+            foreach (int id in new[] { 37961969, 74078255 })
+            {
+                CalledAgainstTear(id, "Fusion", false);
+                CalledAgainstTear(id, "Fusion", true);
+                CalledAgainstTear(id, "other", true);
             }
             Console.WriteLine("Passed {0} GateGuardian checks.", checks);
             return 0;
