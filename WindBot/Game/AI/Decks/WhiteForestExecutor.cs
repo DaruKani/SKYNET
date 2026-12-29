@@ -73,6 +73,7 @@ namespace WindBot.Game.AI.Decks
         private ClientCard _silvyBeforeWoes;
         private WoesRecovery _woesRecovery;
         private ClientCard _talesSilvy;
+        private ClientCard _spoilsSilvy;
         private ChainInfo _rcielaSearch;
         private ClientCard _rcielaTales;
 
@@ -149,6 +150,7 @@ namespace WindBot.Game.AI.Decks
             _silvyBeforeWoes = null;
             _rcielaSearch = null;
             _rcielaTales = null;
+            _spoilsSilvy = null;
             _normalSpent = _darkLock = _witchTuner = _vengeanceUsed = false;
             _summons = 0;
             _answeredBody = null;
@@ -192,6 +194,15 @@ namespace WindBot.Game.AI.Decks
             {
                 if (card == _talesSilvy)
                     _talesSilvy = null;
+                if (card == _spoilsSilvy)
+                    _spoilsSilvy = null;
+                if (card.Id == CardId.Silvy && previousControler == 0 && currentControler == 0
+                    && previousLocation == (int)CardLocation.Hand && currentLocation == (int)CardLocation.MonsterZone)
+                {
+                    ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+                    if (link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Spoils))
+                        _spoilsSilvy = card;
+                }
                 // Rciela sends one Spell/Trap while building its link. A
                 // previous Tales in the graveyard has no pending reset.
                 if (card == _rcielaTales)
@@ -2331,6 +2342,7 @@ namespace WindBot.Game.AI.Decks
             base.OnChainEnd();
             _rcielaSearch = null;
             _rcielaTales = null;
+            _spoilsSilvy = null;
             _talesSilvy = _woesRecovery != null && LiveSummon(_woesRecovery.Recruit) && LiveSummon(_woesRecovery.Silvera)
                 && !_woesRecovery.Pair.Any(c => Bot.MonsterZone.Contains(c)) ? _woesRecovery.Recruit : null;
             _woesRecovery = null;
@@ -2361,6 +2373,22 @@ namespace WindBot.Game.AI.Decks
                     || c.Location == CardLocation.Hand && Bot.Hand.Contains(c)))
                 .OrderByDescending(c => c.Location == (preferHand ? CardLocation.Hand : CardLocation.Deck))
                 .ThenByDescending(c => c.Id == CardId.Rucia).FirstOrDefault();
+        }
+
+        private bool KeepSpoilsSilvy()
+        {
+            // Spoils resolved above Woes. Its Silvy must still be on the
+            // field after the Synchro to search on the next chain.
+            if (!_pure || Duel.Player != 1 || !LiveSummon(_spoilsSilvy) || !SilvyCanSearch())
+                return false;
+            var pair = Util.GetSynchroMaterials(Bot.GetFaceupMonsters(), 6, 1, 1, false, false,
+                c => c != _spoilsSilvy && c.IsCode(CardId.Silvy, CardId.Rucia) && c.Level == 4,
+                c => c.IsCode(CardId.AzaminaElzette, CardId.Astellar, CardId.Elzette) && c.Level == 2)
+                .OrderByDescending(p => p.Any(c => c.Id == CardId.AzaminaElzette)).FirstOrDefault();
+            if (pair == null)
+                return false;
+            AI.SelectMaterials(pair);
+            return true;
         }
 
         private IList<ClientCard> ChooseWoes(IList<ClientCard> cards, int min, int max)
@@ -2406,7 +2434,7 @@ namespace WindBot.Game.AI.Decks
                 {
                     if (target[0].Id == CardId.Diabell)
                         Synchro(8, CardId.Rciela, CardId.AzaminaElzette, CardId.Astellar, CardId.Elzette, CardId.Silvera);
-                    else
+                    else if (!KeepSpoilsSilvy())
                         Synchro(6, CardId.AzaminaElzette, CardId.Silvy, CardId.Astellar, CardId.Rucia, CardId.Elzette);
                 }
                 return target;

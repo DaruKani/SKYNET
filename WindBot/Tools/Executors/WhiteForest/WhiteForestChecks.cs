@@ -1638,6 +1638,57 @@ internal static class WhiteForestChecks
         Check(!Accept(set, 0), "keep the only Veiler in hand");
     }
 
+    private static void KeepSpoilsRecruitThroughWoes()
+    {
+        foreach (int previous in new[] { Silvy, Rucia, 0 })
+        foreach (bool reversed in new[] { false, true })
+        {
+            Start();
+            DrawHand(Silvy, EffectVeiler);
+            ClientCard old = null;
+            if (previous != 0)
+            {
+                old = bot.MonsterZone[2] = Card(previous, CardLocation.MonsterZone);
+                old.Sequence = 2;
+            }
+            else
+                bot.MonsterZone[2] = Card(Astellar, CardLocation.MonsterZone);
+            var woes = bot.SpellZone[0] = Card(Woes, CardLocation.SpellZone);
+            var spoils = bot.SpellZone[1] = Card(Spoils, CardLocation.SpellZone);
+            woes.Position = spoils.Position = (int)CardPosition.FaceDownDefence;
+            duel.Player = 1;
+            duel.Turn = 2;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            var wipe = duel.Fields[1].SpellZone[0] = Card(18144506, CardLocation.SpellZone, 1);
+            Chain(wipe, -wipe.Id * 16);
+            Check(Accept(woes, -Woes * 16), "Woes answers Duster first");
+            Chain(woes, -Woes * 16);
+            Check(Accept(spoils, 0), "save Spoils above Woes");
+            Chain(spoils, 0);
+            duel.SolvingChainIndex = 3;
+            var recruit = Select(HintMsg.SpSummon, 1, 1, bot.Hand.ToArray()).Single();
+            Check(recruit.Id == Silvy, "summon Silvy instead of Veiler");
+            bot.Hand.Remove(recruit);
+            var fresh = WoesSummon(Silvy, reversed ? 3 : 1, CardLocation.Hand);
+            ai.OnChainSolved(3);
+            duel.SolvingChainIndex = 2;
+            var elzette = Card(AzaminaElzette, CardLocation.Deck);
+            Check(Select(HintMsg.SpSummon, 1, 1, Card(Astellar, CardLocation.Deck), elzette).Single() == elzette,
+                "recruit the material searcher with Woes");
+            var partner = WoesSummon(AzaminaElzette, 0, CardLocation.Deck);
+            var extra = bot.ExtraDeck.Where(c => c.IsCode(Rciela, Silvera)).ToArray();
+            Check(Select(HintMsg.SpSummon, 1, 1, extra).Single().Id == Rciela, "no monster to flip after Duster");
+            var tuners = old == null ? new[] { fresh } : new[] { fresh, old }.OrderBy(c => c.Sequence).ToArray();
+            var used = Select(HintMsg.SynchroMaterial, 1, 1, tuners).Single();
+            Check(used == (old ?? fresh), "keep the new Silvy only when another tuner can replace it");
+            used.OpParam1 = used.Level;
+            partner.OpParam1 = partner.Level;
+            Check(ai.OnSelectSum(new[] { partner }, new[] { used }, 6, 1, 1, HintMsg.SynchroMaterial, true)
+                .Single() == partner, "finish the level-six Woes summon");
+        }
+    }
+
     private static void WaitForBaronneOnWipe()
     {
         foreach (int spell in new[] { 18144506, 19613556 })
@@ -2495,6 +2546,7 @@ internal static class WhiteForestChecks
             StormModes();
             WaitForBaronneOnWipe();
             ChainSpoilsBeforeRemoval();
+            KeepSpoilsRecruitThroughWoes();
             WoesUnderRemoval();
             SecondSilveraFromWoes();
             CapacityAfterCommit();
