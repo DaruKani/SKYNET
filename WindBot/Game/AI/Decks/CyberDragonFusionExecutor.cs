@@ -92,7 +92,7 @@ namespace WindBot.Game.AI.Decks
         private readonly HashSet<int> futureMaterials = new HashSet<int>();
         private bool bondDamagePending;
         private bool machineOnly, extraMachineOnly, noDamage, futureLock, usedCore, usedHerz;
-        private bool usedWurm, usedTraveler, usedChimera, normalSpent;
+        private bool usedWurm, usedTraveler, usedChimera, chimeraGraveFusion, normalSpent;
         private int summonCount;
         private ClientCard kaijuTarget;
         private ChainInfo dawnCostLink, fusionLink;
@@ -312,6 +312,7 @@ namespace WindBot.Game.AI.Decks
                 && (Searchable(CardId.Night) || Hand(CardId.Night)) && (UseMaterials(CardId.Core) || UseMaterials(CardId.Chimera)));
             AddExecutor(ExecutorType.Activate, CardId.Knight, KnightEffect);
             AddExecutor(ExecutorType.Activate, CardId.Chimera, ChimeraEffect);
+            AddExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, DisableWindaForBond);
             AddExecutor(ExecutorType.SpSummon, CardId.Genius, LinkOffer);
             AddExecutor(ExecutorType.SpSummon, CardId.Knuckle, LinkOffer);
             AddExecutor(ExecutorType.SpSummon, CardId.Little, LinkOffer);
@@ -1000,7 +1001,7 @@ namespace WindBot.Game.AI.Decks
             emergencyTarget = repairTarget = strikeSource = 0;
             futureRail = earlyRampage = usedLuminousDisable = usedLuminousFusion = usedNachsterRevival = false;
             machineOnly = extraMachineOnly = noDamage = futureLock = false;
-            usedCore = usedHerz = usedChimera = normalSpent = false;
+            usedCore = usedHerz = usedChimera = chimeraGraveFusion = normalSpent = false;
             bondDamagePending = false;
             summonCount = 0;
             if (Duel.Turn == 1)
@@ -1068,6 +1069,9 @@ namespace WindBot.Game.AI.Decks
                 }
                 return;
             }
+            if (link.IsActivateCode(CardId.Chimera) && link.ActivateLocation == CardLocation.MonsterZone
+                && link.ActivateDescription == Util.GetStringId(CardId.Chimera, 0))
+                chimeraGraveFusion = true;
             if (link.IsActivateCode(CardId.Future)) futureLock = machineOnly = true;
             if (link.IsActivateCode(CardId.Traveler) && link.ActivateDescription == Util.GetStringId(CardId.Traveler, 1))
                 extraMachineOnly = true;
@@ -1354,8 +1358,34 @@ namespace WindBot.Game.AI.Decks
                 bondDamagePending = true;
         }
 
+        private bool DisableWindaForBond()
+        {
+            // Once Chimera resolves, the graveyard pair can make Rampage even
+            // after Knight and Chimera leave the field to make S:P.
+            if (!chimeraGraveFusion || Duel.Player != 0 || Duel.MainPhase == null
+                || Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2
+                || Duel.CurrentChain.Count != 0 || CurrentTiming != -1 || AI.SelectingEffectYn
+                || ActivateDescription != 0 || Card.Controller != 0 || Card.Location != CardLocation.SpellZone
+                || !Card.IsFacedown() || DefaultTrapWillBeNegated() || DefaultCheckWhetherSpellActivateWillBeNegated(Card)
+                || DefaultCheckAllAvailableSpellColumnNegated()) return false;
+            var windas = Enemy.GetFaceupMonsters().Where(ActiveWinda).ToList();
+            if (windas.Count != 1 || windas[0].IsShouldNotBeTarget() || windas[0].IsShouldNotBeSpellTrapTarget()
+                || machineOnly || extraMachineOnly || !Bot.HasInExtra(CardId.Little) || !Bot.HasInExtra(CardId.Rampage)
+                || !Monster(CardId.Knight) || !Monster(CardId.Chimera) || !Hand(CardId.Bond) || !PowerBondEffect()
+                || DefaultCheckWhetherCardIdIsNegated(CardId.Bond) || resolvedEffectIdList.Contains(_CardId.ArtifactLancea)
+                || Enemy.HasInSpellZone(new[] { _CardId.ImperialOrder, _CardId.AntiSpellFragrance, _CardId.ImperialIronWall,
+                    (int)Enums.Floodgate.Necrovalley, (int)Enums.Floodgate.VanitysEmptiness }, true, true)
+                || Bot.GetGraveyardMonsters().Count(c => c.HasSetcode(0x1093) && c.HasRace(CardRace.Machine)) < 2)
+                return false;
+            var pair = Bot.GetFaceupMonsters().Where(c => c.IsCode(CardId.Knight, CardId.Chimera)).ToList();
+            if (Util.GetBotAvailZonesFromExtraDeck(pair, CardType.Link) == 0) return false;
+            AI.SelectCard(windas[0]);
+            return true;
+        }
+
         private bool PowerBondEffect()
         {
+            if (Card.Id == CardId.Bond && DefaultCheckWhetherSpellActivateWillBeNegated(Card)) return false;
             // The End Phase damage survives using Rampage as Xyz material.
             // Avoid stacking it, and budget for Eternity if it is the only offer.
             if (bondDamagePending || earlyRampage && (Monster(CardId.Rampage) || usedLuminousFusion && !LiveBattle())
@@ -1485,6 +1515,13 @@ namespace WindBot.Game.AI.Decks
 
         public override int OnSelectPlace(int cardId, int player, CardLocation location, int available)
         {
+            if (player == 0 && location == CardLocation.SpellZone && infiniteImpermanenceNegatedColumns.Count > 0
+                && (cardId == CardId.Bond || cardId == 0 && chimeraGraveFusion && Hand(CardId.Bond)))
+            {
+                foreach (int column in infiniteImpermanenceNegatedColumns)
+                    available &= ~(1 << column);
+                return available & Zones.SpellZones;
+            }
             if (player == 0 && location == CardLocation.MonsterZone)
             {
                 if (cardId == CardId.Wurm || cardId == CardId.Eternity) return available & 0x0a;

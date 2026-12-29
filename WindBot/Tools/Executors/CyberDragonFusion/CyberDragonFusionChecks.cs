@@ -1947,6 +1947,119 @@ internal static class CyberDragonFusionChecks
             "Continue with the offered 4200 ATK Rampage against disabled Colossus");
     }
 
+    private enum WindaTrap
+    {
+        Center, Left, Disabled, Ash, FullBackRow, NoRampage
+    }
+
+    private static void ImpermanenceAfterChimera(WindaTrap test)
+    {
+        // before-two 02, turn six. Knight took Winda's summon, Chimera
+        // discarded Night and only column 4 is free for a hand spell.
+        var cards = new[] { Id.Dragon, Id.Core, Id.Realm, Id.Night, Id.Chimera, Id.Bond, Id.EffectVeiler,
+            Id.Cyberload, Id.InfiniteImpermanence, Id.InfiniteImpermanence, Id.CalledByTheGrave }.ToList();
+        if (test == WindaTrap.FullBackRow) cards.Add(Id.HarpiesFeatherDuster);
+        Start(6, cards.ToArray());
+        bot.LifePoints = 5700;
+        LeaveHand(Id.Dragon, CardLocation.Grave);
+        LeaveHand(Id.Core, CardLocation.Grave);
+        LeaveHand(Id.Realm, CardLocation.Grave);
+        ClientCard chimera = LeaveHand(Id.Chimera, CardLocation.MonsterZone, 1);
+        bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == Id.Knight));
+        ClientCard knight = Body(Id.Knight, 6);
+        int slot = 0;
+        foreach (int id in new[] { Id.Cyberload, Id.InfiniteImpermanence, Id.InfiniteImpermanence, Id.CalledByTheGrave })
+            LeaveHand(id, CardLocation.SpellZone, slot++).Position = (int)CardPosition.FaceDownDefence;
+        if (test == WindaTrap.FullBackRow)
+            LeaveHand(Id.HarpiesFeatherDuster, CardLocation.SpellZone, 4).Position = (int)CardPosition.FaceDownDefence;
+        if (test == WindaTrap.NoRampage)
+            foreach (ClientCard card in bot.ExtraDeck.Where(c => c.Id == Id.Rampage).ToArray())
+                bot.ExtraDeck.Remove(card);
+        duel.AddCard(CardLocation.MonsterZone, 94977269, 1, 2, (int)CardPosition.FaceUpAttack);
+        ClientCard winda = duel.Fields[1].MonsterZone[2];
+        UpdateStats(winda);
+        if (test == WindaTrap.Disabled)
+        {
+            Disable(winda);
+            // A second effect monster keeps the set trap legally activatable.
+            duel.AddCard(CardLocation.MonsterZone, 20366274, 1, 1, (int)CardPosition.FaceUpAttack);
+            UpdateStats(duel.Fields[1].MonsterZone[1]);
+        }
+        ClientCard night = LeaveHand(Id.Night, CardLocation.Grave);
+        if (test == WindaTrap.Ash)
+            NegateWithAsh(chimera, Id.Chimera * 16);
+        else
+        {
+            BeginLink(chimera, Id.Chimera * 16);
+            duel.SolvingChainIndex = 1;
+            duel.AddCard(CardLocation.Hand, Id.Bond, 0, -1, (int)CardPosition.FaceUpAttack);
+            ai.OnMove(bot.Hand.Last(), 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
+            ai.OnChainSolved(1);
+            FinishChain();
+        }
+
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        int column = test == WindaTrap.Left ? 1 : 2;
+        ClientCard trap = bot.SpellZone[column];
+        foreach (ClientCard card in new[] { trap, bot.SpellZone[3 - column], bot.SpellZone[3], night })
+        {
+            menu.ActivableIndexes.Add(menu.ActivableCards.Count);
+            menu.ActivableDescs.Add(0);
+            menu.ActivableCards.Add(card);
+        }
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        if (test != WindaTrap.Center && test != WindaTrap.Left)
+        {
+            Check((move.Action != Action.Activate || menu.ActivableCards[move.Index].Id != Id.InfiniteImpermanence)
+                && !ai.HaveSelectedCards(), "Preserve set Impermanence with " + test);
+            return;
+        }
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == trap,
+            "Activate the offered set Impermanence in column " + column + " before leaving Main Phase 1");
+        trap.Position = (int)CardPosition.FaceUpAttack;
+        BeginLink(trap);
+        Check(ai.OnSelectCard(new[] { winda }, 1, 1, HintMsg.Disable, false).Single() == winda
+            && !ai.HaveSelectedCards(), "Target Winda once to reopen the Link and Fusion summons");
+        duel.SolvingChainIndex = 1;
+        Disable(winda);
+        ai.OnHintZone(0, 0x100 << column);
+        ai.OnChainSolved(1);
+        duel.RemoveCard(CardLocation.SpellZone, trap, 0, column);
+        duel.AddCard(CardLocation.Grave, trap, 0, -1, trap.Position, trap.RawId);
+        ai.OnMove(trap, 0, (int)CardLocation.SpellZone, 0, (int)CardLocation.Grave);
+        FinishChain();
+
+        ClientCard little = bot.ExtraDeck.Single(c => c.Id == Id.Little);
+        menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        menu.SpecialSummonableCards.Add(little);
+        OfferHandEffect(menu, Id.Bond);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.SpSummon, "Use S:P before Power Bond once Winda is disabled");
+        var materials = ai.OnSelectCard(new[] { chimera, knight }, 2, 2, HintMsg.LinkMaterial, false);
+        Check(materials.Count == 2 && materials.Contains(knight) && materials.Contains(chimera),
+            "Link with both offered effect monsters");
+        ai.CleanSelectMaterials();
+        foreach (ClientCard card in materials)
+        {
+            duel.RemoveCard(CardLocation.MonsterZone, card, 0, card.Sequence);
+            duel.AddCard(CardLocation.Grave, card, 0, -1, card.Position, card.RawId);
+            ai.OnMove(card, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Grave);
+        }
+        bot.ExtraDeck.Remove(little);
+        duel.AddCard(CardLocation.MonsterZone, little, 0, 6, little.Position, little.RawId);
+        ai.OnMove(little, 0, (int)CardLocation.Extra, 0, (int)CardLocation.MonsterZone);
+        menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        OfferHandEffect(menu, Id.Bond);
+        uint released = 0x100u << column;
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate
+            && ai.OnSelectPlace(Id.Bond, 1, released | 0x1000u) == 0x1000u,
+            "Place Power Bond in safe column 4 instead of the just-negated column " + column);
+        duel.Turn += 2;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        Check(ai.OnSelectPlace(Id.Bond, 1, released | 0x1000u) == released,
+            "Restore the ordinary spell placement order next turn");
+    }
+
     private static void BudgetChecks()
     {
         Start(1, Id.Future, Id.Core);
@@ -2073,6 +2186,8 @@ internal static class CyberDragonFusionChecks
             CoreBeforeDragon(test);
         foreach (LinkuribohBattle test in Enum.GetValues(typeof(LinkuribohBattle)))
             LittleBeforeRampage(test);
+        foreach (WindaTrap test in Enum.GetValues(typeof(WindaTrap)))
+            ImpermanenceAfterChimera(test);
         BudgetChecks();
         Console.WriteLine("Passed {0} CyberDragonFusion checks.", checks);
         return 0;
