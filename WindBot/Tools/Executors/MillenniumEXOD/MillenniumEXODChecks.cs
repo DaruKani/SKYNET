@@ -1405,6 +1405,55 @@ internal static class MillenniumEXODChecks
             "Use Ankh with the last open main monster zone and survive one Standby");
     }
 
+    // One existing Incarnate and 2000 LP. A second Standby payment
+    // would end the duel, but two independent damage boosts can win now.
+    private static void SecondAnkh(int enemyLife, bool activate, string scenario = "open")
+    {
+        int fourth = scenario == "shuffled" ? 23434538 : Shield;
+        Start(3, Ankh, Gaia, Golem, fourth);
+        bot.LifePoints = scenario == "safe upkeep" ? 2001 : 2000;
+        duel.Fields[1].LifePoints = enemyLife;
+        var body = Move(bot.ExtraDeck[0], CardLocation.MonsterZone);
+        Move(InHand(Gaia), CardLocation.MonsterZone, 1);
+        var golem = Move(InHand(Golem), CardLocation.MonsterZone, 2);
+        var fourthMonster = Move(InHand(fourth), CardLocation.MonsterZone, 3);
+        if (fourth == Shield) fourthMonster.Position = (int)CardPosition.FaceUpDefence;
+        if (scenario == "disabled") Update(body, true);
+        if (scenario == "attacked") body.Attacked = true;
+        if (scenario == "backrow")
+            duel.AddCard(CardLocation.SpellZone, 0, 1, 0, (int)CardPosition.FaceDownDefence);
+        if (scenario == "blocker") Make(BlueEyes, CardLocation.MonsterZone, 0, 1);
+        if (scenario == "Main2")
+        {
+            duel.Phase = DuelPhase.Main2;
+            ai.OnNewPhase();
+        }
+        var menu = duel.MainPhase = new MainPhase
+        {
+            CanBattlePhase = scenario != "no battle" && duel.Phase == DuelPhase.Main1,
+            CanEndPhase = true
+        };
+        menu.ActivableIndexes.Add(0);
+        menu.ActivableCards.Add(InHand(Ankh));
+        menu.ActivableDescs.Add(0);
+        if (scenario == "reposition" || scenario == "defense")
+            golem.Position = (int)CardPosition.FaceUpDefence;
+        if (scenario == "reposition")
+        {
+            menu.ReposableCards.Add(golem);
+            Check(ai.OnSelectIdleCmd(menu).Action == Command.Repos,
+                "Reposition Golem before counting its 2000 ATK for the additional Ankh");
+            menu.ReposableCards.Clear();
+            int old = golem.Position;
+            golem.Position = (int)CardPosition.FaceUpAttack;
+            ai.OnPosChange(golem, old, golem.Position);
+        }
+
+        var decision = ai.OnSelectIdleCmd(menu);
+        Check((decision.Action == Command.Activate) == activate && !ai.HaveSelectedCards(),
+            "Second Ankh at " + bot.LifePoints + " vs " + enemyLife + ", " + scenario + ", activate=" + activate);
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -1540,6 +1589,15 @@ internal static class MillenniumEXODChecks
             }
             FiresForGolem(placed, 1, "Droll");
         }
+        SecondAnkh(7500, true, "reposition");
+        SecondAnkh(6300, false);
+        SecondAnkh(6301, true);
+        SecondAnkh(8300, true);
+        SecondAnkh(8301, false);
+        SecondAnkh(8500, false, "shuffled"); // Maxx "C" cannot add its 500 after Ankh resolves.
+        SecondAnkh(9000, true, "safe upkeep");
+        foreach (string reason in new[] { "defense", "disabled", "attacked", "backrow", "blocker", "Main2", "no battle" })
+            SecondAnkh(7500, false, reason);
         Console.WriteLine("Passed {0} MillenniumEXOD checks.", passed);
         return 0;
     }

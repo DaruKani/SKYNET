@@ -339,7 +339,27 @@ namespace WindBot.Game.AI.Decks
             if (_ankhLock || DefaultCheckWhetherSpellActivateWillBeNegated(Card)) return false;
             // Each extra body costs another 1000 every Standby.
             int copies = Bot.GetFaceupMonsters().Count(c => c.IsCode(CardId.Exodia));
-            return copies == 0 || Bot.LifePoints > (copies + 1) * 1000;
+            return copies == 0 || Bot.LifePoints > (copies + 1) * 1000 || ExtraIncarnateFinishes();
+        }
+
+        private bool ExtraIncarnateFinishes()
+        {
+            if (Duel.Player != 0 || Duel.Turn <= 1 || Duel.Phase != DuelPhase.Main1
+                || !Duel.MainPhase.CanBattlePhase || !Enemy.IsFieldEmpty()
+                || DefaultCheckWhetherCardIdIsNegated(CardId.Exodia)) return false;
+            // Recompute after each actual reposition. Ankh shuffles away all
+            // face-up attackers except Millennium and original Level 10+ Exodia.
+            int current = 0;
+            int afterAnkh = Bot.LifePoints;
+            foreach (ClientCard attacker in Bot.GetFaceupMonsters())
+            {
+                if (!attacker.IsAttack() || attacker.Attacked) continue;
+                int power = ProjectedAttack(attacker);
+                current += power;
+                if (attacker.HasSetcode(0x1ae) || attacker.HasSetcode(0xde) && attacker.Data.Level >= 10)
+                    afterAnkh += power;
+            }
+            return current < Enemy.LifePoints && afterAnkh >= Enemy.LifePoints;
         }
 
         private bool SummonGaia()
