@@ -1291,6 +1291,120 @@ internal static class MillenniumEXODChecks
             !ai.HaveSelectedCards(), "Target the public Veiler used as cost ahead of unrelated graveyard monsters");
     }
 
+    // With only Golem, the spare monster must be available before
+    // committing to both payments. Golem frees its S/T slot on summon.
+    private static void FiresForGolem(bool placed, int lost, string blocked = null)
+    {
+        var grave = Pieces.Take(lost).Concat(new[] { Fires }).ToArray();
+        var hand = new List<int> { Golem, Gaia, Sengenjin, Blaze, Imperm, 24224830 };
+        if (blocked == "spare monster" || blocked == "two free MZ") hand.Add(Ash);
+        if (blocked == "one free S/T") hand.Add(Imperm);
+        if (blocked == "spent Temple") hand.Add(Temple);
+        StartWithGrave(5, grave, hand.ToArray());
+        var golem = InHand(Golem);
+        Move(InHand(Gaia), CardLocation.MonsterZone, 0);
+        Move(InHand(Sengenjin), CardLocation.MonsterZone, 1);
+        int slot = 0;
+        foreach (int id in new[] { Blaze, Imperm, 24224830 })
+            Move(InHand(id), CardLocation.SpellZone, slot++).Position = (int)CardPosition.FaceDownDefence;
+        if (placed) Move(golem, CardLocation.SpellZone, 4);
+        bot.LifePoints = blocked == "5000 LP" ? 5000 : 5001;
+        if (blocked == "two free MZ") Move(InHand(Ash), CardLocation.MonsterZone, 2);
+        if (blocked == "one free S/T")
+            Move(InHand(Imperm), CardLocation.SpellZone, 3).Position = (int)CardPosition.FaceDownDefence;
+        if (blocked == "spent Golem")
+        {
+            bot.LifePoints = 7001;
+            Link(golem, Desc(Golem, 1));
+            bot.LifePoints -= 2000;
+            AshFirstLink();
+        }
+        if (blocked == "spent Temple")
+        {
+            var temple = Move(InHand(Temple), CardLocation.SpellZone, 5);
+            Link(temple, Desc(Temple, 0));
+            Link(Make(5318639, CardLocation.SpellZone, 0, 1));
+            Target(temple);
+            duel.SolvingChainIndex = 2;
+            Move(temple, CardLocation.Grave);
+            ai.OnChainSolved(2);
+            EndChain();
+        }
+        if (blocked == "Droll")
+        {
+            Link(Make(94145021, CardLocation.Grave, 0, 1));
+            EndChain();
+        }
+
+        string label = (placed ? "placed" : "hand") + " Golem, lost=" + lost + ", " + (blocked ?? "live");
+        var trap = bot.Graveyard.Single(c => c.Id == Fires);
+        bool needed = blocked == null || lost > 0;
+        Check(ai.OnSelectEffectYn(trap, 0) == needed, "Use Fires only for a live route or lost pieces, " + label);
+        if (!needed) return;
+        Link(trap);
+        Move(trap, CardLocation.Removed);
+        var options = lost == 0 ? new[] { Desc(Fires, 1) } : new[] { Desc(Fires, 2), Desc(Fires, 1) };
+        if (placed) Array.Reverse(options);
+        Check(options[ai.OnSelectOption(options)] == Desc(Fires, blocked == null ? 1 : 2),
+            "Only add a piece when Golem can use it for Temple, " + label);
+        if (blocked != null) return;
+        duel.SolvingChainIndex = 1;
+        var choices = Pieces.Reverse().Select(id => lost == 1 && id == Arm
+            ? bot.Graveyard.Single(c => c.Id == Arm) : FromDeck(id)).ToArray();
+        var piece = ai.OnSelectCard(choices, 1, 1, HintMsg.AddToHand, false).Single();
+        Check(choices.Contains(piece) && (lost == 0 || piece.Id == Arm), "Recover the missing Temple material, " + label);
+        if (lost == 0) TakeFromDeck(piece, CardLocation.Hand);
+        else Move(piece, CardLocation.Hand);
+        EndChain();
+        FinishGolem(golem, piece);
+    }
+
+    private static void FinishGolem(ClientCard golem, ClientCard piece)
+    {
+        if (golem.Location == CardLocation.Hand)
+        {
+            Check(Picks(golem, golem), "Place the hand Golem after Fires resolves");
+            Link(golem, Desc(Golem, 0));
+            duel.SolvingChainIndex = 1;
+            Move(golem, CardLocation.SpellZone, 4);
+            EndChain();
+        }
+        Check(Picks(golem, golem), "Pay for Golem with exactly three monster zones open");
+        Link(golem, Desc(Golem, 1));
+        bot.LifePoints -= 2000;
+        duel.SolvingChainIndex = 1;
+        Move(golem, CardLocation.MonsterZone, 2);
+        Check(ai.OnSelectYesNo(Desc(Golem, 3)), "Accept Golem's Temple at 3001 LP");
+        var temple = FromDeck(Temple);
+        TakeFromDeck(temple, CardLocation.Hand);
+        EndChain();
+        Check(Picks(temple, temple), "Activate the searched Temple");
+        Link(Move(temple, CardLocation.SpellZone, 5));
+        EndChain();
+        Check(Picks(temple, temple), "Use both freed Spell/Trap Zones");
+        Link(temple, Desc(Temple, 0));
+        duel.SolvingChainIndex = 1;
+        Check(ai.OnSelectCard(new[] { piece }, 1, 1, HintMsg.ToField, false).Single() == piece,
+            "Place the monster supplied by Fires from hand");
+        Move(piece, CardLocation.SpellZone, 3);
+        var shield = FromDeck(Shield);
+        Check(ai.OnSelectCard(new[] { FromDeck(Golem), shield }, 1, 1, HintMsg.ToField, false).Single() == shield,
+            "Place Shield in the zone Golem vacated");
+        TakeFromDeck(shield, CardLocation.SpellZone, 4);
+        EndChain();
+        Check(Picks(shield, shield), "Shield can pay with 3001 LP remaining");
+        Link(shield, Desc(Shield, 1));
+        bot.LifePoints -= 2000;
+        duel.SolvingChainIndex = 1;
+        Move(shield, CardLocation.MonsterZone, 3);
+        Check(ai.OnSelectYesNo(Desc(Shield, 3)), "Accept Shield's Ankh search");
+        var ankh = FromDeck(Ankh);
+        TakeFromDeck(ankh, CardLocation.Hand);
+        EndChain();
+        Check(Picks(ankh, ankh) && bot.LifePoints == 1001 && !ai.HaveSelectedCards(),
+            "Use Ankh with the last open main monster zone and survive one Standby");
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -1411,6 +1525,21 @@ internal static class MillenniumEXODChecks
             KeepCalledBy(24224830, reverse, Temple, Ankh, 24224830);
         }
         KeepCalledBy(24224830, false, 24224830);
+        foreach (bool placed in new[] { false, true })
+        {
+            FiresForGolem(placed, 1);
+            FiresForGolem(placed, 0);
+            FiresForGolem(placed, 2, "two pieces lost");
+            foreach (int lost in new[] { 0, 1 })
+            {
+                FiresForGolem(placed, lost, "5000 LP");
+                FiresForGolem(placed, lost, "two free MZ");
+                FiresForGolem(placed, lost, "one free S/T");
+                FiresForGolem(placed, lost, "spare monster");
+                FiresForGolem(placed, lost, placed ? "spent Golem" : "spent Temple");
+            }
+            FiresForGolem(placed, 1, "Droll");
+        }
         Console.WriteLine("Passed {0} MillenniumEXOD checks.", passed);
         return 0;
     }

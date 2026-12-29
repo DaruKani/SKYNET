@@ -47,6 +47,7 @@ namespace WindBot.Game.AI.Decks
         private ClientCard _blazeTarget;
         private bool _heartUsed;
         private bool _templeUsed;
+        private bool _golemPlacementUsed;
         private bool _ankhLock;
 
         public MillenniumEXODExecutor(GameAI ai, Duel duel) : base(ai, duel)
@@ -95,6 +96,8 @@ namespace WindBot.Game.AI.Decks
             if (player != 0 || card == null) return;
             if (card.IsCode(CardId.Heart) && card.Location == CardLocation.Hand)
                 _heartUsed = true;
+            if (card.IsCode(CardId.Golem) && card.Location == CardLocation.Hand)
+                _golemPlacementUsed = true;
             if (card.IsCode(Starters) && card.Location == CardLocation.SpellZone)
                 _summonAttempts.Add(card.Id);
         }
@@ -156,6 +159,7 @@ namespace WindBot.Game.AI.Decks
             _blazeTarget = null;
             _heartUsed = false;
             _templeUsed = false;
+            _golemPlacementUsed = false;
             _ankhLock = false;
         }
 
@@ -243,7 +247,8 @@ namespace WindBot.Game.AI.Decks
             bool temple = !_templeUsed && occupied <= 3
                 && (Bot.HasInHandOrInSpellZone(CardId.Temple) || InDeck(CardId.Temple));
             return new Opening(Bot.HasInHand(CardId.Ankh), add, heart, shield, sengenjin, temple,
-                Bot.Hand.Any(c => c != source && c.IsMonster()), Bot.LifePoints, Bot.MonsterZone.Take(5).Count(c => c == null));
+                proposedRecovery != 0 || Bot.Hand.Any(c => c != source && c.IsMonster()),
+                Bot.LifePoints, Bot.MonsterZone.Take(5).Count(c => c == null));
         }
 
         private bool FreeGolem()
@@ -386,17 +391,38 @@ namespace WindBot.Game.AI.Decks
 
         private bool NeedPieceForTemple()
         {
-            if (Duel.Player != 0 || _ankhLock || _templeUsed || Bot.Hand.Any(c => c.IsMonster())
+            if (Duel.Player != 0 || _ankhLock || _templeUsed
                 || Bot.HasInHandOrInSpellZone(CardId.Ankh) || Bot.HasInMonstersZone(CardId.Exodia, faceUp: true))
                 return false;
-            ClientCard temple = Bot.GetFieldSpellCard() ?? Bot.Hand.FirstOrDefault(c => c.IsCode(CardId.Temple));
-            if (temple == null || !temple.IsCode(CardId.Temple) || DefaultSpellWillBeNegated(temple)) return false;
 
             // Only project this one add for Fires' choice. If another piece
             // would still be stranded, recover them together instead.
             ClientCard piece = Bot.Graveyard.FirstOrDefault(c => c.IsCode(Pieces));
-            Opening line = ObserveOpening(temple, piece == null ? 0 : piece.Id);
-            return line.Temple && line.TempleTarget != 0 && line.CanReachAnkh(line.TempleTarget);
+            int recovery = piece != null ? piece.Id : Pieces.FirstOrDefault(id => Bot.DeckTrackingActive && Bot.HasInDeck(id));
+            if (recovery == 0) return false;
+            var monsters = Bot.Hand.Where(c => c.IsMonster()).ToList();
+            ClientCard temple = Bot.GetFieldSpellCard() ?? Bot.Hand.FirstOrDefault(c => c.IsCode(CardId.Temple));
+            if (temple != null)
+            {
+                if (monsters.Count != 0 || !temple.IsCode(CardId.Temple) || DefaultSpellWillBeNegated(temple)) return false;
+                Opening line = ObserveOpening(temple, recovery);
+                return line.Temple && line.TempleTarget != 0 && line.CanReachAnkh(line.TempleTarget);
+            }
+
+            // A lone Golem can fetch Temple but cannot also pay its placement.
+            // The added piece supplies the spare only for this prediction.
+            if (_summonAttempts.Contains(CardId.Golem) || !InDeck(CardId.Temple)) return false;
+            ClientCard golem;
+            if (monsters.Count == 0)
+                golem = Bot.GetSpells().FirstOrDefault(c => c.IsCode(CardId.Golem) && c.IsFaceup());
+            else if (monsters.Count == 1 && monsters[0].IsCode(CardId.Golem)
+                && !_golemPlacementUsed && LiveStarter(CardId.Golem))
+                golem = monsters[0];
+            else
+                return false;
+            return golem != null && !DefaultSpellWillBeNegated(golem)
+                && !DefaultCheckWhetherSpellActivateWillBeNegated(golem)
+                && ObserveOpening(golem, recovery).CanReachAnkh(CardId.Golem);
         }
 
         private bool FiresEffect()
