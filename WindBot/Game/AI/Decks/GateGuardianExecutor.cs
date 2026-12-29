@@ -79,8 +79,7 @@ namespace WindBot.Game.AI.Decks
             // different names remain on field after Combined uses both GY costs.
             AddExecutor(ExecutorType.Activate, CardId.HeroLives, HeroLives);
             AddExecutor(ExecutorType.Activate, CardId.Prisma, () => Live() || Observe().All != Trio);
-            AddExecutor(ExecutorType.Summon, CardId.Prisma, () => Bot.HasInMonstersZone(CardId.Prisma)
-                && Bot.HasInDeck(Pieces) && (Enemy.GetMonsterCount() == 0 || !Bot.HasInHand(CardId.Tank)));
+            AddExecutor(ExecutorType.Summon, CardId.Prisma, PrismaBeforeWall);
             AddExecutor(ExecutorType.Activate, CardId.Ghoul, GhoulEffect);
             AddExecutor(ExecutorType.Activate, CardId.Wall, () => Card.Location == CardLocation.SpellZone
                 && Card.IsFaceup() && Live());
@@ -201,7 +200,8 @@ namespace WindBot.Game.AI.Decks
             public int Removed;
             public int All { get { return Field | Reserve; } }
 
-            public int Score(int name, bool onField, bool reserve, bool takeHand, bool finisher, bool reduceAttack)
+            public int Score(int name, bool onField, bool reserve, bool takeHand, bool finisher, bool reduceAttack,
+                int finishingStarts)
             {
                 int nextField = Field | (onField ? name : 0);
                 // A placement spends only the offered hand copy. Another copy
@@ -219,7 +219,11 @@ namespace WindBot.Game.AI.Decks
                 if (finisher && onField)
                 {
                     if ((nextField & (Wind | Thunder)) == (Wind | Thunder)) score += 2000;
-                    else if ((Field & (Wind | Thunder)) == 0 && name == Wind) score += 400;
+                    else if ((Field & (Wind | Thunder)) == 0)
+                    {
+                        if ((finishingStarts & name) != 0) score += 1300;
+                        if (name == Wind) score += 400;
+                    }
                 }
                 if (reduceAttack)
                 {
@@ -246,6 +250,47 @@ namespace WindBot.Game.AI.Decks
             foreach (ClientCard c in Bot.Banished.Where(c => c.IsFaceup()))
                 state.Removed |= NameBit(c.CurrentCode);
             return state;
+        }
+
+        private bool WallOffered()
+        {
+            return Bot.GetSpellCountWithoutField() < 5 && Duel.MainPhase.ActivableCards.Any(c =>
+                c.Controller == 0 && c.IsCode(CardId.Wall) && !DefaultSpellWillBeNegated(c));
+        }
+
+        private bool PrismaBeforeWall()
+        {
+            if (!Bot.HasInDeck(Pieces) || DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck))
+                return false;
+            if (Enemy.GetMonsterCount() > 0 && Duel.MainPhase.SummonableCards.Any(c => c.IsCode(CardId.Tank)))
+                return false;
+            if (Bot.HasInMonstersZone(CardId.Prisma)) return true;
+            // With two reserves, send the missing name before choosing Wall's
+            // piece. Combined can then leave both field names for another Fusion.
+            int reserve = Observe().Reserve;
+            return Pieces.Count(id => (reserve & NameBit(id)) != 0) >= 2 && WallOffered();
+        }
+
+        private int PrismaFinishingStarts(Materials state)
+        {
+            // Only divert a cost from the third name when another offered action
+            // can supply the complementary field piece. Recheck after resolution.
+            ClientCard prisma = Duel.GetCurrentChainCard();
+            if (prisma == null || DefaultCheckWhetherCardIsNegated(prisma) || !Bot.HasInExtra(CardId.ThunderWind)
+                || !Duel.MainPhase.CanBattlePhase || (state.Field & (Wind | Thunder)) != 0)
+                return 0;
+            bool wall = WallOffered();
+            bool deployment = Duel.MainPhase.ActivableCards.Any(c => c.Controller == 0
+                && c.IsCode(CardId.Deployment) && !DefaultSpellWillBeNegated(c));
+            int starts = 0;
+            if (wall || deployment)
+            {
+                if (Bot.HasInHand(CardId.Sanga) || Bot.HasInDeck(CardId.Sanga) || wall && (state.Removed & Thunder) != 0)
+                    starts |= Wind;
+                if (Bot.HasInHand(CardId.Kazejin) || Bot.HasInDeck(CardId.Kazejin) || wall && (state.Removed & Wind) != 0)
+                    starts |= Thunder;
+            }
+            return starts;
         }
 
         private bool HeroLives()
@@ -441,6 +486,7 @@ namespace WindBot.Game.AI.Decks
         {
             Materials observed = Observe();
             bool finisher = CanFinish();
+            int finishingStarts = finisher && source == CardId.Prisma ? PrismaFinishingStarts(observed) : 0;
             bool reduceAttack = !finisher && NeedAttackReduction();
             bool recycle = Bot.HasInHandOrInGraveyard(CardId.DarkGuardian);
             CardLocation zones = CardLocation.Deck;
@@ -452,7 +498,7 @@ namespace WindBot.Game.AI.Decks
                 zones = CardLocation.Removed;
             return cards.Where(c => c.Controller == 0 && (c.Location & zones) != 0 && NameBit(c.CurrentCode) != 0)
                 .OrderByDescending(c => observed.Score(NameBit(c.CurrentCode), onField, reserve,
-                    c.Location == CardLocation.Hand, finisher, reduceAttack))
+                    c.Location == CardLocation.Hand, finisher, reduceAttack, finishingStarts))
                 .ThenBy(c => c.Location == CardLocation.Hand)
                 .ThenByDescending(c => c.Location == CardLocation.Removed && !recycle)
                 .ThenByDescending(c => c.Location == CardLocation.Deck);

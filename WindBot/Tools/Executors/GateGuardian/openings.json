@@ -146,5 +146,22 @@
       ["Gate Guardian of Wind and Water", "MonsterZone"]
     ],
     "board": ["Gate Guardians Combined","Gate Guardian of Wind and Water"]
+  },
+  {
+    "name": "Normal Summon Prisma before Wall with both Suijin drawn",
+    "hand": ["Elemental HERO Prisma","Labyrinth Wall Shadow","Sanga of the Thunder","Suijin","Suijin"],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      ["Elemental HERO Prisma", "MonsterZone"],
+      ["Kazejin", "Grave"],
+      ["Labyrinth Wall Shadow", "SpellZone"],
+      ["Suijin", "SpellZone"],
+      ["Kazejin", "Removed"],
+      ["Gate Guardians Combined", "MonsterZone"],
+      ["Suijin", "Removed"],
+      ["Gate Guardian of Wind and Water", "MonsterZone"]
+    ],
+    "board": ["Gate Guardians Combined","Gate Guardian of Wind and Water"],
+    "spells": ["Labyrinth Wall Shadow"]
   }
 ]

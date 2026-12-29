@@ -421,9 +421,9 @@ internal static class GateGuardianChecks
         Resolve();
     }
 
-    private static void HeroOpening(int turn, bool heldWind = false)
+    private static void HeroOpening(int turn, bool heldWind = false, bool heldThunder = false)
     {
-        Start(turn, HeroLives, Wall, Ash, Imperm, heldWind ? Kazejin : Imperm);
+        Start(turn, HeroLives, Wall, heldThunder ? Sanga : Ash, Imperm, heldWind ? Kazejin : Imperm);
         ClientCard defender = heldWind ? Opponent(69247929, Zone.MonsterZone) : null;
         Menu();
         Activate(Hand(Wall));
@@ -465,8 +465,11 @@ internal static class GateGuardianChecks
         Link(wall, Wall * 16 + 1);
         duel.SolvingChainIndex = 1;
         ClientCard water = Offer(Suijin), thunder = Offer(Sanga);
-        ClientCard second = heldWind ? Pick(HintMsg.ToField, Hand(Kazejin), water, thunder)
-            : Pick(HintMsg.ToField, Offer(Kazejin), water, thunder);
+        var choices = new List<ClientCard> { water, thunder };
+        if (heldWind) choices.Insert(0, Hand(Kazejin));
+        else choices.Insert(0, Offer(Kazejin));
+        if (heldThunder) choices.Insert(0, Hand(Sanga));
+        ClientCard second = Pick(HintMsg.ToField, choices.ToArray());
         Check(second == (turn == 1 ? water : thunder), turn == 1
             ? "Going first, prefer a spell negate over a battle line"
             : "Going second at lower LP, choose Sanga for Thunder and Wind");
@@ -732,40 +735,41 @@ internal static class GateGuardianChecks
         Activate(Hand(HeroLives));
         Activate(Hand(Wall));
         Choose(Action.Activate, 1, "After Ash, keep the remaining 4000 LP and use the Wall plus Tank fallback");
-        Check(bot.LifePoints == 4000 && bot.Hand.Contains(Hand(HeroLives)) && bot.GetMonsterCount() == 0,
+        Check(bot.LifePoints == 4000 && bot.Hand.Count(c => c.Id == HeroLives) == 1 && bot.GetMonsterCount() == 0,
             "The negated cost stays paid and no Prisma appeared");
     }
 
     // Moving a single hand copy preserves a same-name reserve in hand or grave.
     // Combined can spend the reserve and leave both field names for Wind and Water.
-    private static void SparePiece(int source, int held, Zone other, bool reverse)
+    private static void SparePiece(int source, int held, Zone other, bool reverse, bool direct = false)
     {
         bool deploy = source == Deployment;
         int missing = held == Kazejin ? Suijin : Kazejin;
-        Start(1, deploy ? Prisma : HeroLives, source, Sanga, held, other == Zone.Hand ? held : other == Zone.Grave ? Foolish : Ash);
+        Start(other == Zone.Grave ? 3 : 1, deploy || direct ? Prisma : HeroLives, source, Sanga, held,
+            other == Zone.Hand ? held : Ash);
+        if (other == Zone.Grave)
+        {
+            Move(Offer(held), Zone.Grave);
+            duel.Fields[1].LifePoints = 4000; // No Riryoku conversion on this later turn.
+        }
         ClientCard prisma;
-        if (deploy)
+        if (deploy || direct)
         {
             Menu().SummonableCards.Add(Hand(Prisma));
-            Activate(Hand(Deployment));
-            Choose(Action.Summon, 0, "Take Prisma before Deployment");
+            Activate(Hand(source));
+            Choose(Action.Summon, 0, "Normal summon Prisma before " + Hand(source).Name);
             prisma = Move(Hand(Prisma), Zone.MonsterZone);
             Menu();
-            Activate(Hand(Deployment));
+            Activate(Hand(source));
             Activate(prisma, Prisma * 16);
             Choose(Action.Activate, 1, "Establish Prisma's name first");
         }
         else
         {
-            // Begin just after A Hero Lives and, in the mixed reserve case, Foolish Burial.
+            // Begin just after A Hero Lives. A graveyard reserve predates this turn.
             bot.LifePoints = 4000;
             Move(Hand(HeroLives), Zone.Grave);
             prisma = Move(Offer(Prisma), Zone.MonsterZone);
-            if (other == Zone.Grave)
-            {
-                Move(Hand(Foolish), Zone.Grave);
-                Move(Offer(held), Zone.Grave);
-            }
         }
         Link(prisma, Prisma * 16);
         Check(Pick(HintMsg.Confirm, Extra(WaterThunder), Extra(Combined)) == Extra(Combined), "Prisma reveals Combined");
@@ -779,7 +783,15 @@ internal static class GateGuardianChecks
         Resolve();
 
         ClientCard spell = Hand(source);
-        if (!deploy) Move(spell, Zone.SpellZone, 5);
+        if (!deploy)
+        {
+            Menu();
+            Special(Extra(Combined));
+            Activate(spell);
+            Choose(Action.Activate, 0, "Use Wall before consuming the reserve");
+            Link(Move(spell, Zone.SpellZone, 5));
+            Resolve();
+        }
         Menu();
         Activate(spell, deploy ? 0 : Wall * 16 + 1);
         Special(Extra(Combined));
@@ -812,6 +824,69 @@ internal static class GateGuardianChecks
         Special(Extra(WindWater));
         Choose(Action.SpSummon, 0, "Use the retained piece and renamed Prisma for Wind and Water");
         Materials(HintMsg.FusionMaterial, new[] { fieldPiece, prisma }, prisma, fieldPiece);
+    }
+
+    private static void NoWall()
+    {
+        Start(2, HeroLives, Kazejin, Sanga, Imperm, Ash, Prey);
+        Opponent(69247929, Zone.MonsterZone);
+        Menu();
+        Activate(Hand(HeroLives));
+        Choose(Action.Activate, 0, "One live Prisma can supply the last missing name");
+        ClientCard spell = Move(Hand(HeroLives), Zone.SpellZone);
+        Link(spell);
+        bot.LifePoints /= 2;
+        duel.SolvingChainIndex = 1;
+        ClientCard prisma = Offer(Prisma);
+        Check(Pick(HintMsg.SpSummon, prisma) == prisma, "Take the offered Prisma");
+        Move(prisma, Zone.MonsterZone);
+        Resolve();
+        Move(spell, Zone.Grave);
+        Menu();
+        Activate(prisma, Prisma * 16);
+        Choose(Action.Activate, 0, "Use Prisma without another placement offer");
+        Link(prisma, Prisma * 16);
+        Check(Pick(HintMsg.Confirm, Extra(ThunderWind), Extra(Combined)) == Extra(Combined),
+            "Reveal a fusion that lists Suijin");
+        ClientCard water = Offer(Suijin);
+        Check(Pick(HintMsg.ToGrave, Offer(Kazejin), Offer(Sanga), water) == water,
+            "With no Wall, supply Suijin instead of guessing at a future field placement");
+        Move(water, Zone.Grave);
+        Update(prisma, Query.Alias, Suijin);
+        Resolve();
+        Menu();
+        Special(Extra(Combined));
+        Choose(Action.SpSummon, 0, "Use the available Combined after the lone Prisma");
+        Materials(HintMsg.FusionMaterial, new[] { water, Hand(Kazejin), Hand(Sanga) }, prisma, Hand(Sanga), water, Hand(Kazejin));
+    }
+
+    private static void TankCompetes()
+    {
+        Start(2, Prisma, Wall, Tank, Sanga, Kazejin, Ash);
+        Opponent(69247929, Zone.MonsterZone);
+        Menu().SummonableCards.Add(Hand(Prisma));
+        Hand(Tank).ActionIndex[(int)Action.Summon] = 1;
+        duel.MainPhase.SummonableCards.Add(Hand(Tank));
+        Activate(Hand(Wall));
+        Choose(Action.Activate, 0, "With an opposing monster, establish Wall to enable Tank's destruction");
+        ClientCard wall = Move(Hand(Wall), Zone.SpellZone, 5);
+        Link(wall);
+        Resolve();
+        Menu().SummonableCards.Add(Hand(Prisma));
+        duel.MainPhase.SummonableCards.Add(Hand(Tank));
+        Activate(wall, Wall * 16 + 1);
+        Choose(Action.Activate, 0, "Resolve Wall's placement before committing the normal summon");
+        Link(wall, Wall * 16 + 1);
+        duel.SolvingChainIndex = 1;
+        ClientCard water = Offer(Suijin);
+        Check(Pick(HintMsg.ToField, Hand(Kazejin), Hand(Sanga), Offer(Sanga), water, Offer(Kazejin)) == water,
+            "Supply the unheld name with Wall");
+        Move(water, Zone.SpellZone);
+        Resolve();
+        Menu().SummonableCards.Add(Hand(Prisma));
+        duel.MainPhase.SummonableCards.Add(Hand(Tank));
+        Special(Extra(Combined));
+        Choose(Action.Summon, 1, "Preserve Tank's removal when both normal summons compete");
     }
 
     private static int Main(string[] args)
@@ -854,12 +929,24 @@ internal static class GateGuardianChecks
             PreserveLife();
             foreach (bool reverse in new[] { false, true })
             {
-                foreach (Zone other in new[] { Zone.Deck, Zone.Hand, Zone.Grave })
-                    SparePiece(Wall, Suijin, other, reverse);
                 foreach (int name in new[] { Kazejin, Suijin })
                 {
-                    SparePiece(Deployment, name, Zone.Deck, reverse);
-                    SparePiece(Deployment, name, Zone.Hand, reverse);
+                    foreach (Zone other in new[] { Zone.Deck, Zone.Hand, Zone.Grave })
+                    {
+                        SparePiece(Wall, name, other, reverse);
+                        SparePiece(Deployment, name, other, reverse);
+                    }
+                }
+            }
+            NoWall();
+            TankCompetes();
+            HeroOpening(2, true, true);
+            foreach (bool reverse in new[] { false, true })
+            {
+                foreach (int name in new[] { Kazejin, Suijin })
+                {
+                    SparePiece(Wall, name, Zone.Hand, reverse, true);
+                    SparePiece(Wall, name, Zone.Deck, reverse, true);
                 }
             }
             Console.WriteLine("Passed {0} GateGuardian checks.", checks);
