@@ -350,6 +350,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpSummon, CardId.Amatsu, () => UseMaterials(CardId.Camellia));
             AddExecutor(ExecutorType.Activate, CardId.Amatsu, () => Ready() && Respond());
             AddExecutor(ExecutorType.Activate, CardId.Nova, NovaEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Luminous, FuseBeforeNachster);
             AddExecutor(ExecutorType.Activate, CardId.Nachster, NachsterEffect);
             AddExecutor(ExecutorType.SpSummon, CardId.Infinity, () => Monster(CardId.Nova) && UseMaterials(CardId.Nova));
             AddExecutor(ExecutorType.Activate, CardId.Luminous, LuminousEffect);
@@ -1539,7 +1540,7 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
-        private bool CanReviveAfterCore()
+        private bool CanSummonAndReviveWithNachster()
         {
             // Reserve a second Main Monster Zone for Nachster's follow-up.
             return !usedNachsterRevival && !DefaultCheckWhetherCardIdIsNegated(CardId.Nachster)
@@ -1583,6 +1584,22 @@ namespace WindBot.Game.AI.Decks
                 && !usedHerz && Bot.HasInDeck(CardId.Core) && Bot.HasInDeck(CardId.Herz)
                 && Bot.HasInExtra(CardId.Rampage) && (Hand(CardId.Herz) || Hand(CardId.Dragon)
                     || Hand(CardId.Nachster) || Hand(CardId.Luminous));
+        }
+
+        private bool FuseBeforeNachster()
+        {
+            // Discarding Herz for an unsupported Nachster spends its retrieval
+            // before Rampage can send Core. Use Nachster as the material instead.
+            return Card.Location == CardLocation.MonsterZone && !AI.SelectingEffectYn && CurrentTiming == -1
+                && ActivateDescription == Util.GetStringId(CardId.Luminous, 1) && Ready() && !usedLuminousFusion
+                && Hand(CardId.Nachster) && Hand(CardId.Herz) && !CanSummonAndReviveWithNachster()
+                && RampageStarter() && DefaultCheckWhetherBotCanSearch()
+                && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck)
+                && !Enemy.HasInSpellZone((int)Enums.Floodgate.Necrovalley, true, true)
+                && !Enemy.HasInSpellZone(_CardId.SkillDrain, true, true)
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Rampage)
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Herz)
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Core);
         }
 
         private bool LuminousEffect()
@@ -1724,7 +1741,7 @@ namespace WindBot.Game.AI.Decks
                     || link.ActivateDescription != Util.GetStringId(CardId.Core, 1)
                     && !(link.ActivateDescription == -1 && link.ActivateLocation == CardLocation.Grave)) return null;
                 var offered = cards.Where(c => c.Location == CardLocation.Deck).ToList();
-                return CanReviveAfterCore()
+                return CanSummonAndReviveWithNachster()
                     ? Prefer(offered, min, max, CardId.Nachster, CardId.Luminous, CardId.Dragon)
                     : Prefer(offered, min, max, CardId.Luminous, CardId.Dragon, CardId.Nachster);
             }

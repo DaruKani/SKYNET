@@ -1221,6 +1221,76 @@ internal static class CyberDragonFusionChecks
             "The completed Fusion leaves no material preference for an unrelated prompt");
     }
 
+    private static ClientCard FusionOrDiscard(ClientCard luminous, bool reverse)
+    {
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        if (!reverse) OfferHandEffect(menu, Id.Nachster, Id.Nachster * 16);
+        if (luminous != null)
+        {
+            menu.ActivableIndexes.Add(menu.ActivableCards.Count);
+            menu.ActivableCards.Add(luminous);
+            menu.ActivableDescs.Add(Id.Luminous * 16 + 1);
+        }
+        if (reverse) OfferHandEffect(menu, Id.Nachster, Id.Nachster * 16);
+        MainPhaseAction action = ai.OnSelectIdleCmd(menu);
+        return action.Action == Action.Activate ? menu.ActivableCards[action.Index] : null;
+    }
+
+    private static void LuminousBeforeNachster(bool reverse)
+    {
+        Start(2, Id.Luminous, Id.Nachster, Id.Herz, Id.AshBlossomJoyousSpring, Id.InfiniteImpermanence, Id.EffectVeiler);
+        ClientCard luminous = LeaveHand(Id.Luminous, CardLocation.MonsterZone);
+        ClientCard nachster = bot.Hand.Single(c => c.Id == Id.Nachster);
+        ClientCard herz = bot.Hand.Single(c => c.Id == Id.Herz);
+        Check(FusionOrDiscard(luminous, reverse) == luminous && !ai.HaveSelectedCards(),
+            "Choose Luminous before a Nachster discard with no revival target" + (reverse ? " in reversed order" : ""));
+        BeginLink(luminous, Id.Luminous * 16 + 1);
+        duel.SolvingChainIndex = 1;
+        if (reverse)
+        {
+            duel.NegatedChainIndexList.Add(1);
+            ai.OnChainSolved(1);
+            FinishChain();
+            Check(FusionOrDiscard(null, false) == nachster,
+                "Use the remaining Nachster offer when the Luminous ignition was negated");
+            Check(ai.OnSelectCard(new[] { bot.Hand.Last(), herz }, 1, 1, HintMsg.Discard, false).Single() == herz,
+                "Commit the discard only after the Fusion failed");
+            return;
+        }
+        ClientCard rampage = bot.ExtraDeck.First(c => c.Id == Id.Rampage);
+        ClientCard dawn = bot.ExtraDeck.Single(c => c.Id == Id.Dawn);
+        Check(ai.OnSelectCard(new[] { dawn, rampage }, 1, 1, HintMsg.SpSummon, false).Single() == rampage
+            && ai.OnSelectCard(new[] { herz, nachster }, 1, 1, HintMsg.FusionMaterial, false).Single() == nachster
+            && ai.OnSelectCard(new[] { herz }, 0, 1, HintMsg.FusionMaterial, true).Count == 0,
+            "Fuse with Nachster and save Herz for the Core recovery");
+        ai.OnChainSolved(1);
+        FinishChain();
+    }
+
+    private static void NachsterRevival(int discard)
+    {
+        Start(2, Id.Luminous, Id.Nachster, discard, Id.AshBlossomJoyousSpring, Id.InfiniteImpermanence,
+            discard == Id.Herz ? Id.Dragon : Id.EffectVeiler);
+        ClientCard luminous = LeaveHand(Id.Luminous, CardLocation.MonsterZone);
+        ClientCard target = discard == Id.Herz ? LeaveHand(Id.Dragon, CardLocation.Grave) : null;
+        ClientCard nachster = bot.Hand.Single(c => c.Id == Id.Nachster);
+        ClientCard cost = bot.Hand.Single(c => c.Id == discard);
+        Check(FusionOrDiscard(luminous, true) == nachster
+            && ai.OnSelectCard(new[] { bot.Hand.First(c => c.Id == Id.AshBlossomJoyousSpring), cost },
+                1, 1, HintMsg.Discard, false).Single() == cost,
+            "Keep Nachster's live revival when discarding " + cost.Name);
+        LeaveHand(discard, CardLocation.Grave);
+        BeginLink(nachster, Id.Nachster * 16);
+        duel.SolvingChainIndex = 1;
+        LeaveHand(Id.Nachster, CardLocation.MonsterZone, 1);
+        ai.OnChainSolved(1);
+        FinishChain();
+        target = target ?? cost;
+        Check(ai.OnSelectEffectYn(nachster, Id.Nachster * 16 + 1)
+            && ai.OnSelectCard(new[] { target }, 1, 1, HintMsg.SpSummon, false).Single() == target && !ai.HaveSelectedCards(),
+            "Select the available 2100 ATK Machine after paying Nachster's cost");
+    }
+
     private static void BudgetChecks()
     {
         Start(1, Id.Future, Id.Core);
@@ -1319,6 +1389,11 @@ internal static class CyberDragonFusionChecks
         LuminousMaterials(0);
         LuminousMaterials(2);
         LuminousMaterials(3);
+        LuminousBeforeNachster(false);
+        LuminousBeforeNachster(true);
+        NachsterRevival(Id.Dragon);
+        NachsterRevival(Id.Luminous);
+        NachsterRevival(Id.Herz);
         BudgetChecks();
         Console.WriteLine("Passed {0} CyberDragonFusion checks.", checks);
         return 0;

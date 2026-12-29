@@ -708,5 +708,49 @@
     "spells": [
       "Future Fusion Nova"
     ]
+  },
+  {
+    "name": "Luminous before a stranded Nachster",
+    "hand": [
+      "Cyber Dragon, the Luminous Mech Dragon",
+      "Cyber Dragon Nachster",
+      "Cyber Dragon Herz",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence"
+    ],
+    "moves": [
+      ["Cyber Dragon, the Luminous Mech Dragon", "MonsterZone"],
+      ["Cyber Dragon Nachster", "Grave"],
+      ["Cyber Dragon, the Luminous Mech Dragon", "Grave"],
+      ["Chimeratech Rampage Dragon", "MonsterZone"],
+      ["Cyber Dragon Herz", "Grave"],
+      ["Cyber Dragon Core", "Grave"],
+      ["Cyber Dragon Core", "Hand"],
+      ["Cyber Dragon Core", "MonsterZone"],
+      ["Cyberdark Realm", "SpellZone"],
+      ["Cyberdark Chimera", "MonsterZone"],
+      ["Clockwork Knight", "MonsterZone"],
+      ["Clockwork Night", "Grave"],
+      ["Power Bond", "Hand"],
+      ["S:P Little Knight", "MonsterZone"],
+      ["Cyber Dragon Nachster", "Grave"],
+      ["Cyberdark Wurm", "MonsterZone"],
+      ["Clockwork Night", "Removed"],
+      ["Therion \"King\" Regulus", "MonsterZone"],
+      ["Cyber Dragon Herz", "SpellZone"],
+      ["Cyber Dragon Nova", "MonsterZone"],
+      ["Cyber Dragon Nachster", "MonsterZone"],
+      ["Chimeratech Rampage Dragon", "MonsterZone"],
+      ["Cyber Dragon Infinity", "MonsterZone"]
+    ],
+    "board": [
+      "Chimeratech Rampage Dragon",
+      "Cyber Dragon Infinity",
+      "Therion \"King\" Regulus",
+      "S:P Little Knight"
+    ],
+    "spells": [
+      "Cyber Dragon Herz"
+    ]
   }
 ]
