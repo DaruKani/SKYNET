@@ -738,6 +738,19 @@ namespace WindBot.Game.AI.Decks
         {
             Materials state = Observe();
             int missing = Trio & ~state.All;
+            // A second copy can pay for an already offered Combined without
+            // breaking up Kazejin and Suijin on the field. Recheck the actual
+            // offers after resolution, since the recovery can be interrupted.
+            if (missing == 0 && (state.Field & (Wind | Water)) == (Wind | Water)
+                && (state.Reserve == (Thunder | Wind) || state.Reserve == (Thunder | Water))
+                && Duel.Player == 0 && (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2)
+                && Duel.CurrentChain.Count == 0 && CurrentTiming == -1 && Duel.MainPhase != null
+                && Duel.MainPhase.ActivableCards.Contains(Card) && Bot.HasInExtra(CardId.WindWater)
+                && Duel.MainPhase.SpecialSummonableCards.Any(c => c.Controller == 0
+                    && c.Location == CardLocation.Extra && c.IsCode(CardId.Combined))
+                && CanBanish() && !CanFinish() && Util.GetBotAvailZonesFromExtraDeck(CardType.Fusion) != 0
+                && !Bot.HasInSpellZone(CardId.Necrovalley, true, true) && !Enemy.HasInSpellZone(CardId.Necrovalley, true, true))
+                missing = Trio & ~state.Reserve;
             return (missing & state.Removed) != 0 || DefaultCheckWhetherBotCanSearch()
                 && Pieces.Any(id => (NameBit(id) & missing) != 0 && Bot.HasInDeck(id));
         }

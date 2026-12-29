@@ -2432,6 +2432,92 @@ internal static class GateGuardianChecks
             "Stop Branded in Red before it can enable the next Fusion");
     }
 
+    // If all three names are present but one is only on the field, an
+    // extra hand copy can pay for Combined and leave an intact second pair.
+    private static void ReservePair(int missing, int source, string state, bool reverse)
+    {
+        int held = missing == Kazejin ? Suijin : Kazejin;
+        int outside = missing == Sanga ? Suijin : Sanga;
+        int pair = missing == Sanga ? ThunderWind : WindWater;
+        Start(3, outside, held);
+        ClientCard first = Hand(outside);
+        ClientCard second = Hand(held);
+        if (state == "grave") Move(first, Zone.Grave);
+        ClientCard duplicate = state == "single" ? null : Move(Offer(held), Zone.SpellZone);
+        ClientCard required = Move(Offer(missing), Zone.SpellZone, 1);
+        ClientCard spell = Move(Offer(source), Zone.Grave);
+        if (state == "complete") Move(Offer(missing), Zone.Hand);
+        if (state == "empty") Move(Offer(missing), Zone.Removed).Position = (int)CardPosition.FaceDownDefence;
+        bool droll = state == "Droll" || state == "blocked";
+        ClientCard banished = null;
+        if (droll)
+        {
+            banished = Move(Offer(outside), Zone.Removed);
+            ClientCard pot = Move(Offer(Pot), Zone.SpellZone, 2);
+            Link(pot);
+            duel.SolvingChainIndex = 1;
+            Move(Offer(Ash), Zone.Hand);
+            Move(Offer(Imperm), Zone.Hand);
+            Resolve();
+            Move(pot, Zone.Grave);
+            Link(Opponent(94145021, Zone.Grave)); // Droll & Lock Bird
+            Resolve();
+        }
+        ClientCard wanted = state == "Droll" || state == "removed" ? Move(Offer(missing), Zone.Removed) : null;
+        Menu();
+        int description = source == DarkElement ? 0 : source * 16 + 1;
+        Activate(spell, description);
+        if (state != "not offered") Special(Extra(Combined));
+        if (duplicate != null) Special(Extra(pair));
+        if (state == "chain")
+        {
+            Link(Opponent(23434538, Zone.Grave));
+            Check(ai.OnSelectChain(new[] { spell }, new[] { description }, new bool[1]) == -1
+                && !ai.HaveSelectedCards(), "A stale idle summon offer cannot start this plan during a chain");
+            return;
+        }
+        if (state == "complete" || state == "empty" || state == "single" || state == "blocked"
+            || state == "other pair" || state == "not offered")
+        {
+            Choose(Action.SpSummon, 0, "Keep the graveyard recovery when it cannot save a pair (" + state + ")");
+            return;
+        }
+        Choose(Action.Activate, 0, "Recover before paying a field-only name for Combined (" + state + ")");
+        Link(spell, description);
+        Move(spell, Zone.Removed);
+        if (state == "Ash")
+        {
+            Link(Opponent(Ash, Zone.Grave));
+            duel.SolvingChainIndex = 2;
+            duel.NegatedChainIndexList.Add(1);
+            ai.OnChainSolved(2);
+            Resolve();
+            Menu();
+            Special(Extra(Combined), Extra(pair));
+            Choose(Action.SpSummon, 0, "After Ash negates recovery the field copy must still pay");
+            Materials(HintMsg.FusionMaterial, new[] { first, second, required }, required, first, second, duplicate);
+            return;
+        }
+        duel.SolvingChainIndex = 1;
+        if (wanted == null) wanted = Offer(missing);
+        ClientCard[] choices = { droll ? banished : Offer(outside), wanted };
+        if (reverse) Array.Reverse(choices);
+        Check(Pick(HintMsg.AddToHand, choices) == wanted, "Retrieve the complementary copy from " + wanted.Location);
+        Move(wanted, Zone.Hand);
+        Resolve();
+        Menu();
+        Special(Extra(pair), Extra(Combined));
+        Choose(Action.SpSummon, 1, "Use three reserve names while keeping the pair");
+        ClientCard[] costs = { first, second, wanted };
+        Materials(HintMsg.FusionMaterial, costs, required, duplicate, first, second, wanted);
+        foreach (ClientCard cost in costs) Move(cost, Zone.Removed);
+        Move(Extra(Combined), Zone.MonsterZone);
+        Menu();
+        Special(Extra(pair));
+        Choose(Action.SpSummon, 0, "A second Guardian is still offered after Combined");
+        Materials(HintMsg.FusionMaterial, new[] { required, duplicate }, duplicate, required);
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -2628,6 +2714,18 @@ internal static class GateGuardianChecks
             {
                 TankMirrorjade(state, false);
                 TankMirrorjade(state, true);
+            }
+            ReservePair(Sanga, Prey, "other pair", false);
+            foreach (string state in new[] { "complete", "empty", "single", "blocked", "not offered", "chain",
+                "Deck", "grave", "removed", "Droll", "Ash" })
+            {
+                ReservePair(Suijin, Prey, state, false);
+                ReservePair(Kazejin, Prey, state, true);
+            }
+            foreach (int source in new[] { DoubleAttack, Riryoku, DarkElement })
+            {
+                ReservePair(Suijin, source, "Deck", true);
+                ReservePair(Kazejin, source, "Droll", false);
             }
             Console.WriteLine("Passed {0} GateGuardian checks.", checks);
             return 0;
