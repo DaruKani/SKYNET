@@ -1356,6 +1356,69 @@ internal sealed class KairyuShinChecks
         Check(choice == (expected ? 0 : -1), label);
     }
 
+    private void ThreatenBackrow(int id, ClientCard target, int slot)
+    {
+        var enemy = _duel.Fields[1];
+        var threat = Card(id, CardLocation.SpellZone, 1);
+        threat.Sequence = slot;
+        enemy.SpellZone[slot] = threat;
+        Chain(threat);
+        if (id == Cyclone) enemy.LifePoints -= 1000;
+        else enemy.Graveyard.Add(Card(Ash, CardLocation.Grave, 1));
+        _duel.CurrentChainInfo.Last().Targets.Add(target);
+        _duel.ChainTargets.Add(target);
+    }
+
+    private void BackrowResponse(int cycloneTarget, int breakTarget, bool reefOffered = false, bool reverse = false)
+    {
+        _duel.Player = 1;
+        _duel.Turn = 4;
+        _duel.Phase = DuelPhase.BattleStart;
+        Bot.LifePoints = breakTarget == 0 ? 3000 : 8000;
+        _duel.Fields[1].LifePoints = 8000;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        Opponent(89631139, 0);
+        var warrior = Place(43797906, CardLocation.MonsterZone);
+        typeof(ClientCard).GetProperty("Attack").SetValue(warrior, 2100);
+        var ocean = Place(Ocean, CardLocation.SpellZone, 5);
+        var trap = Place(Stealth, CardLocation.SpellZone);
+        var offers = new List<ClientCard> { trap };
+        var descs = new List<int> { Stealth * 16 + 1 };
+        ClientCard reef = null, sea = null;
+        if (reefOffered)
+        {
+            reef = Place(Reef, CardLocation.SpellZone, 1);
+            reef.Position = (int)CardPosition.FaceDownDefence;
+            offers.Insert(reverse ? 0 : 1, reef);
+            descs.Insert(reverse ? 0 : 1, 0);
+            if (reverse) sea = Place(SeaII, CardLocation.SpellZone, 2);
+        }
+        var destroy = breakTarget == Ocean ? ocean : trap;
+        if (reverse && breakTarget != 0) ThreatenBackrow(4178474, destroy, 1);
+        if (cycloneTarget != 0) ThreatenBackrow(Cyclone, cycloneTarget == Ocean ? ocean : trap, 0);
+        if (!reverse && breakTarget != 0) ThreatenBackrow(4178474, destroy, 1);
+        int choice = _ai.OnSelectChain(offers, descs, offers.Select(c => false).ToArray(), 0);
+        string label = " with Cyclone on " + cycloneTarget + ", Break on " + breakTarget + ", reversed " + reverse;
+        if (breakTarget != 0 && breakTarget != cycloneTarget)
+        {
+            Check(choice == offers.IndexOf(trap), "protect a distinct destruction target" + label);
+            Chain(trap, Stealth * 16 + 1);
+            Check(Pick(HintMsg.Remove, warrior) == warrior, "pay with the offered Warrior" + label);
+        }
+        else if (reefOffered)
+        {
+            Check(choice == offers.IndexOf(reef), "use Reef before Cyclone banishes Ocean" + label);
+            reef.Position = (int)CardPosition.FaceUpAttack;
+            Chain(reef);
+            var payments = sea == null ? new[] { ocean } : new[] { sea, ocean };
+            Check(Pick(HintMsg.ToGrave, payments) == ocean && !_ai.HaveSelectedCards(),
+                "send the targeted Ocean and retain the blocker" + label);
+        }
+        else
+            Check(choice == -1 && !_ai.HaveSelectedCards(), "hold Stealth against banishment" + label);
+    }
+
     private void BreakDuringKraken(int targetId, bool spare = true, bool reverse = false, bool negated = false,
         int life = 5600, bool second = false, bool covered = false)
     {
@@ -1570,6 +1633,14 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().SeaIIBlocker(Giga, 2500, true);
         new KairyuShinChecks().SeaIIBlocker(Giga, 2500, true, valley: true, graveKraken: true);
         new KairyuShinChecks().SeaIIBlocker(0, 2500, false, valley: true, graveKraken: true);
+        new KairyuShinChecks().BackrowResponse(0, Ocean);
+        new KairyuShinChecks().BackrowResponse(Ocean, Stealth);
+        new KairyuShinChecks().BackrowResponse(Stealth, Ocean, reverse: true);
+        new KairyuShinChecks().BackrowResponse(Ocean, 0);
+        new KairyuShinChecks().BackrowResponse(Stealth, 0);
+        new KairyuShinChecks().BackrowResponse(Ocean, Ocean);
+        new KairyuShinChecks().BackrowResponse(Ocean, 0, reefOffered: true);
+        new KairyuShinChecks().BackrowResponse(Ocean, 0, reefOffered: true, reverse: true);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }

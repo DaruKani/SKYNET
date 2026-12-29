@@ -1285,7 +1285,7 @@ namespace WindBot.Game.AI.Decks
                             }
                             // Stealth also shields face-up backrow on resolution.
                             // Let a direct threat to a WATER take priority if both are in the chain.
-                            if (rescue == null && Bot.GetSpells().Any(c => reply.Targets.Contains(c)
+                            if (rescue == null && Bot.GetSpells().Any(c => reply.Targets.Contains(c) && !CycloneTargets(c)
                                 && (IsUmi(c) || (c.IsFaceup() && c.IsCode(CardId.StealthAttack)))))
                                 rescue = Bot.GetFaceupMonsters().Where(c => c != link.RelatedCard
                                     && c.HasAttribute(CardAttribute.Water))
@@ -1337,7 +1337,16 @@ namespace WindBot.Game.AI.Decks
             if (SaveRevival() || SaveDefender())
                 return true;
             return Respond() && (Bot.GetFaceupMonsters().Any(c => c.HasAttribute(CardAttribute.Water)
-                && DefaultOnBecomeTarget(c)) || Bot.GetSpells().Any(c => c.IsFaceup() && DefaultOnBecomeTarget(c)));
+                && DefaultOnBecomeTarget(c)) || Bot.GetSpells().Any(c => c.IsFaceup()
+                    && DefaultOnBecomeTarget(c) && !CycloneTargets(c)));
+        }
+
+        private bool CycloneTargets(ClientCard card)
+        {
+            // Stealth prevents destruction only. A different target in the same chain may still need it.
+            return Duel.CurrentChainInfo.Where((link, index) => link.ActivatePlayer == 1
+                && link.IsActivateCode(_CardId.CosmicCyclone) && !Duel.NegatedChainIndexList.Contains(index + 1))
+                .Any(link => link.Targets.Contains(card));
         }
 
         private bool SaveRevival()
