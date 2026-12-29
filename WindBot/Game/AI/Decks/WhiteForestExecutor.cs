@@ -603,7 +603,9 @@ namespace WindBot.Game.AI.Decks
                     if (id == CardId.Rciela && s.Fresh(id) && s.Search && !s.SkillDrain && s.HasCost)
                     {
                         bool revive = b.Id == CardId.Astellar || s.Grave.Contains(CardId.Astellar);
-                        int best = FirstAvailable(s, CardId.Woes, CardId.Tales, CardId.AzaminaElzette);
+                        int best = a.Id == CardId.Rucia && b.Id == CardId.Astellar && s.Fresh(CardId.Astellar)
+                            && s.Fresh(CardId.Tales) && !s.Access(CardId.Tales) && s.Deck.Contains(CardId.Tales)
+                            ? CardId.Tales : FirstAvailable(s, CardId.Woes, CardId.Tales, CardId.AzaminaElzette);
                         int extension = FirstAvailable(s, CardId.Elzette, CardId.AzaminaElzette, CardId.Diabellze);
                         if (s.Activated.Contains(CardId.Elzette))
                             extension = FirstAvailable(s, CardId.Diabellze, CardId.AzaminaElzette);
@@ -631,7 +633,7 @@ namespace WindBot.Game.AI.Decks
                 {
                     if (!s.Deck.Contains(id) || s.Has(id) || s.Hand.Contains(id) || !s.Fresh(id)
                         || !s.Normal && id == CardId.Astellar || id == CardId.Diabellze && !s.HasCost
-                        || id == CardId.Rucia && !caster && !two)
+                        || id == CardId.Rucia && !caster && !two && !(s.Normal && s.Hand.Contains(CardId.Astellar)))
                         continue;
                     Step step = Activate(CardId.Witch, CardLocation.Hand, -1);
                     step.Target = id;
@@ -1165,6 +1167,22 @@ namespace WindBot.Game.AI.Decks
             if (id == CardId.Filia && play.FiliaMode == 1152 && s.Battle && s.EnemyMonsters == 1
                 && s.DefendingAttack >= 0 && s.Definitions[play.Target].Attack - s.DefendingAttack >= s.EnemyLife)
                 return play.Target == CardId.Vengeance ? 3500 : 3000;
+            // With Witch as the only payment, get a tuner before committing
+            // Astellar. Rucia can recycle Rciela if its search is targeted.
+            if (!s.Battle && s.EnemyCards == 0 && !s.Maxx && !s.Fuwalos && !s.Purulia && !s.Nyalus
+                && s.Search && !s.NoSpecial && !s.GraveLock && !s.BanishMonsters && !s.SkillDrain
+                && s.Fresh(CardId.Astellar) && s.Fresh(CardId.Rciela) && s.Extra.Contains(CardId.Rciela)
+                && s.Access(CardId.Witch) && Payments(s, CardId.Rciela).SequenceEqual(new[] { CardId.Witch }))
+            {
+                if (id == CardId.Witch && play.Target == CardId.Rucia && s.Normal && s.Field.Count == 0
+                    && s.Hand.Contains(CardId.Astellar) && !s.Hand.Contains(CardId.Silvy))
+                    return 75;
+                if (id == CardId.Rucia && play.From == CardLocation.Hand && s.Live(CardId.Astellar))
+                    return 65;
+                if (id == CardId.Rciela && play.Target == CardId.Tales && play.Payment == CardId.Witch
+                    && s.Live(CardId.Astellar) && s.Live(CardId.Rucia))
+                    return 65;
+            }
             if (id == CardId.Witch && play.From == CardLocation.Hand)
             {
                 if (s.Has(CardId.Silvy) && play.Target == CardId.AzaminaElzette)

@@ -1587,6 +1587,55 @@ internal static class WhiteForestChecks
         }
     }
 
+    private static void SecureTunerBeforePayment()
+    {
+        foreach (bool reversed in new[] { false, true })
+        {
+            Start();
+            DrawHand(Witch, Astellar, AshBlossomJoyousSpring, MaxxC, EffectVeiler);
+            var main = Idle();
+            var witch = bot.Hand[0];
+            var astellar = bot.Hand[1];
+            OfferNormal(main, astellar);
+            OfferActivation(main, witch, 0);
+            Check(ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.Activate,
+                "search a tuner before exposing the only spell to an Astellar negate");
+            bot.Hand.Remove(witch);
+            witch.Location = CardLocation.SpellZone;
+            witch.Sequence = 5;
+            bot.SpellZone[5] = witch;
+            ai.OnMove(witch, 0, (int)CardLocation.Hand, 0, (int)CardLocation.SpellZone);
+            Chain(witch, 0);
+            duel.SolvingChainIndex = 1;
+            var offers = ForestDeckOffer(Elzette, Silvy, Astellar, Diabellze, AzaminaElzette, Rucia);
+            if (reversed)
+                Array.Reverse(offers);
+            var rucia = Select(HintMsg.AddToHand, 1, 1, offers).Single();
+            Check(rucia.Id == Rucia, "Rucia can summon alongside Astellar without a payment");
+            rucia.Location = CardLocation.Hand;
+            bot.Hand.Add(rucia);
+            ai.OnMove(rucia, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
+            Finish();
+            bot.Hand.Remove(astellar);
+            bot.MonsterZone[0] = astellar = Card(Astellar, CardLocation.MonsterZone);
+            ai.OnMove(astellar, 0, (int)CardLocation.Hand, 0, (int)CardLocation.MonsterZone);
+            duel.LastSummonPlayer = 0;
+            ai.OnSummoning();
+            main = Idle();
+            OfferActivation(main, astellar, Astellar * 16);
+            OfferActivation(main, rucia, Rucia * 16);
+            var move = ai.OnSelectIdleCmd(main);
+            Check(move.Action == MainPhaseAction.MainAction.Activate && main.ActivableCards[move.Index] == rucia,
+                "Rucia first keeps Astellar available after the Synchro");
+            Chain(rucia, 0);
+            duel.SolvingChainIndex = 1;
+            bot.Hand.Remove(rucia);
+            WoesSummon(Rucia, 1, CardLocation.Hand);
+            Finish();
+            Check(Special(TriEdge, Silvera, Rciela) == Rciela, "combine Astellar and Rucia into Rciela");
+        }
+    }
+
     private static void ResetMorrianAfterRemoval()
     {
         foreach (int spell in new[] { 18144506, 19613556, 60600126 })
@@ -2068,6 +2117,7 @@ internal static class WhiteForestChecks
             RecheckWoesAfterRecruitment();
             WoesFollowUp();
             WaitForFirstSilvera();
+            SecureTunerBeforePayment();
             ResetMorrianAfterRemoval();
             WaitForBaronneOnWipe();
             WoesUnderRemoval();
