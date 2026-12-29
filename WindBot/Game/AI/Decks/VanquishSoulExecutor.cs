@@ -162,6 +162,7 @@ namespace WindBot.Game.AI.Decks
             public Dictionary<int, int> Attributes;
             public bool Normal, Razen, Mad, Start, Stake, Sue, Recruit, Rock, Pantera, Jiao, JiaoSearch, Borger;
             public bool CanLink, ToGrave, CanSearch, CanDraw, CanBurn, Maxx, Fuwalos, ActiveStart, Snow, Battle;
+            public bool PrepareSnow;
             public int Free, Spells, Summons, Exposure, Borrowed, Power, OpposingPower, Enemies, EnemyLP, Backrow;
             public int DrawChances, Burn;
 
@@ -287,6 +288,7 @@ namespace WindBot.Game.AI.Decks
                 Fuwalos = enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos),
                 ActiveStart = Field(CardId.Start),
                 Snow = Bot.HasInSpellZone(CardId.Snow),
+                PrepareSnow = CanPrepareSnow(),
                 Free = Bot.MonsterZone.Take(5).Count(c => c == null),
                 Spells = Bot.SpellZone.Take(5).Count(c => c == null),
                 Summons = summons,
@@ -311,7 +313,11 @@ namespace WindBot.Game.AI.Decks
             if (id == CardId.Razen && !p.Razen && p.CanSearch)
             {
                 p.Razen = true;
-                if (p.Maxx && !p.Battle)
+                int partner = SnowPartner(p.Reveals(CardAttribute.Dark) > 0, p.Reveals(CardAttribute.Earth) > 0);
+                if (p.PrepareSnow && p.CanLink && p.ToGrave && !p.Rock && p.Reveals(CardAttribute.Fire) == 0
+                    && p.Deck.Contains(partner))
+                    p.Add(partner);
+                else if (p.Maxx && !p.Battle)
                     p.Add(p.Hand.Contains(CardId.Sue) || p.Hand.Contains(CardId.Jiao)
                         ? CardId.Borger : CardId.Sue, CardId.Borger, CardId.Mad);
                 else if ((p.Hand.Contains(CardId.Stake) && !p.Stake && !p.Mad && p.Deck.Contains(CardId.Mad)
@@ -1202,7 +1208,10 @@ namespace WindBot.Game.AI.Decks
         {
             if (Field(CardId.Rock)) return false;
             if (MaxxActive && Field(CardId.Mad) && !Field(CardId.Razen) && Field(CardId.Start)) return false;
-            bool needFire = (Hand(CardId.Sue) || Field(CardId.Sue)) && RevealCount(CardAttribute.Fire) == 0
+            bool snowFire = RevealCount(CardAttribute.Fire) == 0 && RevealCount(CardAttribute.Dark) > 0
+                && RevealCount(CardAttribute.Earth) > 0 && CanPrepareSnow()
+                && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone);
+            bool needFire = snowFire || (Hand(CardId.Sue) || Field(CardId.Sue)) && RevealCount(CardAttribute.Fire) == 0
                 && RevealCount(CardAttribute.Dark) > 0 && !usedRecruit;
             ClientCard starter = Bot.GetFaceupMonsters().Where(c => Starters.Contains(c.Id) || c == borrowed
                 || c.Id == CardId.Sue && FuwalosActive && Field(CardId.Mad) && usedRecruit)
@@ -1211,8 +1220,8 @@ namespace WindBot.Game.AI.Decks
                 .ThenByDescending(c => c == borrowed || c.Id == CardId.Sue)
                 .ThenByDescending(c => c.Id == CardId.Razen).FirstOrDefault();
             if (starter == null) return false;
-            if (!Hand(CardId.Sue) && !Field(CardId.Jiao) && !Hand(CardId.Borger)
-                && !Util.IsTurn1OrMain2() && !starter.IsDisabled())
+            if (!(snowFire && starter.Id == CardId.Razen) && !Hand(CardId.Sue)
+                && !Field(CardId.Jiao) && !Hand(CardId.Borger) && !Util.IsTurn1OrMain2() && !starter.IsDisabled())
             {
                 // With the normal summon spent, Rock can still put Start's Razen
                 // into play. The existing battle check takes immediate lethal first.
@@ -1238,9 +1247,34 @@ namespace WindBot.Game.AI.Decks
             return Planned(starter);
         }
 
+        private bool SnowEnabled(ClientCard snow)
+        {
+            return !DefaultCheckWhetherCardIsNegated(snow) && !DefaultCheckWhetherSpellActivateWillBeNegated(snow)
+                && !Enemy.HasInSpellZone(_CardId.RoyalDecreel, true, true)
+                && !Bot.HasInSpellZone(_CardId.RoyalDecreel, true, true)
+                && !Enemy.HasInMonstersZone(CardId.Jinzo, notDisabled: true, faceUp: true)
+                && !Bot.HasInMonstersZone(CardId.Jinzo, notDisabled: true, faceUp: true);
+        }
+
         private bool SnowSet()
         {
-            return Bot.SpellZone.Take(5).Any(c => c != null && c.Id == CardId.Snow && c.IsFacedown());
+            return Bot.SpellZone.Take(5).Any(c => c != null && c.Id == CardId.Snow && c.IsFacedown() && SnowEnabled(c));
+        }
+
+        private static int SnowPartner(bool dark, bool earth)
+        {
+            if (dark == earth) return 0;
+            return dark ? CardId.Caesar : CardId.Borger;
+        }
+
+        private bool CanPrepareSnow()
+        {
+            return Duel.Player == 0 && (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2)
+                && SnowSet() && !MaxxActive && !usedRock && CanInflictEffectDamage()
+                && (Enemy.GetMonsterCount() >= 2 || Enemy.GetFaceupMonsters().Any(c => c.Attack >= 2400))
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Rock)
+                && !Enemy.HasInSpellZone(_CardId.SkillDrain, true, true)
+                && !Bot.HasInSpellZone(_CardId.SkillDrain, true, true);
         }
 
         private bool MissingReveal(ClientCard card)
@@ -1325,10 +1359,7 @@ namespace WindBot.Game.AI.Decks
         {
             int types = Bot.Hand.Where(c => c.HasAttribute(CardAttribute.Fire | CardAttribute.Dark | CardAttribute.Earth))
                 .Select(c => c.Attribute).Distinct().Count();
-            if (types == 0 || !Ready() || DefaultCheckWhetherSpellActivateWillBeNegated(Card)
-                || Enemy.HasInSpellZone(_CardId.RoyalDecreel, true, true) || Bot.HasInSpellZone(_CardId.RoyalDecreel, true, true)
-                || Enemy.HasInMonstersZone(CardId.Jinzo, notDisabled: true, faceUp: true)
-                || Bot.HasInMonstersZone(CardId.Jinzo, notDisabled: true, faceUp: true)) return false;
+            if (types == 0 || !SnowEnabled(Card)) return false;
 
             // Both the summon and wipe need positive damage. Two reveals still
             // protect a threatened fighter even when the damage becomes zero.
@@ -1566,6 +1597,20 @@ namespace WindBot.Game.AI.Decks
                     return Prefer(cards, min, max, Hand(CardId.Sue) || Hand(CardId.Jiao)
                         ? CardId.Borger : CardId.Sue, CardId.Borger, CardId.Mad);
                 int fires = RevealCount(CardAttribute.Fire);
+                // Rock returns Razen for FIRE. Search the other missing attribute
+                // without having to summon the card that supplies it.
+                if (fires == 0 && CanPrepareSnow() && !Field(CardId.Rock) && Bot.HasInExtra(CardId.Rock)
+                    && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone)
+                    && Bot.GetFaceupMonsters().Any(c => c.Id == CardId.Razen
+                        && Util.GetBotAvailZonesFromExtraDeck(c, CardType.Link) != 0))
+                {
+                    int partner = SnowPartner(RevealCount(CardAttribute.Dark) > 0, RevealCount(CardAttribute.Earth) > 0);
+                    if (partner != 0)
+                    {
+                        var pick = Prefer(cards, min, max, partner);
+                        if (pick != null) return pick;
+                    }
+                }
                 if (fires == 0 && RevealCount(CardAttribute.Dark) == 0 && (Field(CardId.Start) && !usedStart
                     || Bot.HasInHandOrInSpellZone(CardId.Stake) && !usedStake && !usedMad && Bot.HasInDeck(CardId.Mad)))
                     return Prefer(cards, min, max, CardId.Borger, CardId.Sue, CardId.Mad);

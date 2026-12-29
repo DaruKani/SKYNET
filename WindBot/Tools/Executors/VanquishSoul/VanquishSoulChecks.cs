@@ -844,6 +844,66 @@ internal static class VanquishSoulChecks
         Check(f.Offer(f.Duel.Fields[0].SpellZone[0], 0) < 0, "Never pay the last 500 LP for Continue");
     }
 
+    private static void RazenAfterContinue(int recovered, bool spareSnow, bool reverse)
+    {
+        // Continue has recovered the only DARK or EARTH. Only now has the next draw revealed Razen.
+        var f = new Fixture(recovered, Id.HarpiesFeatherDuster);
+        f.Duel.Fields[0].LifePoints = 1500;
+        f.Duel.Fields[1].LifePoints = 7600;
+        f.Put(Id.Continue, CardLocation.Grave);
+        f.Put(Id.Snow, CardLocation.Grave);
+        ClientCard snow = null;
+        if (spareSnow)
+        {
+            snow = f.Put(Id.Snow, CardLocation.SpellZone);
+            snow.Position = (int)CardPosition.FaceDownDefence;
+        }
+        for (int i = 0; i < 3; i++)
+            f.Put(89631139, CardLocation.MonsterZone, i, 1);
+        f.Duel.LastSummonPlayer = 0;
+        f.AI.OnSummoning();
+        ClientCard razen = f.Put(Id.Razen, CardLocation.MonsterZone);
+        f.Begin(razen, Id.Razen * 16);
+        f.Duel.SolvingChainIndex = 1;
+        var search = new[] { Id.Sue, Id.Borger, Id.Caesar, Id.Jiao, Id.Mad }
+            .Select((id, i) => new ClientCard(id, CardLocation.Deck, i, 0) { Controller = 0 }).ToArray();
+        if (reverse) Array.Reverse(search);
+        int wanted = !spareSnow ? Id.Sue : recovered == Id.Caesar ? Id.Borger : Id.Caesar;
+        Check(f.AI.OnSelectCard(search, 1, 1, HintMsg.AddToHand, false).Single().Id == wanted,
+            "Search the missing color for the set Snow Devil and keep Sue's route without it");
+        if (!spareSnow) return;
+        f.Put(wanted, CardLocation.Hand);
+        f.AI.OnChainSolved(1);
+        f.End();
+
+        var menu = f.Duel.MainPhase = new MainPhase { CanBattlePhase = true, CanEndPhase = true };
+        var rock = f.Duel.Fields[0].ExtraDeck.First(c => c.Id == Id.Rock);
+        rock.ActionIndex[(int)Action.SpSummon] = 0;
+        menu.SpecialSummonableCards.Add(rock);
+        Check(f.AI.OnSelectIdleCmd(menu).Action == Action.SpSummon
+            && f.AI.OnSelectCard(new[] { razen }, 1, 1, HintMsg.LinkMaterial, false).Single() == razen,
+            "Turn Razen into Rock to recover FIRE");
+        f.Duel.RemoveCard(CardLocation.MonsterZone, razen, 0, razen.Sequence);
+        f.Duel.AddCard(CardLocation.Grave, razen, 0, 0, 0, razen.Id);
+        f.Duel.RemoveCard(CardLocation.Extra, rock, 0, rock.Sequence);
+        f.Duel.AddCard(CardLocation.MonsterZone, rock, 0, 5, (int)CardPosition.FaceUpAttack, rock.Id);
+        int[] offsets = reverse ? new[] { 1, 0 } : new[] { 0, 1 };
+        Check(f.Offer(rock, offsets) == Array.IndexOf(offsets, 1), "Return FIRE rather than summon a reveal from hand");
+        f.Begin(rock, Id.Rock * 16 + 1);
+        f.Duel.SolvingChainIndex = 1;
+        Check(f.AI.OnSelectCard(new[] { razen }, 1, 1, HintMsg.AddToHand, false).Single() == razen,
+            "Recover the offered Razen");
+        f.Duel.RemoveCard(CardLocation.Grave, razen, 0, razen.Sequence);
+        f.Duel.AddCard(CardLocation.Hand, razen, 0, 0, 0, razen.Id);
+        f.AI.OnChainSolved(1);
+        f.End();
+        Check(f.Offer(snow, 0) == 0, "Answer the three remaining attackers with Snow Devil");
+        var reveals = f.Duel.Fields[0].Hand.Where(c => c.IsMonster()).ToList();
+        var pick = f.AI.OnSelectCard(reveals, 1, 3, HintMsg.Confirm, false);
+        Check(pick.Count == 3 && pick.Select(c => c.Attribute).Distinct().Count() == 3 && pick.All(reveals.Contains),
+            "Reveal the held color, searched fighter and returned Razen");
+    }
+
     private static void SnowReveals(bool costFirst)
     {
         var f = new Fixture(Id.AshBlossomJoyousSpring, Id.Crow, Id.MaxxC);
@@ -1483,6 +1543,10 @@ internal static class VanquishSoulChecks
             ContinueAfterAttack(Id.Borger, true, reverse);
             ContinueColors(false, reverse);
             ContinueColors(true, reverse);
+            RazenAfterContinue(Id.Borger, false, reverse);
+            RazenAfterContinue(Id.Borger, true, reverse);
+            RazenAfterContinue(Id.Caesar, true, reverse);
+            RazenAfterContinue(Id.Crow, true, reverse);
         }
         SnowDefense(false, true);
         SnowDefense(false, false);
