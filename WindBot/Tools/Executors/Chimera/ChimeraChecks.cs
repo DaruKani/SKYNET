@@ -1400,6 +1400,26 @@ internal static class ChimeraChecks
         _ai.OnDraw(0);
     }
 
+    private static void ResolveTaiaAndDraw(int draw)
+    {
+        var enemy = _duel.Fields[1];
+        _duel.SolvingChainIndex = 2;
+        enemy.Graveyard.Add(Card(87052196, CardLocation.Grave, 1));
+        _ai.OnChainSolved(2);
+        _duel.SolvingChainIndex = 1;
+        enemy.Hand.Add(Card(0, CardLocation.Hand, 1));
+        _ai.OnChainSolved(1);
+        End();
+        _duel.Turn = 2;
+        _duel.Player = 0;
+        _duel.Phase = DuelPhase.Draw;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        DrawMain(draw);
+        _duel.Phase = DuelPhase.Main1;
+        _ai.OnNewPhase();
+    }
+
     private static void PatchworkAfterTaia()
     {
         foreach (string state in new[] { "spare name", "search", "negated" })
@@ -1415,21 +1435,7 @@ internal static class ChimeraChecks
                 continue;
             }
             Check(AshReply() == -1, "Patchwork adds just one new monster name, so Wing still needs Ash");
-            _duel.SolvingChainIndex = 2;
-            enemy.Graveyard.Add(Card(87052196, CardLocation.Grave, 1));
-            _ai.OnChainSolved(2);
-            _duel.SolvingChainIndex = 1;
-            enemy.Hand.Add(Card(0, CardLocation.Hand, 1));
-            _ai.OnChainSolved(1);
-            End();
-            _duel.Turn = 2;
-            _duel.Player = 0;
-            _duel.Phase = DuelPhase.Draw;
-            _ai.OnNewTurn();
-            _ai.OnNewPhase();
-            DrawMain(Duster);
-            _duel.Phase = DuelPhase.Main1;
-            _ai.OnNewPhase();
+            ResolveTaiaAndDraw(Duster);
             var menu = StarterMenu(false);
             var action = _ai.OnSelectIdleCmd(menu);
             var patch = _bot.Hand.Single(c => c.Id == Patchwork);
@@ -1466,6 +1472,42 @@ internal static class ChimeraChecks
             PlayFromHand(poly);
             ChainDescription(poly, 0);
             MakeGuardian(poly, imp, _bot.Hand.Single(c => c.Id == Ash), _bot.Hand.Single(c => c.Id == Wing), true);
+        }
+    }
+
+    private static void PatchworkWithChain()
+    {
+        foreach (string state in new[] { "spare", "held Imp", "duplicate Imp" })
+        {
+            if (state == "spare") Fresh(Imp, Ash, Wing, Tao, Patchwork);
+            else Fresh(Imp, Ash, Poly, Patchwork, state == "held Imp" ? Called : Imp);
+            SwordsoulBoard(true);
+            Chain(_duel.Fields[1].MonsterZone[0]);
+            ChainDescription(_duel.Fields[1].Graveyard.Single(), 0);
+            if (state == "spare")
+            {
+                Check(AshReply() == 0, "Imp, Wing and Tao remain distinct after spending Ash");
+                continue;
+            }
+            Check(AshReply() == -1, "Patchwork cannot replace Ash with another copy of " + state);
+            if (state == "duplicate Imp") continue;
+            ResolveTaiaAndDraw(MaxxC);
+            Check(_bot.Hand.Where(c => c.IsMonster()).Select(c => c.CurrentCode).Distinct().Count() == 3,
+                "Only the new draw completes Imp, Ash and Maxx C");
+            var menu = StarterMenu(true);
+            var action = _ai.OnSelectIdleCmd(menu);
+            if (action.Action == MainPhaseAction.MainAction.Activate && menu.ActivableCards[action.Index].Id == Patchwork)
+            {
+                var patch = menu.ActivableCards[action.Index];
+                PlayFromHand(patch);
+                ChainDescription(patch, 0);
+                Resolve(true);
+                Send(patch);
+                menu = StarterMenu(false);
+                action = _ai.OnSelectIdleCmd(menu);
+            }
+            Check(action.Action == MainPhaseAction.MainAction.Summon && menu.SummonableCards[action.Index].Id == Imp,
+                "The original Polymerization and three actual names support the Imp Normal Summon");
         }
     }
 
@@ -1700,7 +1742,7 @@ internal static class ChimeraChecks
             DrawPressure, GuardianOne, GuardianTwo, IllusionAttacks, NegatedReduction,
             DuplicateIllusions, PatchworkBeforeApprentice, ChainRecovery, StrandedDefense, ClearSingleLock,
             SecondLock, UnlockMirror, MirrorReset, GuardianPoly, GuardianQuick, UnlockCoatl, UnlockGuardian, GuardianPriority,
-            TaiaResponse, SwordsoulDraw, PatchworkAfterTaia, RedirectedAsh, DuplicateCalled
+            TaiaResponse, SwordsoulDraw, PatchworkAfterTaia, RedirectedAsh, DuplicateCalled, PatchworkWithChain
         })
         {
             try { test(); }

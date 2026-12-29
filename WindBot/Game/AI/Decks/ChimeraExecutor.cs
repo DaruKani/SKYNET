@@ -183,7 +183,10 @@ namespace WindBot.Game.AI.Decks
             // Patchwork can supply Poly and at most one new name. The actual
             // Guardian setup still waits for the search to resolve.
             if (Hand(CardId.Patchwork) && Bot.HasInDeck(CardId.Imp) && Bot.HasInDeck(CardId.Poly))
-                return names + (Hand(CardId.Imp) ? 0 : 1) == 3;
+            {
+                int afterPatchwork = names + (Hand(CardId.Imp) ? 0 : 1);
+                if (afterPatchwork >= 3) return afterPatchwork == 3;
+            }
             return names >= 2 && names <= 3 && (Hand(CardId.Poly) || Hand(CardId.Fusion) &&
                 bodies.Any(c => Race(c, CardRace.Beast | CardRace.Fiend)));
         }
