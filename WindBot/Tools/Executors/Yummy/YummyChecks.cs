@@ -2672,6 +2672,129 @@ internal static class YummyChecks
         }
     }
 
+    private static void BattleBeforeLittleKnight()
+    {
+        const int Aluber = 62962630, Kitt = 45484331, Quem = 45883110, LusterDragon = 11091375;
+        const int MysticalElf = 15025844, BookOfMoon = 14087893;
+        foreach (string state in new[] { "01", "lethal", "Kitt", "Normal", "unknown", "printed DEF", "live DEF",
+            "other effect", "Book", "negated", "moved", "reset", "backrow", "second monster", "no battle",
+            "Main2", "no boost", "defense", "Surprise", "S:P lock" })
+        {
+            Start(CookyWay);
+            duel.Turn = 2;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            DrawHand(Mignon, Surprise, Marshmao);
+            var enemy = duel.Fields[1];
+            var way = bot.MonsterZone[0];
+            bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == CookyWay));
+            if (state != "no boost")
+                bot.SpellZone[5] = Card(Mignon, CardLocation.SpellZone);
+            if (state == "lethal")
+                enemy.LifePoints = 2600;
+            if (state == "S:P lock")
+            {
+                Chain(Card(LittleKnight, CardLocation.MonsterZone), 0);
+                Finish();
+            }
+            int face = (int)CardPosition.FaceUpAttack, hidden = (int)CardPosition.FaceDownDefence;
+            var defender = enemy.MonsterZone[0] = new ClientCard(0, CardLocation.MonsterZone, 0, hidden) { Controller = 1 };
+            if (state != "unknown")
+            {
+                int id = state == "Kitt" ? Kitt : state == "Normal" ? LusterDragon : state == "printed DEF" ? MysticalElf
+                    : state == "other effect" ? Quem : Aluber;
+                defender = enemy.MonsterZone[0] = Card(id, CardLocation.MonsterZone, 1);
+                ObservedStats(defender, id == Aluber ? 800 : defender.Attack,
+                    state == "printed DEF" ? 1500 : state == "live DEF" ? 1800 : defender.Data.Defense);
+                Chain(way, 0);
+                duel.CurrentChainInfo.Last().Targets.Add(defender);
+                bool book = state == "Book" || state == "negated";
+                if (book)
+                {
+                    ChainWithDescription(Card(BookOfMoon, CardLocation.SpellZone, 1), 0);
+                    duel.CurrentChainInfo.Last().Targets.Add(defender);
+                }
+                duel.SolvingChainIndex = book ? 2 : 1;
+                defender.Position = hidden;
+                ai.OnPosChange(defender, face, hidden);
+                // Only the face-up observation may inform the attack order.
+                defender.SetId(0);
+                ObservedStats(defender, 0, 0);
+                if (book)
+                    ai.OnChainSolved(2);
+                Finish(state == "negated");
+                if (state == "moved")
+                {
+                    ai.OnMove(defender, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Hand);
+                    enemy.MonsterZone[0] = new ClientCard(0, CardLocation.MonsterZone, 0, hidden) { Controller = 1 };
+                }
+            }
+            if (state == "backrow")
+                enemy.SpellZone[1] = new ClientCard(0, CardLocation.SpellZone, 1, hidden) { Controller = 1 };
+            if (state == "second monster")
+                enemy.MonsterZone[1] = Card(Aluber, CardLocation.MonsterZone, 1);
+            if (state == "Surprise")
+            {
+                Chain(Card(Surprise, CardLocation.SpellZone), 0);
+                duel.SolvingChainIndex = 1;
+            }
+            bot.Hand.Remove(bot.Hand.Single(c => c.Id == Marshmao));
+            var mao = Card(Marshmao, CardLocation.MonsterZone);
+            duel.AddCard(CardLocation.MonsterZone, mao, 0, 1, face, Marshmao);
+            ai.OnMove(mao, 0, (int)CardLocation.Hand, 0, (int)CardLocation.MonsterZone);
+            if (state == "Surprise")
+                Finish();
+            if (state == "defense")
+                mao.Position = (int)CardPosition.FaceUpDefence;
+            if (state != "no boost")
+            {
+                ObservedStats(way, 2600, 0);
+                ObservedStats(mao, 1800, 600);
+            }
+            if (state == "reset")
+            {
+                duel.Turn += 2;
+                ai.OnNewTurn();
+                ai.OnNewPhase();
+            }
+            if (state == "Main2")
+            {
+                duel.Phase = DuelPhase.Main2;
+                ai.OnNewPhase();
+            }
+            var main = Idle(state != "no battle" && state != "Main2");
+            main.SpecialSummonableCards.Add(bot.ExtraDeck.Single(c => c.Id == LittleKnight));
+            var decision = ai.OnSelectIdleCmd(main);
+            if (state != "01" && state != "Kitt" && state != "Normal" && state != "lethal")
+            {
+                Check(decision.Action == MainPhaseAction.MainAction.SpSummon, "keep S:P available in " + state);
+                continue;
+            }
+            Check(decision.Action == MainPhaseAction.MainAction.ToBattlePhase && !ai.HaveSelectedCards(),
+                "battle before spending two attackers on S:P in " + state);
+            duel.Phase = DuelPhase.BattleStep;
+            ai.OnNewPhase();
+            var battle = duel.BattlePhase = new BattlePhase { CanMainPhaseTwo = true };
+            foreach (var attacker in state == "Kitt" ? new[] { mao, way } : new[] { way, mao })
+            {
+                attacker.ActionIndex[1] = battle.AttackableCards.Count;
+                battle.AttackableCards.Add(attacker);
+            }
+            var first = ai.OnSelectBattleCmd(battle);
+            Check(first.Action == BattlePhaseAction.BattleAction.Attack && battle.AttackableCards[first.Index] == mao
+                && Select(HintMsg.AttackTarget, 1, 1, defender).Single() == defender, "Marshmao clears the known defender");
+            mao.Attacked = true;
+            enemy.MonsterZone[0] = null;
+            ai.OnMove(defender, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Grave);
+            battle.AttackableCards.Remove(mao);
+            way.ActionIndex[1] = 0;
+            way.CanDirectAttack = true;
+            var direct = ai.OnSelectBattleCmd(battle);
+            Check(direct.Action == BattlePhaseAction.BattleAction.Attack && direct.Index == 0 && ai.OnSelectBattleDirectAttack(),
+                "retain the 2600 ATK direct attack in " + state);
+        }
+    }
+
     private static void SpareMignonDiscard()
     {
         const int Fuwalos = 42141493, Necrovalley = 47355498, MacroCosmos = 30241314, Nibiru = 27204311;
@@ -3393,6 +3516,7 @@ internal static class YummyChecks
             SimultaneousRemoval();
             BounceAfterCookyWay();
             CookyWayBattleRecovery();
+            BattleBeforeLittleKnight();
             SpareMignonDiscard();
             KeepFourthSummon();
             CookyAttackTarget();

@@ -84,6 +84,9 @@ namespace WindBot.Game.AI.Decks
         private bool _mignonRecycleUsed, _enemyMignonRevivalUsed;
         private int _surpriseOption;
         private ClientCard _noDirectAttack, _battleCooky;
+        private ClientCard _cookyDefender;
+        private int _cookyDefense;
+        private bool _setByCooky;
 
         public YummyExecutor(GameAI ai, Duel duel) : base(ai, duel)
         {
@@ -135,6 +138,9 @@ namespace WindBot.Game.AI.Decks
                 && Bot.GetFaceupMonsters().Where(c => c != _noDirectAttack && c.IsAttack())
                     .Sum(c => c.GetAttackPower()) >= Enemy.LifePoints);
             AddExecutor(ExecutorType.GoToBattlePhase, () => Duel.Phase == DuelPhase.Main1 && KeepSnatchyAfterFour());
+            AddExecutor(ExecutorType.GoToBattlePhase, () => OwnMain() && Duel.Phase == DuelPhase.Main1
+                && Duel.MainPhase.SpecialSummonableCards.Any(c => c.Id == CardId.LittleKnight)
+                && CookyBattlePair(Bot.GetFaceupMonsters()));
             AddExecutor(ExecutorType.GoToEndPhase, () => Duel.Phase == DuelPhase.Main2 && KeepSnatchyAfterFour());
 
             AddExecutor(ExecutorType.Activate, PlanOffer);
@@ -196,6 +202,8 @@ namespace WindBot.Game.AI.Decks
             bool negated = Duel.IsCurrentSolvingChainNegated();
             if (negated)
                 Retire(true);
+            if (negated && link.IsActivateCode(CardId.CookyWay))
+                _cookyDefender = null;
             if (link.IsActivateCode(CardId.LittleKnight) && link.ActivateDescription == Util.GetStringId(CardId.LittleKnight, 0) && !negated)
                 _directLocked = true;
             if (link.IsActivateCode(CardId.Masquerena) && !negated && Duel.Player == 1)
@@ -250,7 +258,7 @@ namespace WindBot.Game.AI.Decks
             _surpriseBounced = _surpriseRevived = _surpriseReturned = false;
             _mignonRecycleUsed = _enemyMignonRevivalUsed = false;
             _surpriseOption = 0;
-            _noDirectAttack = _battleCooky = null;
+            _noDirectAttack = _battleCooky = _cookyDefender = null;
             _usedTriggers.Clear();
             _returnedWays.Clear();
             _enemyReturnedWays.Clear();
@@ -261,6 +269,8 @@ namespace WindBot.Game.AI.Decks
             int currentControler, int currentLocation)
         {
             base.OnMove(card, previousControler, previousLocation, currentControler, currentLocation);
+            if (card == _cookyDefender)
+                _cookyDefender = null;
             if (card == _battleCooky && (currentControler != 0 || previousLocation != currentLocation
                 || currentLocation != (int)CardLocation.MonsterZone))
                 _battleCooky = null;
@@ -1626,8 +1636,35 @@ namespace WindBot.Game.AI.Decks
         {
             if (player == 1)
                 Retire(true);
+            // Read DEF only while the lone monster is public. Keep this line
+            // to ordinary Normal Monsters and searchers with no battle effect.
+            if (player == 0 && Duel.Player == 0 && Duel.Phase == DuelPhase.Main1
+                && card != null && card.Id == CardId.CookyWay && Enemy.GetMonsterCount() == 1)
+            {
+                _setByCooky = false;
+                _cookyDefender = Enemy.GetFaceupMonsters().FirstOrDefault(c => c.Data != null
+                    && (c.IsCode(CardId.Aluber, CardId.SpringansKitt) || c.Data.HasType(CardType.Normal))
+                    && !c.IsMonsterDangerous() && !c.IsMonsterInvincible());
+                if (_cookyDefender != null)
+                    _cookyDefense = Math.Max(_cookyDefender.Defense, _cookyDefender.Data.Defense);
+            }
             _linkAfterResolution = false;
             base.OnChaining(player, card);
+        }
+
+        public override void OnPosChange(ClientCard card, int previousPosition, int currentPosition)
+        {
+            base.OnPosChange(card, previousPosition, currentPosition);
+            if (card == null || card != _cookyDefender)
+                return;
+            ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            _setByCooky = (previousPosition & (int)CardPosition.FaceUp) != 0
+                && currentPosition == (int)CardPosition.FaceDownDefence && link != null && link.ActivatePlayer == 0
+                && link.IsActivateCode(CardId.CookyWay) && link.ActivateLocation == CardLocation.MonsterZone
+                && link.ActivateDescription == Util.GetStringId(CardId.CookyWay, 0)
+                && !Duel.IsCurrentSolvingChainNegated() && link.Targets.Contains(card);
+            if (!_setByCooky)
+                _cookyDefender = null;
         }
 
         public override void OnNewPhase()
@@ -1666,8 +1703,22 @@ namespace WindBot.Game.AI.Decks
                     && !c.IsMonsterInvincible() && !c.IsMonsterDangerous());
         }
 
+        private bool CookyBattlePair(IList<ClientCard> attackers)
+        {
+            return _setByCooky && _cookyDefender != null && Enemy.GetFieldCount() == 1
+                && Enemy.MonsterZone.Contains(_cookyDefender) && _cookyDefender.IsFacedown()
+                && !_directLocked && Bot.HasInSpellZone(CardId.Mignon, true, true) && Bot.GetMonsterCount() == 2
+                && attackers.Count == 2 && attackers.Any(c => c.Id == CardId.CookyWay)
+                && attackers.Any(c => c.IsCode(Starters) && IsOne(c))
+                && attackers.All(c => c.IsAttack() && !c.Attacked && c != _noDirectAttack && c.GetAttackPower() > _cookyDefense);
+        }
+
         public override BattlePhaseAction OnBattle(IList<ClientCard> attackers, IList<ClientCard> defenders)
         {
+            // Clear the known defender with the weaker attacker before S:P
+            // consumes both monsters and prevents the remaining direct attack.
+            if (defenders.Count == 1 && defenders[0] == _cookyDefender && CookyBattlePair(attackers))
+                return AI.Attack(attackers.OrderBy(c => c.GetAttackPower()).First(), _cookyDefender);
             if (defenders.Count == 0)
             {
                 ClientCard finisher = attackers.Where(c => !_directLocked && c != _noDirectAttack)
