@@ -128,6 +128,7 @@ namespace WindBot.Game.AI.Decks
         private bool _reviveWithFallen;
         private bool _fallenActivated;
         private readonly HashSet<ClientCard> _setThisTurn = new HashSet<ClientCard>();
+        private readonly HashSet<ClientCard> _setUnderFragrance = new HashSet<ClientCard>();
         private readonly Dictionary<ClientCard, int> _lightsSummons = new Dictionary<ClientCard, int>();
         private int _nibiruPower;
         private ClientCard _spentCielo;
@@ -608,12 +609,13 @@ namespace WindBot.Game.AI.Decks
             if (_fallenActivated || !CanSendExtraCost() || ProtectedByEnemyMudragon((int)CardAttribute.Light) ||
                 LiveSpellLock(_CardId.ImperialOrder))
                 return false;
-            // Albion Sets directly from the Deck. Only an older Set can
-            // answer on their turn, even if both copies are face-down.
+            // Fragrance marks only cards Set while it applies. Removing
+            // the Trap suspends its restriction without erasing the mark.
+            bool fragrance = LiveSpellLock(_CardId.AntiSpellFragrance);
             if (Bot.SpellZone.Any(c => c != null && c.IsFacedown() && c.IsCode(CardId.FallenVirtuous) &&
-                !_setThisTurn.Contains(c) && Usable(c)))
+                !_setThisTurn.Contains(c) && (!fragrance || !_setUnderFragrance.Contains(c)) && Usable(c)))
                 return true;
-            return OwnTurn && Bot.GetSpellCountWithoutField() < 5 && !LiveSpellLock(_CardId.AntiSpellFragrance) &&
+            return OwnTurn && Bot.GetSpellCountWithoutField() < 5 && !fragrance &&
                 Bot.Hand.Any(c => c.IsCode(CardId.FallenVirtuous) && Usable(c));
         }
 
@@ -3587,6 +3589,8 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnNewTurn();
             RetireForecast();
+            if (OwnTurn || _lastTurn == 0 || Duel.Turn <= _lastTurn)
+                _setUnderFragrance.Clear();
             if (_lastTurn == 0 || Duel.Turn <= _lastTurn)
             {
                 _knownTop = _rankSevenUntil = 0;
@@ -3794,9 +3798,16 @@ namespace WindBot.Game.AI.Decks
                 return;
             // Moving a Set between columns keeps its original Set turn.
             if (currentLocation != (int)CardLocation.SpellZone)
+            {
                 _setThisTurn.Remove(card);
+                _setUnderFragrance.Remove(card);
+            }
             else if (currentControler == 0 && previousLocation != (int)CardLocation.SpellZone && card.IsFacedown())
+            {
                 _setThisTurn.Add(card);
+                if (LiveSpellLock(_CardId.AntiSpellFragrance))
+                    _setUnderFragrance.Add(card);
+            }
             if (previousLocation == (int)CardLocation.MonsterZone && currentLocation != previousLocation)
             {
                 _spentHypernova.Remove(card);

@@ -1458,6 +1458,67 @@ internal static class RaiseMoonChecks
         }
     }
 
+    private static void FragranceSetTiming()
+    {
+        const int fragrance = 58921041;
+        foreach (string state in new[] { "active at Set", "later", "removed", "disabled", "disabled at Set",
+            "moved", "older copy", "replacement trap", "next own turn", "next opposing turn" })
+        foreach (bool reverse in new[] { false, true })
+        {
+            Open(state == "older copy" ? new[] { Fallen, Fallen } : new[] { Fallen });
+            duel.Turn = 2;
+            Executor.OnNewTurn();
+            if (state == "older copy")
+                SetSpellAt(bot.Hand[0], 0);
+            ClientCard trap = null;
+            if (state != "later")
+            {
+                trap = EnemyFieldCard(fragrance, CardLocation.SpellZone, 4);
+                Link(trap, null);
+                Finish();
+                if (state == "disabled at Set")
+                    Disable(trap);
+            }
+            SetSpellAt(bot.Hand.Single(), 2);
+            NextTurn();
+            if (state == "moved")
+                SetSpellAt(bot.SpellZone[2], 3);
+            if (state == "disabled")
+                Disable(trap);
+            if (state == "removed" || state == "replacement trap" || state == "disabled at Set")
+            {
+                enemy.SpellZone[4] = null;
+                trap.Location = CardLocation.Grave;
+                enemy.Graveyard.Add(trap);
+                ai.OnMove(trap, 1, (int)CardLocation.SpellZone, 1, (int)CardLocation.Grave);
+            }
+            // The flag belongs to the Set card. A second active copy can
+            // enforce the same flag, but cannot create one retroactively.
+            if (state == "later" || state == "replacement trap" || state == "disabled at Set")
+            {
+                trap = EnemyFieldCard(fragrance, CardLocation.SpellZone, 1);
+                Link(trap, null);
+                Finish();
+            }
+            if (state == "next own turn" || state == "next opposing turn")
+            {
+                NextTurn();
+                if (state == "next own turn")
+                {
+                    Monster(7894706, 4, 1);
+                    Monster(Lapi, 1);
+                    Monster(Cielo, 3);
+                    Check("Fallen becomes live on our next turn under Fragrance", !Summon(Bets) && Summon(Jackpot));
+                    ai.CleanSelectMaterials();
+                    continue;
+                }
+                NextTurn();
+            }
+            bool live = state != "active at Set" && state != "moved" && state != "replacement trap";
+            LapiAgainstBeasts("Fragrance " + state, live, reverse);
+        }
+    }
+
     private static void FallenSpellLocks()
     {
         const int order = 61740673, fragrance = 58921041;
@@ -3853,6 +3914,7 @@ internal static class RaiseMoonChecks
         FallenAgainstBeasts();
         MudragonAndFallen();
         FallenSpellLocks();
+        FragranceSetTiming();
         OgreOrFallen();
         GraveRecovery();
         MatchDecisions();
