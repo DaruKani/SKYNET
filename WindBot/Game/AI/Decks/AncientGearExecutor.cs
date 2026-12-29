@@ -287,11 +287,17 @@ namespace WindBot.Game.AI.Decks
                 p.Dark = true;
                 p.SetLocked = true;
                 bool tanker = !p.Normal && p.Enemies > 0 && !p.Tanker && p.FieldToGrave && !p.Field.Contains(CardId.Ballista);
+                bool statue = p.Normal && p.Battle && p.Field.Count == 1 && p.Enemies > 1 && !p.Statue && !p.StatueSpecial
+                    && !p.Tanker && p.FieldToGrave && p.DeckToGrave && p.TownRevive && p.Spells.Contains(CardId.Fortress)
+                    && p.Hand.Count > 0 && !p.Hand.Contains(CardId.Statue) && !p.Hand.Contains(CardId.Fusion)
+                    && p.Deck.Contains(CardId.Fusion) && p.Deck.Contains(CardId.Statue) && p.Deck.Contains(CardId.Tanker)
+                    && p.Deck.Count(c => c != CardId.Tanker && Gears.Contains(c)) >= 4 && p.Extra.Contains(CardId.Giant)
+                    && !p.Unknown && p.Cleared && p.Backrow <= 1 && StatueDamageCloses(p.Piercing, p.EnemyLP, p.Boost);
                 int added = 0;
                 int follow = p.Hand.Contains(CardId.Fusion) && (!p.OpposingEffects || p.Spells.Contains(CardId.Fortress))
                     && (p.Deck.Contains(CardId.Statue) || p.Deck.Contains(CardId.Babel))
                     ? CardId.Box : CardId.Advance;
-                foreach (int search in new[] { CardId.Fusion, tanker ? CardId.Tanker : CardId.Fortress,
+                foreach (int search in new[] { CardId.Fusion, tanker ? CardId.Tanker : statue ? CardId.Statue : CardId.Fortress,
                     CardId.Fortress, follow, CardId.Advance, CardId.Tanker, CardId.Wyvern, CardId.Box })
                 {
                     if (p.Hand.Contains(search) || p.Spells.Contains(search) || !p.Add(search)) continue;
@@ -1454,6 +1460,12 @@ namespace WindBot.Game.AI.Decks
                 && Enemy.GetFaceupMonsters().Any(ActiveChixiao);
         }
 
+        private static bool StatueDamageCloses(int damage, int life, bool spentBoost)
+        {
+            return damage > 0 && damage < life
+                && damage + Attack(CardId.Tanker) + Attack(CardId.Dark) + (spentBoost ? 0 : 1200) >= life;
+        }
+
         private bool StatueCanFinish()
         {
             // With two defenders, Statue can still special summon after Giant.
@@ -1468,9 +1480,7 @@ namespace WindBot.Game.AI.Decks
                 || DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone)
                 || DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck)
                 || Enemy.GetMonsters().Any(c => !c.IsFaceup() || !CanClear(c, true))) return false;
-            int damage = GiantDamage(Attack(CardId.Giant), 0);
-            return damage > 0 && damage < Enemy.LifePoints
-                && damage + Attack(CardId.Tanker) + Attack(CardId.Dark) + (boostUsed ? 0 : 1200) >= Enemy.LifePoints;
+            return StatueDamageCloses(GiantDamage(Attack(CardId.Giant), 0), Enemy.LifePoints, boostUsed);
         }
 
         private bool CatapultBeforeStatue()
@@ -1626,6 +1636,19 @@ namespace WindBot.Game.AI.Decks
 
         private IList<ClientCard> GolemSearch(IList<ClientCard> cards, int min, int max)
         {
+            // Reserve a discard, Statue and Tanker as well as three Deck
+            // materials. A second body would block Statue against two monsters.
+            if (max >= 2 && Bot.Hand.Count > 0 && !Hand(CardId.Fusion) && !Hand(CardId.Statue)
+                && Bot.GetMonsterCount() == 1 && Bot.GetFaceupMonsters().Any(c => c.Id == CardId.Dark
+                    && c.CurrentCode == CardId.Golem && !c.IsDisabled())
+                && Bot.DeckTrackingActive && Bot.HasInDeck(CardId.Tanker)
+                && Gears.Where(id => id != CardId.Tanker).Sum(id => Bot.GetCardCountInDeck(id)) >= 4
+                && !DefaultCheckAllAvailableSpellColumnNegated() && StatueCanFinish())
+            {
+                var pair = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Deck
+                    && c.IsCode(CardId.Fusion, CardId.Statue)).GroupBy(c => c.Id).Select(g => g.First()).ToList();
+                if (pair.Count == 2) return pair;
+            }
             // A normal-summoned Tanker needs an opposing monster to revive Dark.
             // Preserve Fortress behind Ballista. With Knight, check for lethal first.
             bool revive = !_normalUsed && Enemy.GetMonsterCount() > 0 && !Field(CardId.Ballista)

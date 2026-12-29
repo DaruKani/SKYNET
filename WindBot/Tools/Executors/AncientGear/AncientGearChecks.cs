@@ -362,6 +362,53 @@ internal static class AncientGearChecks
         FinishChain();
     }
 
+    private static void SearchStatueAfterDark(string condition, bool finish)
+    {
+        int spare = condition == "Fusion held" ? Id.Fusion : condition == "Called By" ? Id.Tanker
+            : condition == "spent Statue" ? Id.Statue : Id.Urgent;
+        Start(2, Id.Wyvern, Id.Fortress, Id.Dark, spare, Id.Catapult);
+        if (condition != "normal available") SpentWyvern();
+        if (condition == "Called By") BanishTanker();
+        if (condition == "spent Statue")
+        {
+            ClientCard spent = LeaveHand(Id.Statue, CardLocation.MonsterZone);
+            TributeStatue(spent);
+            NegateWithAsh(spent, Id.Statue * 16);
+        }
+        LeaveHand(Id.Fortress, condition == "no Fortress" ? CardLocation.Grave : CardLocation.SpellZone);
+        if (spare == Id.Urgent) LeaveHand(Id.Catapult, CardLocation.Grave, bot.Graveyard.Count);
+        if (condition == "no discard") LeaveHand(Id.Urgent, CardLocation.Grave, bot.Graveyard.Count);
+        Disable(Opponent(69248256, 0));
+        if (condition != "one defender") Opponent(84815190, 1);
+        if (condition == "insufficient") duel.Fields[1].LifePoints = 8701;
+        if (condition == "second body") Body(Id.Ballista, 5);
+        if (condition == "Macro Cosmos")
+            duel.AddCard(CardLocation.SpellZone, 30241314, 1, 0, (int)CardPosition.FaceUpAttack);
+        ClientCard dark = LeaveHand(Id.Dark, CardLocation.MonsterZone);
+        if (condition != "no alias") UpdateValue(dark, Query.Alias, Id.Golem);
+        duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        BeginLink(dark, Id.Dark * 16);
+        duel.SolvingChainIndex = 1;
+        ClientCard fusion = DeckCard(Id.Fusion);
+        ClientCard statue = DeckCard(Id.Statue);
+        ClientCard box = DeckCard(Id.Box);
+        var offers = new List<ClientCard> { DeckCard(Id.Tanker), box, DeckCard(Id.Advance) };
+        if (condition != "no Statue offer") offers.Add(statue);
+        if (condition != "no Fusion offer") offers.Add(fusion);
+        if (condition == "reversed") offers.Reverse();
+        var additions = ai.OnSelectCard(offers, 1, 2, HintMsg.AddToHand, false);
+        Check(additions.Count == 2 && additions.Distinct().Count() == 2 && additions.All(offers.Contains)
+            && additions.Contains(statue) == finish && (condition == "no Fusion offer" || condition == "Fusion held"
+                || additions.Contains(fusion)), "Choose the live pair from Dark's two-card search with " + condition);
+        if (condition == "Fusion held") Check(additions.Contains(box), "Keep Box when Fusion was already in hand");
+        if (!finish) return;
+        ClientCard urgent = bot.Hand.Single();
+        foreach (ClientCard card in additions)
+            duel.AddCard(CardLocation.Hand, card, 0, bot.Hand.Count, card.Position, card.RawId);
+        Check(ai.OnSelectCard(new[] { statue, fusion, urgent }, 1, 1, HintMsg.Discard, false).Single() == urgent
+            && !ai.HaveSelectedCards(), "Keep both searched cards over spare Urgent Schedule with " + condition);
+    }
+
     private static void FusionChecks()
     {
         Start(2, Id.Fusion, Id.Tanker, Id.AshBlossomJoyousSpring);
@@ -1947,6 +1994,12 @@ internal static class AncientGearChecks
             CatapultAfterDraw(condition, false);
         GolemSearch(false);
         GolemSearch(true);
+        foreach (string condition in new[] { "one defender", "no Fortress", "no discard", "Fusion held", "second body",
+            "Called By", "spent Statue", "normal available", "Macro Cosmos", "no alias", "no Statue offer",
+            "no Fusion offer", "insufficient" })
+            SearchStatueAfterDark(condition, false);
+        SearchStatueAfterDark("open", true);
+        SearchStatueAfterDark("reversed", true);
         FusionChecks();
         foreach (string condition in new[] { "restricted offer", "repeated", "reversed", "together", "two Dark Golems" })
             GiantMaterials(condition);
