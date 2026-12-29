@@ -8,7 +8,7 @@
     <OutputType>WinExe</OutputType>
     <RootNamespace>WindBot.RoomLauncher</RootNamespace>
     <AssemblyName>WindBotRoom</AssemblyName>
-    <ApplicationIcon>..\..\WindBot.ico</ApplicationIcon>
+    <ApplicationIcon>WindBotRoom.ico</ApplicationIcon>
     <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
     <LangVersion>6</LangVersion>
     <Prefer32Bit>false</Prefer32Bit>
@@ -28,6 +28,7 @@
       <Name>WindBot</Name>
     </ProjectReference>
     <Page Include="RoomWindow.xaml" />
+    <Content Include="WindBotRoom.ico" />
     <Compile Include="RoomWindow.xaml.cs">
       <DependentUpon>RoomWindow.xaml</DependentUpon>
     </Compile>
