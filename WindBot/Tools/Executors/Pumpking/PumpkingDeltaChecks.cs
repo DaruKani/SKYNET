@@ -791,17 +791,7 @@ internal static class PumpkingDeltaChecks
             Check(held.Length == 2 && !bot.HasInDeck(Call) && !bot.HasInGraveyard(Call),
                 "Forgotten skips the optional Set prompt with no Call in deck or graveyard");
             Solve(1);
-            for (int i = 0; i < held.Length; i++)
-            {
-                menu = Menu();
-                held[i].ActionIndex[4] = i + 2;
-                menu.SpellSetableCards.Add(held[i]);
-                var action = ai.OnSelectIdleCmd(menu);
-                Check(action.Action == MainPhaseAction.MainAction.SetSpell && action.Index == i + 2,
-                    "set the offered Call from hand alongside Forgotten");
-                held[i].Position = (int)CardPosition.FaceDown;
-                Move(held[i], S, i);
-            }
+            SetHeldCalls(held);
         }
         if (expected != Snake)
             return;
@@ -814,6 +804,21 @@ internal static class PumpkingDeltaChecks
         duel.SolvingChainIndex = 1;
         Pick(Forgotten, HintMsg.AddToHand, D, Fortification, Forgotten, Call);
         Solve(1);
+    }
+
+    private static void SetHeldCalls(ClientCard[] held)
+    {
+        for (int i = 0; i < held.Length; i++)
+        {
+            var menu = Menu();
+            held[i].ActionIndex[4] = i + 2;
+            menu.SpellSetableCards.Add(held[i]);
+            var action = ai.OnSelectIdleCmd(menu);
+            Check(action.Action == MainPhaseAction.MainAction.SetSpell && action.Index == i + 2,
+                "set the offered Call from hand alongside Forgotten");
+            held[i].Position = (int)CardPosition.FaceDown;
+            Move(held[i], S, i);
+        }
     }
 
     private static void StareAfterGreat(bool negated)
@@ -1029,15 +1034,15 @@ internal static class PumpkingDeltaChecks
 
     private enum UniInterruption
     {
-        Mill, BloomSearch, DrawnBloom, AllCallsDrawn, Macro
+        Mill, BloomSearch, DrawnBloom, AllCallsDrawn, CallSet, CallsBanished, Macro
     }
 
     private static void StareAfterUni(UniInterruption scenario, bool reverse = false)
     {
         Start();
-        if (scenario == UniInterruption.Macro)
+        if (scenario == UniInterruption.Macro || scenario == UniInterruption.CallSet || scenario == UniInterruption.CallsBanished)
         {
-            duel.Turn = 2;
+            duel.Turn = 6;
             ai.OnNewTurn();
         }
         var uni = Put(Uni, H);
@@ -1052,6 +1057,15 @@ internal static class PumpkingDeltaChecks
             Put(scenario == UniInterruption.DrawnBloom ? Bloom : CardId.GhostBelle, H);
             Put(CardId.MaxxC, H);
             Put(CardId.InfiniteImpermanence, H);
+            if (scenario == UniInterruption.CallsBanished || scenario == UniInterruption.CallSet)
+            {
+                Put(Call, CardLocation.Removed);
+                Put(Call, CardLocation.Removed);
+                if (scenario == UniInterruption.CallSet)
+                    Put(Call, S).Position = (int)CardPosition.FaceDown;
+                else
+                    Put(Call, CardLocation.Removed);
+            }
         }
 
         // Start from the observed Normal Summon, without assuming that Uni
@@ -1089,7 +1103,7 @@ internal static class PumpkingDeltaChecks
         if (!reverse)
             Offer(menu, stare, 7, Snake * 16);
         var action = ai.OnSelectIdleCmd(menu);
-        if (scenario == UniInterruption.AllCallsDrawn || scenario == UniInterruption.Macro)
+        if (scenario == UniInterruption.CallsBanished || scenario == UniInterruption.Macro)
         {
             Check(action.Action == MainPhaseAction.MainAction.ToEndPhase && stare.Location == H,
                 "hold Stare without a live Forgotten revival after " + scenario);
@@ -1117,18 +1131,31 @@ internal static class PumpkingDeltaChecks
             Solve(2);
         }
         duel.SolvingChainIndex = 1;
-        Pick(Forgotten, HintMsg.AddToHand, D, reverse
-            ? new[] { Forgotten, Call, Fortification } : new[] { Fortification, Call, Forgotten });
+        var choices = new[] { Fortification, Call, Forgotten }.Where(id => bot.HasInDeck(id));
+        Pick(Forgotten, HintMsg.AddToHand, D, (reverse ? choices.Reverse() : choices).ToArray());
         var field = Put(Forgotten, H);
         Solve(1);
         menu = Menu();
         Offer(menu, field, 8, Forgotten * 16);
+        var held = bot.Hand.Where(c => c.Id == Call).ToArray();
+        foreach (var card in held)
+            menu.SpellSetableCards.Add(card);
         action = ai.OnSelectIdleCmd(menu);
         Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 8,
             "use Forgotten to prepare Calls with Stare in the graveyard");
         Move(field, S, 5);
         AddLink(field);
         duel.SolvingChainIndex = 1;
+        if (scenario == UniInterruption.AllCallsDrawn || scenario == UniInterruption.CallSet)
+        {
+            Solve(1);
+            SetHeldCalls(held);
+            int expected = scenario == UniInterruption.CallSet ? 1 : 3;
+            Check(bot.GetSpells().Count(c => c.Id == Call && c.IsFacedown()) == expected
+                && stare.Location == G && CanSpecial(CardId.Varudras, X),
+                "manual Calls retain Stare as a target without imposing Forgotten's summon restriction");
+            return;
+        }
         Check(ai.OnSelectYesNo(Forgotten * 16 + 2)
             && Select(HintMsg.Set, 1, 3, C(Call, D), C(Call, D), C(Call, D)).Count == 3,
             "accept the optional Set and choose all three distinct Calls");
@@ -1757,6 +1784,8 @@ internal static class PumpkingDeltaChecks
         StareAfterUni(UniInterruption.BloomSearch);
         StareAfterUni(UniInterruption.DrawnBloom);
         StareAfterUni(UniInterruption.AllCallsDrawn);
+        StareAfterUni(UniInterruption.CallSet, true);
+        StareAfterUni(UniInterruption.CallsBanished);
         StareAfterUni(UniInterruption.Macro);
         StareWithoutSearchSlot();
         DirectAttackCall(SkillDrain, 1);

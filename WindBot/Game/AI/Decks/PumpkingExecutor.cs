@@ -635,7 +635,7 @@ namespace WindBot.Game.AI.Decks
                 return false;
             if (stopped && p.Active(Uni) && CanDiscardBloomForPumpking(p))
                 return false;
-            return p.SetCalls == 0 && p.Calls == 0 && p.Settable() > 0 && CanSupportStare(p);
+            return p.Calls == 0 && CanSupportStare(p);
         }
 
         private static bool CanSupportStare(Position p)
@@ -647,11 +647,15 @@ namespace WindBot.Game.AI.Decks
 
         private static bool CanUseForgotten(Position p)
         {
-            // Its Set is optional. On the completed Rank 6 line Forgotten
-            // also supports a Call set normally from hand, without a new lock.
-            return (p.Backrow > 0 && p.Settable() > 0)
+            // Its Set is optional. Forgotten can also support a Call set
+            // normally from hand, without imposing a new summon restriction.
+            if (p.Backrow > 0 && p.Settable() > 0)
+                return true;
+            if (!p.Grave.Contains(Stare))
+                return false;
+            return CanDefendWithForgotten(p)
                 || (p.Spent(Use.PumpkinHand) && p.Has(Samuel) && (p.Has(Great) || p.Has(Legion))
-                    && p.Calls == 0 && p.Grave.Contains(Stare) && CanSupportStare(p));
+                    && p.Calls == 0 && CanSupportStare(p));
         }
 
         private static IEnumerable<Step> Expand(Position p)
