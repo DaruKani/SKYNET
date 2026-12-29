@@ -1538,6 +1538,46 @@ internal static class WhiteForestChecks
         ai.OnMove(card, 0, (int)from, 0, (int)CardLocation.Grave);
     }
 
+    private static void ResetMorrianAfterRemoval()
+    {
+        foreach (int spell in new[] { 18144506, 19613556, 60600126 })
+        {
+            Start(Diabell);
+            duel.Turn = 2;
+            duel.Player = 1;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            var woes = bot.SpellZone[0] = Card(Woes, CardLocation.SpellZone);
+            woes.Position = (int)CardPosition.FaceDownDefence;
+            var morrian = bot.SpellZone[1] = Card(Morrian, CardLocation.SpellZone);
+            morrian.Position = (int)CardPosition.FaceDownDefence;
+            morrian.Sequence = 1;
+            var queen = bot.MonsterZone[0];
+            var wipe = duel.Fields[1].SpellZone[0] = Card(spell, CardLocation.SpellZone, 1);
+            Chain(wipe, -spell * 16);
+            Check(Accept(queen, 1), "Queen responds before the back row is lost");
+            Chain(queen, 1);
+            Check(Select(HintMsg.ToGrave, 1, 1, woes, morrian).Single() == morrian,
+                "pay Morrian before set Woes");
+            WoesToGrave(morrian);
+            if (spell == 60600126)
+            {
+                Check(Accept(morrian, 1), "reset above a harmless search");
+                continue;
+            }
+            Check(!Accept(morrian, 1), "avoid resetting Morrian into pending wipe " + spell);
+            Check(Accept(woes, -Woes * 16), "Woes can still chain before the wipe");
+            Chain(woes, -Woes * 16);
+            duel.SolvingChainIndex = 3;
+            ai.OnChainSolved(3);
+            duel.SolvingChainIndex = 2;
+            ai.OnChainSolved(2);
+            WoesToGrave(woes);
+            Finish();
+            Check(Accept(morrian, 1), "reset Morrian at the next safe window");
+        }
+    }
+
     private static void WoesUnderRemoval()
     {
         const int Duster = 18144506, HeavyStorm = 19613556, Typhoon = 5318639, Emergency = 60600126;
@@ -1979,6 +2019,7 @@ internal static class WhiteForestChecks
             RecheckWoesAfterRecruitment();
             WoesFollowUp();
             WaitForFirstSilvera();
+            ResetMorrianAfterRemoval();
             WoesUnderRemoval();
             SecondSilveraFromWoes();
             CapacityAfterCommit();

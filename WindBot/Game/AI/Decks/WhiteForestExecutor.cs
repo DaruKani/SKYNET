@@ -1912,12 +1912,21 @@ namespace WindBot.Game.AI.Decks
             return Bot.Graveyard.Any(c => c.IsSpell() || c.IsTrap());
         }
 
+        private bool PendingBackrowWipe()
+        {
+            return Duel.CurrentChainInfo.Where((link, index) => link.ActivatePlayer == 1
+                && link.IsActivateCode(_CardId.HarpiesFeatherDuster, _CardId.HeavyStorm)
+                && !Duel.NegatedChainIndexList.Contains(index + 1)).Any();
+        }
+
         private bool MorrianEffect()
         {
             if (!Ready())
                 return false;
+            // Resetting before the wipe would immediately banish Morrian.
+            // Its graveyard effect can wait for the next free chain.
             if (Card.Location == CardLocation.Grave)
-                return Bot.GetSpellCountWithoutField() < 5;
+                return Bot.GetSpellCountWithoutField() < 5 && (!_pure || !PendingBackrowWipe());
             return Enemy.GetFaceupMonsters().Any(c => c.IsSpecialSummoned && !c.HasType(CardType.Link) &&
                 !c.HasType(CardType.Token)) && (Duel.Player == 0 || Respond() || Bot.UnderAttack ||
                     Enemy.GetMonsterCount() > 1 || Duel.ChainTargets.Contains(Card));
@@ -1940,9 +1949,7 @@ namespace WindBot.Game.AI.Decks
                 return true;
             // Queen can be above a non-targeting back-row wipe. Woes must
             // resolve before that earlier link even if Silvera is on its way.
-            if (_pure && (DefaultOnBecomeTarget(Card) || Duel.CurrentChainInfo.Where((link, index) =>
-                link.ActivatePlayer == 1 && link.IsActivateCode(_CardId.HeavyStorm)
-                && !Duel.NegatedChainIndexList.Contains(index + 1)).Any()))
+            if (_pure && (DefaultOnBecomeTarget(Card) || PendingBackrowWipe()))
                 return true;
             if (!CanFlip() || AlreadyAnswered())
                 return false;
