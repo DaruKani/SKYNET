@@ -424,7 +424,7 @@ namespace WindBot.Game.AI.Decks
         private ClientCard ChixiaoThreat()
         {
             // A hand cost is possible, but prioritize Chixiao only with visible fuel.
-            if (_chixiaoUsed || CannotBanish() ||
+            if (_chixiaoUsed || CannotBanish() || GraveLocked() ||
                 !Enemy.Graveyard.Any(c => c.HasSetcode(0x16b) || c.IsMonster() && c.HasRace(CardRace.Wyrm))) return null;
             return Enemy.GetFaceupMonsters().FirstOrDefault(c => c.Id == CardId.Chixiao &&
                 !DefaultCheckWhetherCardIsNegated(c) && CanTargetWithImpermanence(c));
@@ -459,7 +459,7 @@ namespace WindBot.Game.AI.Decks
         {
             // Remove a revival target or draw Baronne's negate. Recheck the
             // hand trap window and Chixiao's remaining fuel on the next menu.
-            if (GraveLocked() || !CanProtectAleister() || ChixiaoThreat() == null ||
+            if (!CanProtectAleister() || ChixiaoThreat() == null ||
                 !Duel.MainPhase.ActivableCards.Any(c => c.Controller == 0 && c.Location == CardLocation.Hand &&
                     c.Id == CardId.InfiniteImpermanence && !c.IsDisabled() && OnPreActivate(c)) ||
                 !Enemy.GetFaceupMonsters().Any(LiveBaronne)) return false;

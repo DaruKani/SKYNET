@@ -1486,6 +1486,29 @@ internal static class InvokedChecks
         }
     }
 
+    private static void NecrovalleyCost()
+    {
+        foreach (bool disabled in new[] { true, false })
+        {
+            var f = ColumnTurn(2);
+            var baronne = f.Threat(C.Baronne, 2);
+            var chixiao = f.Threat(Chixiao, 3);
+            f.Enemy.Graveyard.Add(Fixture.OpponentCard(C.MoYe, CardLocation.Grave));
+            var valley = Fixture.OpponentCard(47355498, CardLocation.SpellZone);
+            valley.Sequence = 5;
+            f.Enemy.SpellZone[5] = valley;
+            if (disabled) typeof(ClientCard).GetProperty("Disabled").SetValue(valley, 1, null);
+            var trap = f.Hand(C.InfiniteImpermanence);
+            f.Hand(C.Aleister);
+            Check(f.Select(SwordsoulMenu(f, disabled)) == trap, "Protect Aleister under Necrovalley");
+            PlaceSpell(f, trap, 2, false);
+            var targets = disabled ? new[] { baronne, chixiao } : new[] { chixiao, baronne };
+            Check(f.AI.OnSelectCard(targets, 1, 1, HintMsg.Disable, false).Single() == (disabled ? chixiao : baronne) &&
+                !f.AI.HaveSelectedCards(), disabled ? "Disabled Necrovalley permits the visible Chixiao cost" :
+                    "Target Baronne when Necrovalley blocks the only visible Chixiao cost");
+        }
+    }
+
     private static void BaronneWindows()
     {
         foreach (var mode in new[] { "absent", "disabled", "spent", "flipped", "returned", "destroy" })
@@ -2092,7 +2115,7 @@ internal static class InvokedChecks
             EmergencyChoices, InvocationAfterInfinity, HintedColumns, PlacementScope, RequiredSet, NoColumn,
             BlockedSet, NoSafeReplacement, BlockedActivation, InterruptedColumn, ReplacementInvocation,
             DiabellzeSorath, DiabellzeMechaba, ProtectAleister, SaveImpermanence,
-            BaitBaronne, RaigekiFirst, BaronneWindows, LastChixiaoCost, LoneBaronne,
+            BaitBaronne, RaigekiFirst, BaronneWindows, LastChixiaoCost, LoneBaronne, NecrovalleyCost,
             DenyBaronneRevival, RevivalControls,
             PressureControls, SacredBeastOpening, DiabellzeDestroysSet,
             SpentChixiao, ClearDiabellze, BaronneControl, SpentPair, SpentBaronne, PressureLimits,
