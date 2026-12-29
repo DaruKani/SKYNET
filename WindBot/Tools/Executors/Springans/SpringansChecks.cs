@@ -1442,13 +1442,16 @@ internal static class SpringansChecks
         menu.SpecialSummonableCards.Add(extra);
     }
 
-    private static void LostBroadbull(string condition)
+    private static void LostBroadbull(string condition, string secondTurn = null)
     {
         bool full = condition == "full";
         bool firstRegulus = condition == "Regulus first";
         bool allowed = full || firstRegulus || condition == "equipped" || condition == "deployed";
+        bool defense = secondTurn == "defense";
+        bool blocked = secondTurn == "attack" || defense;
+        bool lethal = secondTurn == "direct lethal" || secondTurn == "battle lethal";
         if (condition == "no Regulus") Start(1, Id.Tally);
-        else Start(1, Id.Tally, Id.Regulus);
+        else Start(secondTurn == null ? 1 : 2, Id.Tally, Id.Regulus);
         ClientCard tally = LeaveHand(Id.Tally, CardLocation.SpellZone);
         ResolveSetup(tally, 0);
         bot.SpellZone[0] = null;
@@ -1500,10 +1503,24 @@ internal static class SpringansChecks
         }
         if (condition == "Bear lock") ResolveSetup(ExtraGrave(Id.Bearbrumm), 1);
         if (condition == "Hammer lock") ResolveSetup(Make(Id.Hammer, CardLocation.SpellZone), 0);
+        if (secondTurn != null)
+        {
+            allowed &= blocked || secondTurn == "Main 2";
+            if (secondTurn == "Main 2")
+            {
+                duel.Phase = DuelPhase.Main2;
+                ai.OnNewPhase();
+            }
+            if (blocked || secondTurn == "battle lethal")
+                Opponent(defense ? Id.SpiritDragon : 89631139, 0, defense); // Blue-Eyes White Dragon
+            if (secondTurn == "weak" || secondTurn == "battle lethal") Opponent(Id.Fraktall, 1);
+            if (lethal) duel.Fields[1].LifePoints = 900;
+        }
         ClientCard extra = bot.ExtraDeck.Single(c => c.Id == Id.Merrymaker);
         MainPhase menu = Menu();
+        if (defense) OfferExtra(menu, extra);
         OfferExtra(menu, bot.ExtraDeck.Single(c => c.Id == Id.Twins));
-        OfferExtra(menu, extra);
+        if (!defense) OfferExtra(menu, extra);
         if (full)
         {
             OfferExtra(menu, bot.ExtraDeck.Single(c => c.Id == Id.Ferrijit));
@@ -1533,8 +1550,10 @@ internal static class SpringansChecks
             OfferExtra(menu, extra);
         }
         MainPhaseAction move = ai.OnSelectIdleCmd(menu);
-        Check((move.Action == Action.SpSummon && move.Index == 1) == allowed,
-            "Second Merrymaker after the interrupted Broadbull line with " + condition);
+        Check((move.Action == Action.SpSummon && move.Index == extra.ActionIndex[(int)Action.SpSummon]) == allowed
+            && (!lethal || move.Action == Action.ToBattlePhase),
+            "Second Merrymaker after the interrupted Broadbull line with " + condition
+            + (secondTurn == null ? "" : " on turn two, " + secondTurn));
         if (!allowed || move.Action != Action.SpSummon) return;
         var level4 = bot.GetFaceupMonsters().Where(c => c.Level == 4).Reverse().ToArray();
         var pair = ai.OnSelectCard(level4, 2, 2, HintMsg.XyzMaterial, false);
@@ -1574,6 +1593,14 @@ internal static class SpringansChecks
             "first Merry on field", "live Broadbull",
             "no Zexal", "Maxx C", "Fuwalos", "Bear lock", "Hammer lock", "no Rockey", "no Regulus", "loaded Gung-Ho" })
             LostBroadbull(condition);
+        LostBroadbull("deployed", "direct lethal");
+        LostBroadbull("deployed", "battle lethal");
+        LostBroadbull("deployed", "weak");
+        LostBroadbull("Maxx C", "attack");
+        LostBroadbull("Fuwalos", "defense");
+        LostBroadbull("deployed", "attack");
+        LostBroadbull("full", "defense");
+        LostBroadbull("equipped", "Main 2");
     }
 
     private static int Main(string[] args)

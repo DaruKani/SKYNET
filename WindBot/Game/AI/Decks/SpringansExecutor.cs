@@ -1044,7 +1044,7 @@ namespace WindBot.Game.AI.Decks
             // The Gold route normally pairs Broadbull with Gung-Ho. If an
             // earlier interrupted Ratpier line already lost Broadbull, the
             // second Merrymaker is another Rank 4 and frees space for Regulus.
-            if (Duel.Player != 0 || Duel.Turn != 1 || Duel.Phase != DuelPhase.Main1
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2
                 || Duel.MainPhase == null || !Duel.MainPhase.SpecialSummonableCards.Contains(Card)
                 || Card.Location != CardLocation.Extra || bearLock || hammerLock || disconnected.IsCancellationRequested
                 // Regulus can have the first Merrymaker equipped in its spell zone.
@@ -1055,6 +1055,14 @@ namespace WindBot.Game.AI.Decks
                 || enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos)) return false;
             ClientCard gung = Body(CardId.GungHo);
             if (gung == null || gung.OverlayCount != 0 || gung.Rank != 4 || gung.IsMonsterNotBeXyzMaterial()) return false;
+            // Keep the separate attackers until Main 2 unless a visible
+            // monster is too strong for any of them to beat this turn.
+            if (Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1)
+            {
+                int strongest = Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked)
+                    .Select(c => c.GetAttackPower()).DefaultIfEmpty().Max();
+                if (!Enemy.GetFaceupMonsters().Any(c => GetBattleTargetPower(c) > strongest) || CanClose()) return false;
+            }
             var pair = Util.GetXyzMaterials(Bot.GetFaceupMonsters(), 4, 2).FirstOrDefault(group =>
                 group.All(LevelFourMaterial) && group.Any(c => c.IsCode(CardId.Rockey))
                     && group.Any(c => c.IsCode(CardId.SpringKitt)));
