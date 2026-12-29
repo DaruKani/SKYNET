@@ -524,10 +524,9 @@ namespace WindBot.Game.AI.Decks
                 !DefaultCheckWhetherCardIsNegated(bets) && bets.Overlays.Contains(CardId.Lupis)))
                 return true;
             var monsters = Enemy.GetFaceupMonsters();
-            if (monsters.Any(c => !DefaultCheckWhetherCardIsNegated(c) &&
+            if (ProtectedByEnemyMudragon(bets.Attribute) || monsters.Any(c => !DefaultCheckWhetherCardIsNegated(c) &&
                 (c.IsCode(CardId.WitchcrafterHaine) && bets.HasRace(CardRace.SpellCaster) ||
-                c.IsCode(CardId.SprightElf) && (c.GetLinkedZones() & (1 << bets.Sequence)) != 0 ||
-                c.IsCode(CardId.Mudragon) && (c.Attribute & bets.Attribute) != 0)))
+                c.IsCode(CardId.SprightElf) && (c.GetLinkedZones() & (1 << bets.Sequence)) != 0)))
                 return true;
             return bets.HasAttribute(CardAttribute.Light) && Enemy.SpellZone.Any(c => c != null && c.IsFaceup() &&
                 c.IsCode(_CardId.BarrierOfTheVoicelessVoice) && !DefaultCheckWhetherCardIsNegated(c)) &&
@@ -590,9 +589,17 @@ namespace WindBot.Game.AI.Decks
             return targeted && (stopsFallen || !CanDodgeWithFallen());
         }
 
+        private bool ProtectedByEnemyMudragon(int attribute)
+        {
+            // Their Mudragon prevents our effects targeting either side.
+            // Their own Beasts can still target our matching monster.
+            return Enemy.GetFaceupMonsters().Any(c => c.IsCode(CardId.Mudragon) &&
+                !DefaultCheckWhetherCardIsNegated(c) && (c.Attribute & attribute) != 0);
+        }
+
         private bool CanDodgeWithFallen()
         {
-            if (_fallenActivated || !CanSendExtraCost())
+            if (_fallenActivated || !CanSendExtraCost() || ProtectedByEnemyMudragon((int)CardAttribute.Light))
                 return false;
             // Albion Sets directly from the Deck. Only an older Set can
             // answer on their turn, even if both copies are face-down.
@@ -2916,7 +2923,8 @@ namespace WindBot.Game.AI.Decks
             var link = Duel.CurrentChainInfo.LastOrDefault();
             var targets = link != null && link.Targets.Count > 0 ? link.Targets : Duel.ChainTargets;
             return targets.FirstOrDefault(c => c.Controller == 0 && c.IsFaceup() &&
-                c.IsCode(CardId.Jackpot) && Duel.CurrentChain.Contains(c));
+                c.IsCode(CardId.Jackpot) && Duel.CurrentChain.Contains(c) &&
+                !ProtectedByEnemyMudragon(c.Attribute != 0 ? c.Attribute : (int)CardAttribute.Light));
         }
 
         private ClientCard DestroyTarget(IEnumerable<ClientCard> cards)

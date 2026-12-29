@@ -1296,6 +1296,73 @@ internal static class RaiseMoonChecks
         }
     }
 
+    private static void MudragonAndFallen()
+    {
+        const int mudragon = 54757758, beasts = 7894706;
+        foreach (bool light in new[] { true, false })
+        foreach (bool reverse in new[] { false, true })
+        {
+            Open(Fallen);
+            SetSpellAt(bot.Hand.Single(), 0);
+            NextTurn();
+            var fusion = EnemyFieldCard(mudragon, CardLocation.MonsterZone, 0);
+            if (light)
+            {
+                Link(fusion, null, true);
+                ObservedAttribute(fusion, CardAttribute.Light);
+                Finish();
+            }
+            LapiAgainstBeasts(light ? "LIGHT Mudragon" : "WATER Mudragon", !light, reverse);
+        }
+
+        foreach (string state in new[] { "LIGHT", "WATER", "disabled LIGHT" })
+        {
+            Open(Fallen);
+            duel.Turn = 2;
+            var fallen = bot.Hand.Single();
+            var boss = EnemyFieldCard(beasts, CardLocation.MonsterZone, 0);
+            var fusion = EnemyFieldCard(mudragon, CardLocation.MonsterZone, 1);
+            if (state != "WATER")
+                ObservedAttribute(fusion, CardAttribute.Light);
+            if (state == "disabled LIGHT")
+            {
+                // A separate effect can keep the attribute LIGHT after
+                // Mudragon's own attribute change has been disabled.
+                EnemyFieldCard(56769674, CardLocation.SpellZone, 1);
+                ObservedAttribute(boss, CardAttribute.Light);
+                Disable(fusion);
+            }
+            bool protect = state == "LIGHT";
+            Monster(Carol, 0);
+            Monster(Lapi, 1);
+            Check("Hand Fallen checks Mudragon " + state, Summon(Bets) == protect);
+            ai.CleanSelectMaterials();
+
+            // Test the response separately. Mudragon can change attribute
+            // after we have chosen JACKPOT and before Beasts targets it.
+            bot.MonsterZone[0] = bot.MonsterZone[1] = null;
+            var jackpot = Monster(Jackpot, 0);
+            jackpot.RawOverlays.AddRange(new[] { Carol, Lapi });
+            Link(jackpot, 1);
+            jackpot.RawOverlays.RemoveAt(0);
+            bot.Graveyard.Add(Card(Carol, CardLocation.Grave));
+            Link(boss, 0);
+            duel.CurrentChainInfo[1].Targets.Add(jackpot);
+            duel.ChainTargets.Add(jackpot);
+            int response = ai.OnSelectChain(new[] { fallen }, new[] { 0 }, new[] { false }, 0);
+            Check("Our Fallen must be able to target our own JACKPOT " + state, response == (protect ? -1 : 0));
+            if (!protect)
+            {
+                Move(fallen, CardLocation.SpellZone);
+                Link(fallen, null);
+                Dump(Albion);
+                Check("Dodge only with a legal target " + state,
+                    Pick(HintMsg.Destroy, boss, jackpot) == jackpot);
+            }
+            Finish();
+        }
+    }
+
     private static void FallenLine()
     {
         Start();
@@ -3562,6 +3629,7 @@ internal static class RaiseMoonChecks
         FallenSetTiming();
         FallenOath();
         FallenAgainstBeasts();
+        MudragonAndFallen();
         GraveRecovery();
         MatchDecisions();
         PlannerDecisions();
