@@ -123,6 +123,8 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.GoToBattlePhase, () => !_directLocked && Enemy.GetMonsterCount() == 0
                 && Bot.GetFaceupMonsters().Where(c => c != _noDirectAttack && c.IsAttack())
                     .Sum(c => c.GetAttackPower()) >= Enemy.LifePoints);
+            AddExecutor(ExecutorType.GoToBattlePhase, () => Duel.Phase == DuelPhase.Main1 && KeepSnatchyAfterFour());
+            AddExecutor(ExecutorType.GoToEndPhase, () => Duel.Phase == DuelPhase.Main2 && KeepSnatchyAfterFour());
 
             AddExecutor(ExecutorType.Activate, PlanOffer);
             AddExecutor(ExecutorType.SpSummon, PlanOffer);
@@ -1519,6 +1521,24 @@ namespace WindBot.Game.AI.Decks
             _battleCooky = null;
             _linkAfterResolution = false;
             base.OnNewPhase();
+        }
+
+        private bool KeepSnatchyAfterFour()
+        {
+            // With no backup and Herald suppressed, take the boosted attacks
+            // before a fifth summon would open Nibiru. Keep the quick Synchro
+            // for the opponent's turn if the same board survives battle.
+            if (!OwnMain() || _summonCount != 4 || _directLocked || !HeraldSuppressedNextTurn()
+                || Enemy.GetMonsterCount() != 0 || Enemy.GetHandCount() == 0 || Bot.GetHandCount() != 0
+                || Bot.GetSpellCountWithoutField() != 0 || !Bot.HasInSpellZone(CardId.Mignon, true, true)
+                || Bot.GetMonsterCount() != 3 || Bot.LifePoints <= 100 || !Bot.HasInExtra(CardId.CookyWay)
+                || GetCalledbytheGraveIdCount(CardId.CookyWay) > 1 || Enemy.HasInSpellZone(_CardId.SkillDrain, true, true))
+                return false;
+            var attackers = Bot.GetFaceupMonsters();
+            return attackers.Count == 3 && attackers.All(c => c.IsAttack() && c != _noDirectAttack)
+                && attackers.Any(c => c.Id == CardId.Snatchy && !DefaultCheckWhetherCardIsNegated(c))
+                && attackers.Count(c => c.IsCode(Starters) && IsOne(c)) == 2
+                && attackers.Sum(c => c.GetAttackPower()) * 2 >= Enemy.LifePoints;
         }
 
         private bool NibiruCanAttack()

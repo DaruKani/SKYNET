@@ -2096,6 +2096,144 @@ internal static class YummyChecks
         }
     }
 
+    private static void KeepFourthSummon()
+    {
+        const int Imperm = 10045474, Called = 24224830, Veiler = 97268402;
+        foreach (string state in new[] { "27", "49", "three", "five", "enemy monster", "empty enemy hand",
+            "no Called", "follow-up", "set Surprise", "no Mignon", "disabled", "defense", "100 LP",
+            "no Cooky Way", "low damage", "no battle" })
+        {
+            Start();
+            duel.Turn = 2;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            var enemy = duel.Fields[1];
+            enemy.SpellZone[5] = Card(Mignon, CardLocation.SpellZone, 1);
+            if (state != "empty enemy hand")
+                for (int i = 0; i < 2; i++)
+                    enemy.Hand.Add(new ClientCard(0, CardLocation.Hand, i, 0) { Controller = 1 });
+            // Both hands spent three interrupts before drawing the third card.
+            DrawHand(Imperm, Imperm, state == "49" ? Imperm : Veiler, Cupsy, Marshmao, Called, Mignon);
+            foreach (var card in bot.Hand.Take(3).ToList())
+                duel.AddCard(CardLocation.Grave, card, 0, 0, (int)CardPosition.FaceUpAttack, card.Id);
+            bot.Hand.Clear();
+            if (state == "five")
+                ai.OnMove(Card(Token, CardLocation.MonsterZone), 0, 0, 0, (int)CardLocation.MonsterZone);
+            var cupsy = bot.MonsterZone[0] = Card(Cupsy, CardLocation.MonsterZone);
+            if (state != "three")
+                ai.OnMove(cupsy, 0, (int)CardLocation.Hand, 0, (int)CardLocation.MonsterZone);
+            duel.LastSummonPlayer = 0;
+            ai.OnSummoning();
+            Chain(cupsy, 1);
+            Finish(true);
+            bot.MonsterZone[0] = null;
+            duel.AddCard(CardLocation.Grave, cupsy, 0, 0, (int)CardPosition.FaceUpAttack, Cupsy);
+            ai.OnMove(cupsy, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Grave);
+            var snatchy = bot.MonsterZone[5] = Card(Snatchy, CardLocation.MonsterZone, 0, state == "disabled");
+            snatchy.Sequence = 5;
+            bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == Snatchy));
+            ai.OnMove(snatchy, 0, (int)CardLocation.Extra, 0, (int)CardLocation.MonsterZone);
+            Chain(snatchy, 0);
+            if (state != "no Called")
+            {
+                var herald = Card(Herald, CardLocation.MonsterZone, 1);
+                Chain(herald, 0);
+                duel.AddCard(CardLocation.Grave, herald, 1, 0, (int)CardPosition.FaceUpAttack, Herald);
+                var called = bot.SpellZone[0] = Card(Called, CardLocation.SpellZone);
+                ChainWithDescription(called, 0);
+                duel.CurrentChainInfo.Last().Targets.Add(herald);
+                duel.SolvingChainIndex = 3;
+                enemy.Graveyard.Remove(herald);
+                duel.AddCard(CardLocation.Removed, herald, 1, 0, (int)CardPosition.FaceUpAttack, Herald);
+                ai.OnMove(herald, 1, (int)CardLocation.Grave, 1, (int)CardLocation.Removed);
+                ai.OnChainSolved(3);
+                duel.SolvingChainIndex = 2;
+                duel.NegatedChainIndexList.Add(2);
+                ai.OnChainSolved(2);
+                bot.SpellZone[0] = null;
+                duel.AddCard(CardLocation.Grave, called, 0, 0, (int)CardPosition.FaceUpAttack, Called);
+            }
+            var mignon = bot.SpellZone[5] = Card(Mignon, CardLocation.SpellZone);
+            mignon.Sequence = 5;
+            Finish();
+            Chain(mignon, 1);
+            duel.SolvingChainIndex = 1;
+            bot.Graveyard.Remove(cupsy);
+            duel.AddCard(CardLocation.MonsterZone, cupsy, 0, 0, (int)CardPosition.FaceUpAttack, Cupsy);
+            ai.OnMove(cupsy, 0, (int)CardLocation.Grave, 0, (int)CardLocation.MonsterZone);
+            Finish();
+            Chain(Card(Marshmao, CardLocation.Hand), 0);
+            duel.SolvingChainIndex = 1;
+            var mao = bot.MonsterZone[1] = Card(Marshmao, CardLocation.MonsterZone);
+            mao.Sequence = 1;
+            ai.OnMove(mao, 0, (int)CardLocation.Hand, 0, (int)CardLocation.MonsterZone);
+            Finish();
+            if (state == "follow-up")
+                bot.Hand.Add(Card(Surprise, CardLocation.Hand));
+            if (state == "set Surprise")
+                bot.SpellZone[1] = new ClientCard(Surprise, CardLocation.SpellZone, 1, (int)CardPosition.FaceDownDefence);
+            if (state == "no Mignon")
+                bot.SpellZone[5] = null;
+            if (state == "100 LP")
+                bot.LifePoints = 100;
+            if (state == "defense")
+                mao.Position = (int)CardPosition.FaceUpDefence;
+            if (state == "enemy monster")
+                enemy.MonsterZone[0] = Card(11091375, CardLocation.MonsterZone, 1);
+            if (state == "no Cooky Way")
+                bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == CookyWay));
+            int boost = state == "no Mignon" ? 0 : 1500;
+            ObservedStats(snatchy, 600 + boost, 0);
+            ObservedStats(cupsy, boost, 1600);
+            ObservedStats(mao, 800 + boost, 600);
+            if (state == "low damage")
+                enemy.LifePoints = 12000;
+
+            bool mirror = state == "27" || state == "49";
+            if (mirror)
+            {
+                var first = Idle(true);
+                foreach (int id in new[] { CupsyWay, LollipoWay, CookyWay })
+                {
+                    var card = bot.ExtraDeck.First(c => c.Id == id);
+                    card.ActionIndex[1] = first.SpecialSummonableCards.Count;
+                    first.SpecialSummonableCards.Add(card);
+                }
+                Check(PlannerCounter("_summonCount") == 4 && bot.GetFaceupMonsters().Sum(c => c.Attack) == 5900,
+                    "three boosted attackers after four summons in " + state);
+                Check(ai.OnSelectIdleCmd(first).Action == MainPhaseAction.MainAction.ToBattlePhase && !ai.HaveSelectedCards(),
+                    "attack before a fifth summon in " + state);
+                enemy.LifePoints -= 5900;
+            }
+            duel.Phase = state == "no battle" ? DuelPhase.Main1 : DuelPhase.Main2;
+            ai.OnNewPhase();
+            var second = Idle();
+            second.SpecialSummonableCards.Add(bot.ExtraDeck.First(c => c.Id == CupsyWay));
+            var action = ai.OnSelectIdleCmd(second);
+            if (!mirror)
+            {
+                Check(action.Action == MainPhaseAction.MainAction.SpSummon, "keep the offered Synchro in " + state);
+                continue;
+            }
+            Check(action.Action == MainPhaseAction.MainAction.ToEndPhase && !ai.HaveSelectedCards(),
+                "leave Snatchy live after battle in " + state);
+            duel.Turn++;
+            duel.Player = 1;
+            duel.Phase = DuelPhase.Main1;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            enemy.MonsterZone[0] = Card(Marshmao, CardLocation.MonsterZone, 1);
+            Check(Accept(snatchy, 1), "Quick Synchro against the next opposing starter in " + state);
+            Chain(snatchy, 1);
+            bot.LifePoints -= 100;
+            duel.SolvingChainIndex = 1;
+            var ways = bot.ExtraDeck.Where(c => c.IsCode(CupsyWay, CookyWay, LollipoWay)).ToArray();
+            Check(Select(HintMsg.SpSummon, 1, 1, ways).Single().Id == CookyWay, "choose Cooky Way in " + state);
+            var pair = Select(HintMsg.SynchroMaterial, 2, 2, mao, cupsy, snatchy);
+            Check(pair.Contains(snatchy) && pair.Contains(mao), "preserve Cupsy during the Quick Synchro");
+        }
+    }
+
     private static void CookyWayBattleRecovery()
     {
         const int Frostosaurus = 6631034, LusterDragon = 11091375, UltimateDragon = 23995346;
@@ -2561,6 +2699,7 @@ internal static class YummyChecks
             SimultaneousRemoval();
             BounceAfterCookyWay();
             CookyWayBattleRecovery();
+            KeepFourthSummon();
             CookyAttackTarget();
             CookySummonSources();
             CookySpellSummons();
