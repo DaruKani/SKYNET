@@ -63,6 +63,8 @@ namespace WindBot.Game.AI.Decks
             public const int Merrli = 74078255; // Tearlaments Merrli
             public const int Havnis = 37961969; // Tearlaments Havnis
             public const int Scheiren = 572850; // Tearlaments Scheiren
+            public const int Aluber = 62962630; // Aluber the Jester of Despia
+            public const int SpringansKitt = 45484331; // Springans Kitt
             public const int Token = 52340445; // Sky Striker Ace Token
         }
 
@@ -102,6 +104,9 @@ namespace WindBot.Game.AI.Decks
                 () => !EnemyWayCanEscape() && DefaultEffectVeiler());
             Executors.Insert(disable, new CardExecutor(ExecutorType.Activate, CardId.EffectVeiler, CoverStarterBeforeCalled));
             Executors.Insert(disable + 1, new CardExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, CoverStarterBeforeCalled));
+            int ash = Executors.IndexOf(Executors.First(e => e.CardId == CardId.AshBlossomJoyousSpring));
+            Executors.Insert(ash, new CardExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, DisableBrandedSearch));
+            Executors.Insert(ash + 1, new CardExecutor(ExecutorType.Activate, CardId.EffectVeiler, DisableBrandedSearch));
             int called = Executors.IndexOf(Executors.First(e => e.CardId == CardId.CalledByTheGrave));
             Executors[called] = new CardExecutor(ExecutorType.Activate, CardId.CalledByTheGrave, CalledByTheGrave);
             Executors.Insert(called + 1, new CardExecutor(ExecutorType.Activate, CardId.CalledByTheGrave, StopTearlamentsFusion));
@@ -404,6 +409,21 @@ namespace WindBot.Game.AI.Decks
             }
         }
 
+        private bool DisableBrandedSearch()
+        {
+            // Both cards can stop the search. Only Ash can then answer Branded Fusion.
+            ChainInfo link = Duel.CurrentChainInfo.LastOrDefault();
+            if (!Respond() || !Ready() || link == null || link.ActivatePlayer != 1
+                || link.ActivateLocation != CardLocation.MonsterZone || Duel.NegatedChainIndexList.Contains(Duel.CurrentChainInfo.Count)
+                || !(link.IsActivateCode(CardId.Aluber) && link.ActivateDescription == Util.GetStringId(CardId.Aluber, 0)
+                    || link.IsActivateCode(CardId.SpringansKitt) && link.ActivateDescription == 0))
+                return false;
+            if (Card.IsCode(CardId.InfiniteImpermanence)
+                && (DefaultTrapWillBeNegated() || DefaultCheckWhetherSpellActivateWillBeNegated(Card)))
+                return false;
+            return SelectDisableTarget(link.RelatedCard);
+        }
+
         private bool CoverStarterBeforeCalled()
         {
             var links = Duel.CurrentChainInfo;
@@ -434,6 +454,11 @@ namespace WindBot.Game.AI.Decks
             if (!called.Targets.Any(t => t.Controller == 0 && t.Location == CardLocation.Grave
                 && t.OriginalCodeRule == answer.ActivateOriginalCodeRule && Bot.Graveyard.Contains(t)))
                 return false;
+            return SelectDisableTarget(target);
+        }
+
+        private bool SelectDisableTarget(ClientCard target)
+        {
             if (target == null || target.Controller != 1 || target.Location != CardLocation.MonsterZone
                 || !target.IsFaceup() || !Enemy.MonsterZone.Contains(target) || DefaultCheckWhetherCardIsNegated(target)
                 || target.IsShouldNotBeTarget() || (Card.Id == CardId.EffectVeiler

@@ -1446,6 +1446,93 @@ internal static class YummyChecks
         }
     }
 
+    private static void SaveAshForBrandedFusion()
+    {
+        const int Aluber = 62962630, Kitt = 45484331, Quem = 45883110, BrandedFusion = 44362883;
+        const int Ash = 14558127, AltAsh = 14558128, Veiler = 97268402, Imperm = 10045474;
+        const int OneForOne = 2295440, RoyalDecree = 51452091;
+        foreach (int id in new[] { Aluber, Kitt, Quem })
+        {
+            foreach (string state in new[] { "opening", "reverse", "Imperm", "both", "other copy", "no Ash",
+                "Ash alone", "alternate art", "protected", "disabled", "Decree" })
+            {
+                if (id == Quem && state != "opening" && state != "Imperm")
+                    continue;
+                Start();
+                duel.Player = 1;
+                if (state == "Decree")
+                    duel.Turn = 3;
+                ai.OnNewTurn();
+                ai.OnNewPhase();
+                DrawHand(Mignon, state == "no Ash" ? Cupsy : Ash,
+                    state == "both" || state == "no Ash" ? Imperm : Ash,
+                    state == "Imperm" || state == "Decree" ? Imperm : Veiler, OneForOne);
+                if (state == "alternate art")
+                    foreach (var ash in bot.Hand.Where(c => c.Id == Ash))
+                        ash.SetId(AltAsh);
+                var enemy = duel.Fields[1];
+                var source = Card(id, CardLocation.MonsterZone, 1, state == "disabled");
+                duel.AddCard(CardLocation.MonsterZone, source, 1, 0, (int)CardPosition.FaceUpAttack, id);
+                if (state == "protected")
+                {
+                    duel.AddCard(CardLocation.MonsterZone, Card(Elf, CardLocation.MonsterZone, 1), 1, 5,
+                        (int)CardPosition.FaceUpAttack, Elf);
+                    Check(source.IsShouldNotBeTarget(), "Elf shields the Branded searcher");
+                }
+                if (state == "other copy" || state == "disabled")
+                    duel.AddCard(CardLocation.MonsterZone, Card(id, CardLocation.MonsterZone, 1), 1, 1,
+                        (int)CardPosition.FaceUpAttack, id);
+                if (state == "Decree")
+                    enemy.SpellZone[0] = Card(RoyalDecree, CardLocation.SpellZone, 1);
+                // Springans Kitt has no SetDescription. Its search is the
+                // on-field trigger, distinct from its ignition effect in hand.
+                ChainWithDescription(source, id == Kitt ? 0 : id * 16);
+                var offers = bot.Hand.Where(c => c.Id == Ash || state != "Ash alone" && (c.Id == Veiler || c.Id == Imperm))
+                    .ToArray();
+                if (state == "reverse")
+                    Array.Reverse(offers);
+                int choice = ai.OnSelectChain(offers, offers.Select(c => c.Id == Veiler ? Veiler * 16 : 0).ToArray(),
+                    new bool[offers.Length]);
+                bool useAsh = id == Quem || state == "Ash alone" || state == "protected" || state == "disabled" || state == "Decree";
+                int expected = useAsh ? Ash : offers.Any(c => c.Id == Imperm) ? Imperm : Veiler;
+                Check(choice >= 0 && offers[choice].Id == expected, "Branded starter response to " + id + " in " + state);
+                if (useAsh)
+                {
+                    Check(!ai.HaveSelectedCards(), "Ash leaves no disabled monster queued");
+                    continue;
+                }
+                var answer = offers[choice];
+                ChainWithDescription(answer, expected == Veiler ? Veiler * 16 : 0);
+                bot.Hand.Remove(answer);
+                var destination = expected == Veiler ? CardLocation.Grave : CardLocation.SpellZone;
+                duel.AddCard(destination, answer, 0, 0, (int)CardPosition.FaceUpAttack, expected);
+                ai.OnMove(answer, 0, (int)CardLocation.Hand, 0, (int)destination);
+                var targets = enemy.GetFaceupMonsters().OrderBy(c => c == source).ToArray();
+                Check(Select(HintMsg.Disable, 1, 1, targets).Single() == source && !ai.HaveSelectedCards(),
+                    "disable the exact activating searcher in " + state);
+                duel.CurrentChainInfo.Last().Targets.Add(source);
+                duel.SolvingChainIndex = 2;
+                DisableMonster(source);
+                ai.OnChainSolved(2);
+                Finish(true);
+                if (expected == Imperm)
+                {
+                    bot.SpellZone[0] = null;
+                    duel.AddCard(CardLocation.Grave, answer, 0, 0, (int)CardPosition.FaceUpAttack, Imperm);
+                    ai.OnMove(answer, 0, (int)CardLocation.SpellZone, 0, (int)CardLocation.Grave);
+                }
+                if (state == "no Ash")
+                    continue;
+                // Only act on Branded Fusion once its activation is public.
+                ChainWithDescription(enemy.SpellZone[0] = Card(BrandedFusion, CardLocation.SpellZone, 1), 0);
+                var remaining = bot.Hand.Where(c => c.Id == Ash).Reverse().ToArray();
+                int reply = ai.OnSelectChain(remaining, new int[remaining.Length], new bool[remaining.Length]);
+                Check(reply >= 0 && remaining[reply].Id == Ash && !ai.HaveSelectedCards(),
+                    "use the saved Ash on Branded Fusion after " + id + " in " + state);
+            }
+        }
+    }
+
     private static void CalledOnFusionChain()
     {
         const int Called = 24224830, Lollipo = 4215180, Kaleido = 28226490, Merrli = 74078255, Havnis = 37961969;
@@ -3180,6 +3267,7 @@ internal static class YummyChecks
             CupsyWayReturnWindow();
             OtherWayReturnWindows();
             AssistBeforeMignon();
+            SaveAshForBrandedFusion();
             CalledAfterHandCost();
             CalledOnPaidHerald();
             CalledOnFusionChain();
