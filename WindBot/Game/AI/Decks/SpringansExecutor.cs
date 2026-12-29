@@ -107,7 +107,7 @@ namespace WindBot.Game.AI.Decks
         private Step expected;
         private readonly HashSet<ClientCard> hosts = new HashSet<ClientCard>();
         private readonly HashSet<int> spent = new HashSet<int>();
-        private bool normalUsed, fieldUsed, bearLock, hammerLock, bearUsed, rockeyUsed, springUsed;
+        private bool normalUsed, fieldUsed, bearLock, hammerLock, bearUsed, springUsed;
         private bool enemyChixiaoUsed, enemyDragiteUsed, enemyChengyingUsed;
         private bool enemyQixingMonsterUsed, enemyQixingSpellUsed;
         private int summons;
@@ -138,7 +138,7 @@ namespace WindBot.Game.AI.Decks
             public bool Normal, Sand, SandUsed, CanSearch, ToGrave, Link, FreeEmz, Tax, Fuwalos, Purulia;
             public bool Battle, Revivable, BroadSearch, RatEffect, Found, Armed, BearUsed;
             public bool SingleSummon, NoRevival, BanishCost;
-            public bool RockeyUsed, SpringUsed, OwnOnly, BeastExtra, Unknown, Faceup;
+            public bool SpringUsed, OwnOnly, BeastExtra, Unknown, Faceup;
             public int Room, Slots, Summons, Exposure, EnemyLP, EnemyPower, Monsters, Backrow;
             public int Power, Disrupted, Bounce;
 
@@ -269,7 +269,7 @@ namespace WindBot.Game.AI.Decks
                 Normal = normalUsed && Duel.MainPhase.SummonableCards.Count == 0,
                 Sand = Field(CardId.Golgonda), SandUsed = fieldUsed,
                 OwnOnly = bearLock, BeastExtra = hammerLock, BearUsed = bearUsed,
-                RockeyUsed = rockeyUsed, SpringUsed = springUsed,
+                SpringUsed = springUsed,
                 CanSearch = DefaultCheckWhetherBotCanSearch(),
                 SingleSummon = SingleSummonsOnly(),
                 NoRevival = GraveLocked(),
@@ -547,8 +547,8 @@ namespace WindBot.Game.AI.Decks
                 if (p.ToGrave && p.Deck.Remove(CardId.Rockey)) p.Grave.Add(CardId.Rockey);
                 else if (p.ToGrave && p.Deck.Remove(CardId.Brothers)) p.Grave.Add(CardId.Brothers);
                 bool shortLine = !p.Battle && (p.Tax || p.Fuwalos) && p.Deck.Contains(CardId.Regulus)
-                    && p.Grave.Any(c => c == CardId.Rockey || c == CardId.Brothers || c == CardId.Captain);
-                if (!p.RockeyUsed && !shortLine && (p.Grave.Remove(CardId.Rockey) || p.Hand.Remove(CardId.Rockey)))
+                    && p.Grave.Any(CanAttach);
+                if (!p.Spent.Contains(CardId.Rockey) && !shortLine && (p.Grave.Remove(CardId.Rockey) || p.Hand.Remove(CardId.Rockey)))
                     p.Stack.Add(CardId.Rockey);
                 p.Overlay(CardId.Merrymaker);
                 p.Extra.Remove(CardId.Champion);
@@ -558,7 +558,7 @@ namespace WindBot.Game.AI.Decks
                     if (p.Add(CardId.Regulus) && p.Room > 0 && p.Slots > 0)
                     {
                         p.Hand.Remove(CardId.Regulus);
-                        p.Grave.Remove(p.Grave.First(c => c == CardId.Rockey || c == CardId.Brothers || c == CardId.Captain));
+                        p.Grave.Remove(p.Grave.First(CanAttach));
                         p.Slots--;
                         p.Deploy(CardId.Regulus, true, false);
                         if (p.Purulia) p.Exposure++;
@@ -961,7 +961,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnNewTurn()
         {
             base.OnNewTurn();
-            normalUsed = fieldUsed = bearLock = hammerLock = bearUsed = rockeyUsed = springUsed = payingTally = false;
+            normalUsed = fieldUsed = bearLock = hammerLock = bearUsed = springUsed = payingTally = false;
             enemyChixiaoUsed = enemyDragiteUsed = enemyChengyingUsed = false;
             enemyQixingMonsterUsed = enemyQixingSpellUsed = false;
             summons = 0;
@@ -1055,7 +1055,6 @@ namespace WindBot.Game.AI.Decks
             int id = link.ActivateId;
             if (id == CardId.Golgonda && link.ActivateDescription == Util.GetStringId(id, 0)) fieldUsed = true;
             if (id == CardId.Bearbrumm && link.ActivateLocation == CardLocation.MonsterZone) bearUsed = true;
-            if (id == CardId.Rockey && link.ActivateDescription == Util.GetStringId(id, 1)) rockeyUsed = true;
             if (id == CardId.SpringKitt && link.ActivateLocation == CardLocation.Grave) springUsed = true;
             if (id == CardId.Tally || id == CardId.GungHo || id == CardId.Nervall && link.ActivateLocation == CardLocation.Grave
                 || id == CardId.Kitt && link.ActivateLocation == CardLocation.Grave
@@ -1076,8 +1075,12 @@ namespace WindBot.Game.AI.Decks
             base.OnChainEnd();
             // Magia can negate the activation before the attachment resolves.
             // Count the attempted effect while all activation links remain.
-            if (Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Captain)
-                && link.ActivateDescription == Util.GetStringId(CardId.Captain, 0))) spent.Add(CardId.Captain);
+            foreach (ChainInfo link in Duel.CurrentChainInfo)
+            {
+                int id = link.ActivateId;
+                if (link.ActivatePlayer == 0 && CanAttach(id)
+                    && link.ActivateDescription == Util.GetStringId(id, id == CardId.Captain ? 0 : 1)) spent.Add(id);
+            }
             hammerForShuraig = null;
             gungHoRegulus = null;
             payingTally = false;
@@ -1715,11 +1718,11 @@ namespace WindBot.Game.AI.Decks
             if (!Ready()) return false;
             if (ActivateDescription == Util.GetStringId(CardId.Merrymaker, 1))
                 return Duel.Player == 1 && (Util.IsChainTarget(Card) || Enemy.GetMonsterCount() > 0);
-            // Magia's monster negate destroys Merry if we use the optional
-            // mill. Captain can offer its attachment from the GY first.
+            // Magia can destroy Merry on its optional mill. Try attaching
+            // from the GY first so the host survives that response.
             if (Duel.Player == 0 && Card == cheatedMerry && Card.OverlayCount == 0 && !Card.IsMonsterNotBeXyzMaterial()
-                && !bearLock && !hammerLock && !GraveLocked() && Grave(CardId.Captain)
-                && !spent.Contains(CardId.Captain) && !DefaultCheckWhetherCardIdIsNegated(CardId.Captain)
+                && !bearLock && !hammerLock && !GraveLocked()
+                && Bot.Graveyard.Any(c => CanAttach(c.Id) && !spent.Contains(c.Id) && !DefaultCheckWhetherCardIsNegated(c))
                 && Bot.HasInExtra(CardId.Champion) && !spent.Contains(CardId.Tally) && Live(CardId.Tally)
                 && Searchable(CardId.SpringKitt) && !Enemy.HintDescriptions.Contains(Util.GetStringId(CardId.Magia, 3))
                 && Enemy.GetFaceupMonsters().Any(c => c.IsCode(CardId.Magia) && !DefaultCheckWhetherCardIsNegated(c)))
@@ -1819,8 +1822,8 @@ namespace WindBot.Game.AI.Decks
                 return Field(CardId.GungHo) || !Field(CardId.Merrymaker) && !Field(CardId.Champion);
             if (Card.Location != CardLocation.Hand || Field(CardId.SpringKitt)) return false;
             // Champion may have removed Spirit Dragon since Tally resolved.
-            ClientCard rockey = Body(CardId.Rockey);
-            if (spent.Contains(CardId.Tally) && rockey != null && LevelFourMaterial(rockey)
+            ClientCard partner = Body(CardId.Rockey) ?? (spent.Contains(CardId.Brothers) ? Body(CardId.Brothers) : null);
+            if (spent.Contains(CardId.Tally) && partner != null && LevelFourMaterial(partner)
                 && CanExtendWithKitt(1) && !disconnected.IsCancellationRequested) return true;
             if (spent.Contains(CardId.Tally) && Body(CardId.Captain) != null && CaptainFollowup(1)) return true;
             if (Field(CardId.Merrymaker) && !Field(CardId.GungHo)) return false;
@@ -2011,9 +2014,14 @@ namespace WindBot.Game.AI.Decks
                 && c.Id == CardId.Necrovalley && !c.IsDisabled());
         }
 
+        private static bool CanAttach(int id)
+        {
+            return id == CardId.Rockey || id == CardId.Brothers || id == CardId.Captain;
+        }
+
         private static bool SpringBody(int id)
         {
-            return id == CardId.SpringKitt || id == CardId.Rockey || id == CardId.Brothers || id == CardId.Captain;
+            return id == CardId.SpringKitt || CanAttach(id);
         }
 
         // c9175957 checks the exact paid count after adding one monster.
@@ -2137,11 +2145,16 @@ namespace WindBot.Game.AI.Decks
                     {
                         var distinct = cards.Where(c => c.Controller == 0).GroupBy(c => c.CurrentCode)
                             .Select(g => g.OrderBy(c => c.Location == CardLocation.Grave ? 0 : 1).First()).ToList();
-                        // Spirit Dragon limits the group, not successive summons.
-                        // Leave Kitt in hand to join Rockey by its own effect.
-                        if (min == 1 && max == 1 && Body(CardId.Rockey) == null && Hand(CardId.SpringKitt)
-                            && CanExtendWithKitt(2) && distinct.Any(c => c.IsCode(CardId.Rockey)))
-                            return Prefer(distinct, min, max, CardId.Rockey);
+                        // Keep Kitt in hand for a second summon when Spirit
+                        // limits the group or an attachment was negated.
+                        if (min == 1 && max == 1 && Hand(CardId.SpringKitt) && CanExtendWithKitt(2))
+                        {
+                            if (Body(CardId.Rockey) == null && distinct.Any(c => c.IsCode(CardId.Rockey)))
+                                return Prefer(distinct, min, max, CardId.Rockey);
+                            if (spent.Contains(CardId.Brothers) && Body(CardId.Brothers) == null
+                                && distinct.Any(c => c.IsCode(CardId.Brothers) && c.Location == CardLocation.Grave))
+                                return Prefer(distinct, min, max, CardId.Brothers);
+                        }
                         if (min == 1 && max == 1 && Hand(CardId.SpringKitt) && CaptainFollowup(2)
                             && distinct.Count == 2 && distinct.Any(c => c.IsCode(CardId.Captain) && c.Location == CardLocation.Grave))
                             return Prefer(distinct, min, max, CardId.Captain);
