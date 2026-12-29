@@ -381,6 +381,52 @@ internal static class MillenniumEXODChecks
             "Add the exact offered head");
     }
 
+    // In a native challenge Ash chained to Golem's summon. Paying Gaia
+    // with that Golem loses the summon and the search even if Ash is negated.
+    private static void ProtectGolem(int spareId, bool reverse)
+    {
+        Start(spareId == 0 ? 1 : 3, Ankh, Gaia, Golem, spareId == 0 ? Imperm : spareId);
+        var golem = Move(InHand(Golem), CardLocation.SpellZone);
+        var gaia = Move(InHand(Gaia), CardLocation.MonsterZone);
+        var spare = spareId == 0 ? null : Move(InHand(spareId), CardLocation.MonsterZone, 1);
+        Link(golem, Desc(Golem, 1));
+        Link(Make(Ash, CardLocation.Grave, 0, 1));
+        if (spare == null)
+        {
+            Check(!Offer(gaia, 2) && !ai.HaveSelectedCards(),
+                "Decline Gaia when paying its cost would remove the resolving Golem");
+            return;
+        }
+        Check(Offer(gaia, 2), "Gaia protects Golem when an alternative cost is available");
+        Link(gaia, Desc(Gaia, 2));
+        var offers = new[] { golem, spare };
+        if (reverse) Array.Reverse(offers);
+        var cost = ai.OnSelectCard(offers, 1, 1, HintMsg.ToGrave, false);
+        Check(cost.Single() == spare && !ai.HaveSelectedCards(),
+            "Keep the exact Golem resolving beneath Ash and send " + spare.Name + ", reverse=" + reverse);
+    }
+
+    private static void GaiaResponse(bool spare)
+    {
+        Start(3, Gaia, Shield);
+        var gaia = Move(InHand(Gaia), CardLocation.MonsterZone, 0);
+        var fusion = Move(bot.ExtraDeck[0], CardLocation.MonsterZone, 1);
+        var shield = spare ? Move(InHand(Shield), CardLocation.SpellZone) : null;
+        Link(Make(97268402, CardLocation.Grave, 0, 1)); // Effect Veiler
+        duel.ChainTargets.Add(fusion);
+        if (!spare)
+        {
+            Check(!Offer(gaia, 2) && !ai.HaveSelectedCards(),
+                "Do not send Incarnate as Gaia's only cost to protect it");
+            return;
+        }
+        Check(Offer(gaia, 2), "Gaia may pay with a Level 5 monster card placed as a spell");
+        Link(gaia, Desc(Gaia, 2));
+        var selected = ai.OnSelectCard(new[] { fusion, shield }, 1, 1, HintMsg.ToGrave, false);
+        Check(selected.Single() == shield && !ai.HaveSelectedCards(),
+            "Gaia sends the exact placed Shield instead of the threatened fusion");
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -404,6 +450,13 @@ internal static class MillenniumEXODChecks
         Battle(true);
         FiresRecovery(false);
         FiresRecovery(true);
+        ProtectGolem(0, false);
+        ProtectGolem(Sengenjin, false);
+        ProtectGolem(Sengenjin, true);
+        ProtectGolem(Golem, false);
+        ProtectGolem(Golem, true);
+        GaiaResponse(false);
+        GaiaResponse(true);
         Console.WriteLine("Passed {0} MillenniumEXOD checks.", passed);
         return 0;
     }

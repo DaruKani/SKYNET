@@ -289,7 +289,18 @@ namespace WindBot.Game.AI.Decks
         {
             return Card.Location == CardLocation.MonsterZone && Duel.LastChainPlayer == 1
                 && Matches(2) && !DefaultCheckWhetherCardIsNegated(Card)
-                && Bot.GetMonsters().Concat(Bot.GetSpells()).Any(c => c != Card && !c.IsCode(CardId.Exodia) && IsHighMonsterCard(c));
+                && Bot.GetMonsters().Concat(Bot.GetSpells()).Any(c => c != Card && IsHighMonsterCard(c)
+                    && !c.IsCode(CardId.Exodia) && !PendingSummon(c) && !DefaultCheckWhetherBotWillBeBanished(c));
+        }
+
+        private bool PendingSummon(ClientCard card)
+        {
+            // These lower links need the exact Continuous Spell to stay related.
+            // Sending it for Gaia would stop its summon and search even if Gaia
+            // successfully negates Ash. Another copy is still expendable.
+            return card.Location == CardLocation.SpellZone && Duel.CurrentChainInfo.Any(link =>
+                link.ActivatePlayer == 0 && link.ActivateLocation == CardLocation.SpellZone
+                && link.IsActivateCode(Starters) && link.RelatedCard == card);
         }
 
         private bool Ash()
@@ -399,9 +410,10 @@ namespace WindBot.Game.AI.Decks
             return 7;
         }
 
-        private static int GaiaCost(ClientCard c)
+        private int GaiaCost(ClientCard c)
         {
             if (c.IsCode(CardId.Exodia)) return 6;
+            if (PendingSummon(c)) return 5;
             if (c.IsDisabled()) return 0;
             if (c.IsCode(CardId.Shield)) return 1;
             if (c.Location == CardLocation.SpellZone) return 2;
