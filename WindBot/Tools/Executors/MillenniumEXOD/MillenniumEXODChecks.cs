@@ -2360,6 +2360,36 @@ internal static class MillenniumEXODChecks
             "Keep ordinary Temple access when the Blaze finish is not a substitute, " + scenario);
     }
 
+    // Anti-Spell's generic Set handler must not undo the decision made
+    // for Ankh, even if an unwanted copy is the only Set on this menu.
+    private static void FragranceAnkhFallback(int existing, bool missing, bool backrow)
+    {
+        Start(3, Ankh, Ankh, Ankh, Arm, Blaze);
+        Make(58921041, CardLocation.SpellZone, 0, 1);
+        if (backrow) duel.AddCard(CardLocation.SpellZone, 0, 1, 1, (int)CardPosition.FaceDownDefence);
+        if (missing) Move(InHand(Arm), CardLocation.Removed);
+        for (int i = 0; i < existing; i++)
+            Move(InHand(Ankh), CardLocation.SpellZone, i).Position = (int)CardPosition.FaceDownDefence;
+        var ankh = InHand(Ankh);
+        var blaze = InHand(Blaze);
+        bool useful = !missing && (existing == 0 || existing == 1 && backrow);
+        string label = "already Set=" + existing + ", missing limb=" + missing + ", opposing Set=" + backrow;
+        var only = ai.OnSelectIdleCmd(SetOffers(ankh));
+        Check((only.Action == Command.SetSpell) == useful && !ai.HaveSelectedCards(),
+            "Use the sole Ankh Set offer only for a live first copy or backup, " + label);
+        foreach (bool reverse in new[] { false, true })
+        {
+            var choices = new[] { ankh, blaze };
+            if (reverse) Array.Reverse(choices);
+            var choice = ai.OnSelectIdleCmd(SetOffers(choices));
+            Check(choice.Action == Command.SetSpell && choices[choice.Index] == (useful ? ankh : blaze),
+                "Compare Ankh and Blaze with open slots, " + label + ", reverse=" + reverse);
+        }
+        Check(ai.OnSelectIdleCmd(SetOffers(blaze)).Action == Command.SetSpell &&
+            ai.OnSelectIdleCmd(SetOffers()).Action != Command.SetSpell && !ai.HaveSelectedCards(),
+            "Do not retain a previous Ankh Set decision when it leaves the menu, " + label);
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -2581,6 +2611,15 @@ internal static class MillenniumEXODChecks
         foreach (string scenario in new[] { "only fuel", "no boss", "no Blaze", "disabled", "unoffered",
             "initial", "reveal", "no battle" })
             TempleBlazeControl(scenario);
+        foreach (string scenario in new[] { "two Set", "missing piece", "no backrow", "two free", "disabled",
+            "no Fragrance", "Macro" })
+            SpareSetAnkh(scenario, true);
+        FragranceAnkhFallback(0, false, false);
+        FragranceAnkhFallback(0, true, true);
+        FragranceAnkhFallback(1, false, true);
+        FragranceAnkhFallback(1, false, false);
+        FragranceAnkhFallback(1, true, true);
+        FragranceAnkhFallback(2, false, true);
         Console.WriteLine("Passed {0} MillenniumEXOD checks.", passed);
         return 0;
     }

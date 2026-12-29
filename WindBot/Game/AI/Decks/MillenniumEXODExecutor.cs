@@ -539,7 +539,8 @@ namespace WindBot.Game.AI.Decks
         {
             // A face-down response can stop the first activation. Under
             // Fragrance a fresh Set after that interruption would be too late.
-            return FragranceActive() && Bot.GetSpellCountWithoutField() == 4
+            // Defensive Sets already had priority when two or more slots were free.
+            return FragranceActive()
                 && Bot.GetSpells().Count(c => c.IsFacedown() && c.IsCode(CardId.Ankh)) == 1
                 && Enemy.GetSpells().Any(c => c.IsFacedown()) && CanPayTowardAnkh(0);
         }
@@ -560,6 +561,8 @@ namespace WindBot.Game.AI.Decks
 
         private bool SetUnderFragrance()
         {
+            // Only the dedicated first and backup checks may commit Ankh.
+            if (Card.IsCode(CardId.Ankh)) return false;
             return FragranceActive() && (Card.IsCode(CardId.Temple) ? DefaultField() : !WouldBlockDelayedTemple());
         }
 
