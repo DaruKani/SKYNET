@@ -1195,6 +1195,107 @@ internal static class RaiseMoonChecks
         }
     }
 
+    private static void FallenAgainstBeasts()
+    {
+        foreach (string state in new[] { "fresh", "disabled", "second target", "spent disables" })
+        foreach (bool reverse in new[] { false, true })
+        {
+            Open(Fallen);
+            var fallen = bot.Hand.Single();
+            SetSpellAt(fallen, 2);
+            NextTurn();
+            var boss = Monster(7894706, 0, 1);
+            if (state == "disabled")
+                Disable(boss);
+            if (state == "spent disables")
+            {
+                foreach (int id in new[] { 14558127, 59438930, 97268402 })
+                {
+                    var target = Monster(id, bot.GetMonsterCount());
+                    Link(boss, 0);
+                    duel.CurrentChainInfo[0].Targets.Add(target);
+                    Disable(target);
+                    Finish();
+                }
+            }
+            var other = state == "second target" ? Monster(BlueEyes, 1, 1) : null;
+            bool destroy = other != null || state == "disabled";
+            string label = state + " reverse=" + reverse;
+            Check("Preserve Fallen against destruction protection " + label,
+                ai.OnSelectChain(new[] { fallen }, new[] { 0 }, new[] { false }, 0) == (destroy ? 0 : -1));
+            if (destroy)
+            {
+                fallen.Position = (int)CardPosition.FaceUpAttack;
+                Link(fallen, null);
+                Dump(Albion);
+                var targets = enemy.GetMonsters().ToArray();
+                if (reverse)
+                    Array.Reverse(targets);
+                Check("Destroy the vulnerable monster " + label, Pick(HintMsg.Destroy, targets) == (other ?? boss));
+                Finish();
+                continue;
+            }
+            Check("No premature cost or target " + label,
+                bot.HasInExtra(Albion) && fallen.IsFacedown() && !ai.HaveSelectedCards());
+            if (state == "spent disables")
+                continue;
+
+            var lapi = Monster(Lapi, 0);
+            var cielo = Monster(Cielo, 1);
+            duel.Phase = DuelPhase.End;
+            ai.OnNewPhase();
+            var offers = reverse ? new[] { lapi, fallen } : new[] { fallen, lapi };
+            int choice = ai.OnSelectChain(offers, offers.Select(c => c == lapi ? Desc(Lapi, 2) : 0).ToArray(),
+                new[] { false, false }, 0);
+            Check("Take Lapi instead of spending Fallen " + label, choice == (reverse ? 0 : 1));
+            Link(lapi, 2, true);
+            var jackpot = Extra(Jackpot);
+            Check("Fallen covers JACKPOT " + label, Pick(HintMsg.SpSummon, Extra(Bets), jackpot) == jackpot);
+            var pair = ai.OnSelectCard(new[] { lapi, cielo }, 2, 2, HintMsg.XyzMaterial, false);
+            Check("Convert both offered bodies " + label, pair.Contains(lapi) && pair.Contains(cielo));
+            foreach (var card in pair)
+            {
+                bot.MonsterZone[card.Sequence] = null;
+                Move(card, CardLocation.Overlay);
+                jackpot.RawOverlays.Add(card.Id);
+            }
+            bot.ExtraDeck.Remove(jackpot);
+            Move(jackpot, CardLocation.MonsterZone);
+            bot.MonsterZone[0] = jackpot;
+            Finish();
+
+            Check("JACKPOT still returns the protected monster " + label, Offer(jackpot, 1));
+            Link(jackpot, 1);
+            var cost = Pick(HintMsg.RemoveXyz, lapi, cielo);
+            jackpot.RawOverlays.Remove(cost.Id);
+            Move(cost, CardLocation.Grave);
+            Link(boss, 0);
+            duel.CurrentChainInfo[1].Targets.Add(jackpot);
+            duel.ChainTargets.Add(jackpot);
+            Check("Now respond to the targeted disable " + label,
+                ai.OnSelectChain(new[] { fallen }, new[] { 0 }, new[] { false }, 0) == 0);
+            fallen.Position = (int)CardPosition.FaceUpAttack;
+            Link(fallen, null);
+            Check("Spend Albion on the actual dodge " + label,
+                Pick(HintMsg.ToGrave, Extra(Ecclesia), Extra(Albion)) == Extra(Albion));
+            Dump(Albion);
+            var dodge = reverse ? new[] { jackpot, boss } : new[] { boss, jackpot };
+            Check("Remove the targeted JACKPOT " + label, Pick(HintMsg.Destroy, dodge) == jackpot);
+            duel.CurrentChainInfo[2].Targets.Add(jackpot);
+            duel.SolvingChainIndex = 3;
+            bot.MonsterZone[0] = null;
+            Move(jackpot, CardLocation.Grave);
+            jackpot.RawOverlays.Clear();
+            Move(cost == lapi ? cielo : lapi, CardLocation.Grave);
+            Executor.OnChainSolved(3);
+            duel.SolvingChainIndex = 2;
+            Executor.OnChainSolved(2);
+            duel.SolvingChainIndex = 1;
+            Check("The original JACKPOT link still returns Beasts " + label, Pick(HintMsg.ToDeck, boss) == boss);
+            Finish(remaining: 1);
+        }
+    }
+
     private static void FallenLine()
     {
         Start();
@@ -3460,6 +3561,7 @@ internal static class RaiseMoonChecks
         FallenLine();
         FallenSetTiming();
         FallenOath();
+        FallenAgainstBeasts();
         GraveRecovery();
         MatchDecisions();
         PlannerDecisions();

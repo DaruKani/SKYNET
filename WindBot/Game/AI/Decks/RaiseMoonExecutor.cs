@@ -2921,8 +2921,11 @@ namespace WindBot.Game.AI.Decks
 
         private ClientCard DestroyTarget(IEnumerable<ClientCard> cards)
         {
+            // Beasts' two destruction saves are separate from its three
+            // disables. A spent disable does not prove either save is gone.
             return cards.Where(c => c != null && c.Controller == 1 && c.IsOnField() && c.IsFaceup() &&
-                !BlocksTargeting(c) && (!c.IsMonster() || !ScriptHints.DestroyProtected(c.Id)))
+                !BlocksTargeting(c) && (!c.IsMonster() || (c.IsCode(CardId.SacredBeasts)
+                    ? DefaultCheckWhetherCardIsNegated(c) : !ScriptHints.DestroyProtected(c.Id))))
                 .OrderByDescending(c => c.IsFloodgate())
                 .ThenByDescending(c => c.IsSpell() || c.IsTrap())
                 .ThenByDescending(c => c.Attack).FirstOrDefault();
