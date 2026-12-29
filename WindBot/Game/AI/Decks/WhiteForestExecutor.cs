@@ -2375,6 +2375,20 @@ namespace WindBot.Game.AI.Decks
                     if (tales != null)
                         return new[] { tales };
                 }
+                // Rciela can search a LIGHT Spellcaster. When Tales can
+                // reset after this chain, take an interruption for this Main
+                // Phase instead of searching a second copy of the payment.
+                if (_pure && source == CardId.Rciela && Duel.Player == 1
+                    && (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2)
+                    && Grave(CardId.Tales) && !UsedGrave(CardId.Tales) && Bot.GetSpellCountWithoutField() < 5
+                    && !DefaultCheckWhetherCardIdIsNegated(CardId.Tales)
+                    && !DefaultCheckWhetherCardIdIsNegated(CardId.EffectVeiler)
+                    && min == 1 && max == 1)
+                {
+                    ClientCard veiler = own.FirstOrDefault(c => c.Id == CardId.EffectVeiler && c.Location == CardLocation.Deck);
+                    if (veiler != null)
+                        return new[] { veiler };
+                }
                 if (source == CardId.Diabell)
                     return Prefer(cards, min, max, CardId.Tales, _CardId.CalledByTheGrave, CardId.Woes, CardId.Witch, CardId.Spoils, CardId.Filia);
                 int[] targets = SearchOrder(source);

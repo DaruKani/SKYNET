@@ -1636,6 +1636,39 @@ internal static class WhiteForestChecks
         }
     }
 
+    private static void SearchVeilerWithRciela()
+    {
+        foreach (string state in new[] { "main", "reversed", "unavailable", "own turn", "end" })
+        {
+            Start(Diabell, Vengeance, Diabellze, Rciela);
+            DrawHand(Tales);
+            duel.Player = state == "own turn" ? 0 : 1;
+            duel.Turn = duel.Player == 1 ? 2 : 3;
+            duel.Phase = state == "end" ? DuelPhase.End : DuelPhase.Main1;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            bot.Graveyard.Add(Card(AzaminaElzette, CardLocation.Grave));
+            var payment = bot.Hand.Single();
+            Chain(bot.MonsterZone[3], 0);
+            bot.Hand.Remove(payment);
+            payment.Location = CardLocation.Grave;
+            bot.Graveyard.Add(payment);
+            ai.OnMove(payment, 0, (int)CardLocation.Hand, 0, (int)CardLocation.Grave);
+            duel.SolvingChainIndex = 1;
+            var options = ForestDeckOffer(Tales, Woes, Astellar, Elzette, Rucia, Witch).ToList();
+            var veiler = Card(EffectVeiler, CardLocation.Deck);
+            if (state != "unavailable")
+                options.Add(veiler);
+            if (state == "reversed")
+                options.Reverse();
+            var reward = Select(HintMsg.AddToHand, 1, 1, options.ToArray()).Single();
+            Check(state == "main" || state == "reversed" ? reward == veiler : reward.Id == Tales,
+                "Rciela searches Veiler alongside a renewable Tales only in the opposing Main Phase, " + state);
+            Finish();
+            Check(Accept(payment, 1), "keep the Tales reset after Rciela resolves");
+        }
+    }
+
     private static void ResetMorrianAfterRemoval()
     {
         foreach (int spell in new[] { 18144506, 19613556, 60600126 })
@@ -2118,6 +2151,7 @@ internal static class WhiteForestChecks
             WoesFollowUp();
             WaitForFirstSilvera();
             SecureTunerBeforePayment();
+            SearchVeilerWithRciela();
             ResetMorrianAfterRemoval();
             WaitForBaronneOnWipe();
             WoesUnderRemoval();
