@@ -2565,6 +2565,90 @@ internal class OgdoadicChecks
         f.Solve(1);
     }
 
+    private static void BaoOrder(int[] order, bool reverse, bool direct = false, bool cheaper = false, bool full = false)
+    {
+        var f = new OgdoadicChecks();
+        f.Chain(Card(Habakiri, L.Hand));
+        f.Solve(1);
+        f.duel.Turn = 3;
+        f.Bot.LifePoints = 6400;
+        f.duel.Fields[1].LifePoints = 8000;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        foreach (int id in order) f.Add(id, L.Hand);
+        var ritual = f.Add(Ritual, L.Hand);
+        var nauya = f.Bot.Hand.First(c => c.Id == Nauya);
+        var aramasa = f.Bot.Hand.First(c => c.Id == Aramasa);
+        foreach (var boss in new[] { f.Add(Murakumo, L.MonsterZone), f.Add(Futsu, L.Grave) })
+            typeof(ClientCard).GetProperty("ProcCompleted").SetValue(boss, 1);
+        foreach (int id in new[] { Nauya, NightSword, Saji, Habakiri, Prayers, Nunu, Aramasa,
+            Ritual, 24224830, Purification, Zohah, Prayers, Lily }) f.Add(id, L.Grave);
+        var keurse = f.Add(Keurse, cheaper ? L.Hand : L.Grave);
+        f.Move(f.Add(Daybreak, L.Hand), L.Removed);
+        f.Bot.SpellZone[2] = f.Add(24224830, L.SpellZone);
+        f.Bot.SpellZone[2].Position = (int)CardPosition.FaceDownDefence;
+        foreach (int id in new[] { King, Spider, Lizardose, Unicorn, Masquerena })
+            f.Move(f.Bot.ExtraDeck.First(c => c.Id == id), L.Grave);
+        var bao = f.Bot.ExtraDeck.First(c => c.Id == Bao);
+        f.Move(bao, L.MonsterZone, 3);
+        f.Move(f.Bot.ExtraDeck.First(c => c.Id == Knight), L.MonsterZone, 2);
+        f.Add(Raviel, L.MonsterZone, 1).Position = (int)CardPosition.FaceUpDefence;
+        f.Add(22734799, L.MonsterZone, 1).Position = (int)CardPosition.FaceUpDefence;
+        f.duel.Fields[1].SpellZone[5] = Card(65861210, L.SpellZone, 1);
+        string label = ", order " + String.Join(",", order) + ", reverse " + reverse + ", direct " + direct;
+        if (direct)
+            Assert(f.Accept(bao), "accept A Bao on the observed field" + label);
+        else
+        {
+            var menu = f.Menu();
+            menu.CanBattlePhase = true;
+            Offer(menu, bao, 8, Bao * 16);
+            if (full)
+            {
+                nauya.ActionIndex[0] = 1;
+                aramasa.ActionIndex[0] = 3;
+                menu.SummonableCards.Add(nauya);
+                menu.SummonableCards.Add(aramasa);
+                Offer(menu, nauya, 2, Nauya * 16);
+                Offer(menu, f.Bot.Hand.First(c => c.Id == Lily), 4, Lily * 16);
+                Offer(menu, ritual, 6, Ritual * 16);
+                Offer(menu, keurse, 9, Keurse * 16);
+                Offer(menu, f.Bot.Graveyard.First(c => c.Id == Purification), 7, Purification * 16 + 1);
+                Offer(menu, f.Bot.Graveyard.First(c => c.Id == Zohah), 5, Zohah * 16 + 1);
+                f.duel.Fields[1].SpellZone[1] = Card(0, L.SpellZone, 1);
+                f.duel.Fields[1].SpellZone[1].Position = (int)CardPosition.FaceDownDefence;
+                f.Add(0, L.Hand, 1);
+                f.Add(0, L.Hand, 1);
+            }
+            var action = f.ai.OnSelectIdleCmd(menu);
+            if (full && action.Action == A.Summon)
+            {
+                Assert(action.Index == 1, "Nauya may take the normal summon before A Bao" + label);
+                return;
+            }
+            Assert(action.Action == A.Activate && action.Index == 8, "activate A Bao before payment" + label);
+        }
+        var costs = f.Bot.Hand.ToArray();
+        if (reverse) Array.Reverse(costs);
+        var paid = f.ai.OnSelectCard(costs, 1, 1, HintMsg.Discard, false).Single();
+        Assert(paid == (cheaper ? keurse : aramasa),
+            (cheaper ? "load stranded Keurse" : "pay Aramasa and preserve Nauya for Daybreak") + label);
+        if (!direct || cheaper) return;
+        f.Chain(bao);
+        f.Move(paid, L.Grave);
+        f.Chain(f.Add(97268402, L.Grave, 1));
+        f.Solve(2);
+        f.Solve(1, true);
+        f.duel.LastSummonPlayer = 0;
+        f.ai.OnSummoning();
+        f.Move(nauya, L.MonsterZone, 1);
+        Assert(f.Accept(nauya, 1), "Nauya still searches after Veiler stops A Bao" + label);
+        f.Chain(nauya, 1);
+        f.duel.SolvingChainIndex = 1;
+        Assert(f.DeckPick(HintMsg.AddToHand, Daybreak) == Daybreak && f.Bot.Hand.Any(c => c.Id == Lily),
+            "find the remaining Daybreak while keeping Water Lily" + label);
+    }
+
     private static void RavielResponse(bool discard, bool reverse)
     {
         var f = new OgdoadicChecks();
@@ -2933,6 +3017,13 @@ internal class OgdoadicChecks
             AronRecovery(false, true, true);
             AronRecovery(true, true, false);
             AronRecovery(true, false, true);
+            BaoOrder(new[] { Aramasa, Nauya, Lily }, true);
+            BaoOrder(new[] { Lily, Nauya, Aramasa }, false);
+            BaoOrder(new[] { Nauya, Lily, Aramasa }, true);
+            BaoOrder(new[] { Lily, Aramasa, Nauya }, true, direct: true);
+            BaoOrder(new[] { Nauya, Aramasa, Lily }, false, direct: true, cheaper: true);
+            BaoOrder(new[] { Aramasa, Lily, Nauya }, true, full: true);
+            BaoOrder(new[] { Lily, Nauya, Aramasa }, false, full: true);
             ProtectedKnightDamage(8000, false, false, Futsu);
             ProtectedKnightDamage(8001, true, false, Futsu);
             ProtectedKnightDamage(7400, false, false, Hamon);

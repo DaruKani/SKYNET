@@ -613,6 +613,14 @@ namespace WindBot.Game.AI.Decks
             return 24;
         }
 
+        private static bool KeepNauyaForDaybreak(Position p)
+        {
+            return p.Spent(Use.Reveal) && p.Hand.Contains(Aramasa) && p.Grave.Contains(Aramasa)
+                && !p.Spent(Use.Normal | Use.GetSpell | Use.Dawn) && p.Room() && p.Hand.Count(i => i == Nauya) == 1
+                && !p.Rules.Drain && !p.Rules.Negated.Contains(Nauya) && !p.Available(Daybreak)
+                && SearchTarget(p, Nauya) == Daybreak;
+        }
+
         private static Step Spell(Position p, int id)
         {
             return new Step(id, p.Set.Contains(id) ? CardLocation.SpellZone : CardLocation.Hand);
@@ -1115,7 +1123,12 @@ namespace WindBot.Game.AI.Decks
             }
             if (p.Active(Bao) && !p.Spent(Use.ShadowEffect) && p.Hand.Count > 0)
             {
-                foreach (int pay in p.Hand.Distinct().OrderBy(i => Keep(p, i)).Take(2))
+                // Bao shuffles the hand in Standby. Break equal costs before
+                // limiting the search so an extra Aramasa stays in contention.
+                var payments = p.Hand.Distinct().OrderBy(i => Keep(p, i));
+                if (KeepNauyaForDaybreak(p))
+                    payments = payments.ThenByDescending(i => i == Aramasa);
+                foreach (int pay in payments.Take(2))
                 {
                     if (p.Enemies + p.Rules.EnemyBackrow > p.EnemyRemoved)
                         yield return new Step(Bao, CardLocation.MonsterZone)
@@ -2875,7 +2888,13 @@ namespace WindBot.Game.AI.Decks
             if (selected != null) return selected;
             if ((source == CardId.SnakeRain || source == CardId.Zohah || source == CardId.Unicorn || source == CardId.Bao)
                 && cards.All(c => c.Controller == 0 && c.Location == CardLocation.Hand))
-                return cards.Distinct().OrderBy(DiscardCost).Take(min).ToList();
+            {
+                var payments = cards.Distinct().OrderBy(DiscardCost);
+                if (source == Bao && Duel.Player == 0 && (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2)
+                    && KeepNauyaForDaybreak(Capture(null)))
+                    payments = payments.ThenByDescending(c => c.IsCode(Aramasa));
+                return payments.Take(min).ToList();
+            }
 
             switch (source)
             {
