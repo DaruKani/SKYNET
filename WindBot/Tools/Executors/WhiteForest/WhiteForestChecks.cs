@@ -1538,6 +1538,43 @@ internal static class WhiteForestChecks
         ai.OnMove(card, 0, (int)from, 0, (int)CardLocation.Grave);
     }
 
+    private static void WaitForBaronneOnWipe()
+    {
+        foreach (int spell in new[] { 18144506, 19613556 })
+        foreach (string state in new[] { "protected", "disabled", "negated", "targeted" })
+        {
+            Start(Diabell, Baronne);
+            duel.Turn = 2;
+            duel.Player = 1;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            var woes = bot.SpellZone[0] = Card(Woes, CardLocation.SpellZone);
+            woes.Position = (int)CardPosition.FaceDownDefence;
+            var wipe = duel.Fields[1].SpellZone[0] = Card(spell, CardLocation.SpellZone, 1);
+            Chain(wipe, -spell * 16);
+            var baronne = bot.MonsterZone[1];
+            if (state == "disabled")
+                baronne = bot.MonsterZone[1] = Card(Baronne, CardLocation.MonsterZone, 0, true);
+            Chain(baronne, 1);
+            if (state == "negated")
+                duel.NegatedChainIndexList.Add(2);
+            if (state == "targeted")
+            {
+                Chain(Card(5318639, CardLocation.SpellZone, 1), -5318639 * 16);
+                Target(woes);
+            }
+            Check(Accept(woes, -Woes * 16) == (state != "protected"),
+                "keep Woes behind a live Baronne negate on an empty field, " + spell + " " + state);
+            if (state != "protected")
+                continue;
+            duel.SolvingChainIndex = 2;
+            ai.OnChainSolved(2);
+            Finish(true);
+            duel.Fields[1].MonsterZone[0] = Card(46986414, CardLocation.MonsterZone, 1);
+            Check(Accept(woes, -Woes * 16), "Woes answers a later uncovered threat");
+        }
+    }
+
     private static void ResetMorrianAfterRemoval()
     {
         foreach (int spell in new[] { 18144506, 19613556, 60600126 })
@@ -2020,6 +2057,7 @@ internal static class WhiteForestChecks
             WoesFollowUp();
             WaitForFirstSilvera();
             ResetMorrianAfterRemoval();
+            WaitForBaronneOnWipe();
             WoesUnderRemoval();
             SecondSilveraFromWoes();
             CapacityAfterCommit();

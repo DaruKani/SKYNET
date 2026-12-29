@@ -1947,6 +1947,17 @@ namespace WindBot.Game.AI.Decks
             if (Card.Location == CardLocation.Grave || Duel.Player == 0 || Duel.ChainTargets.Contains(Card)
                 || Duel.Phase == DuelPhase.End)
                 return true;
+            // With no target to flip, save Woes when our last link already
+            // negates the wipe. Recheck if the opponent chains again.
+            if (_pure && !CanFlip() && Duel.CurrentChainInfo.Count == 2 && PendingBackrowWipe())
+            {
+                ChainInfo answer = Duel.CurrentChainInfo[1];
+                if (answer.ActivatePlayer == 0 && answer.ActivateLocation == CardLocation.MonsterZone
+                    && answer.IsActivateCode(CardId.Baronne)
+                    && answer.ActivateDescription == Util.GetStringId(CardId.Baronne, 1)
+                    && !Duel.NegatedChainIndexList.Contains(2) && !DefaultCheckWhetherCardIsNegated(answer.RelatedCard))
+                    return false;
+            }
             // Queen can be above a non-targeting back-row wipe. Woes must
             // resolve before that earlier link even if Silvera is on its way.
             if (_pure && (DefaultOnBecomeTarget(Card) || PendingBackrowWipe()))
