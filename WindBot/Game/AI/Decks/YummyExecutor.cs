@@ -402,6 +402,12 @@ namespace WindBot.Game.AI.Decks
                 && !Enemy.HasInSpellZone(_CardId.ImperialIronWall, true, true);
         }
 
+        private bool SpecialSummonsBlocked()
+        {
+            return Enemy.GetFaceupMonsters().Any(c => !c.IsDisabled()
+                && c.IsCode(CardId.FossilDyna, CardId.Kristya, CardId.VanityFiend));
+        }
+
         // Card data validates the active list, never the order of hidden deck slots. An
         // unfamiliar engine or missing script identity leaves the reactive policy available.
         private Position Observe()
@@ -465,8 +471,7 @@ namespace WindBot.Game.AI.Decks
                 NoHandGrave = DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand),
                 GraveLocked = Enemy.HasInSpellZone(CardId.Necrovalley, true, true),
                 SkillDrain = Enemy.HasInSpellZone(_CardId.SkillDrain, true, true),
-                NoSpecial = Enemy.GetFaceupMonsters().Any(c => !c.IsDisabled()
-                    && c.IsCode(CardId.FossilDyna, CardId.Kristya, CardId.VanityFiend)),
+                NoSpecial = SpecialSummonsBlocked(),
                 Maxx = enemyResolvedEffectIdList.Contains(CardId.MaxxC),
                 Fuwalos = enemyResolvedEffectIdList.Contains(CardId.Fuwalos),
                 Purulia = enemyResolvedEffectIdList.Contains(_CardId.MulcharmyPurulia),
@@ -1893,8 +1898,13 @@ namespace WindBot.Game.AI.Decks
         public override bool OnSelectYesNo(int desc)
         {
             if (desc == Util.GetStringId(CardId.Cupsy, 2))
-                return (CookyFollowUp() && Bot.HasInMonstersZone(CardId.Snatchy, notDisabled: true, faceUp: true) && Grave(CardId.Cooky))
+            {
+                // A higher chain link can remove the last non-Tuner or flip target
+                // between Cupsy's revival and its choice to draw instead of search.
+                return (CookyFollowUp() && Grave(CardId.Cooky) && CanFlip() && Ones().Count > 0
+                    && Bot.HasInMonstersZone(CardId.Snatchy, notDisabled: true, faceUp: true))
                     || (Bot.HasInHandOrInSpellZone(CardId.Surprise) && !Bot.HasInDeck(CardId.Assist));
+            }
             if (desc == Util.GetStringId(CardId.Marshmao, 2))
                 return (Duel.Player == 1 && !Field(CardId.Assist) && (Bot.HasInDeck(CardId.Assist) || Bot.HasInBanished(CardId.Assist)))
                     || !Grave(CardId.Surprise);
@@ -1931,7 +1941,7 @@ namespace WindBot.Game.AI.Decks
             if (Duel.Player != 1 || (Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2
                 && Duel.Phase != DuelPhase.BattleStart && Duel.Phase != DuelPhase.BattleStep && Duel.Phase != DuelPhase.Battle))
                 return false;
-            return Bot.LifePoints > 100 && Bot.HasInExtra(CardId.CookyWay)
+            return Bot.LifePoints > 100 && Bot.HasInExtra(CardId.CookyWay) && !SpecialSummonsBlocked()
                 && !_usedTriggers.Contains(CardId.Cooky) && !_usedTriggers.Contains(CardId.CookyWay)
                 && !_returnedWays.Contains(CardId.CookyWay)
                 && !DefaultCheckWhetherCardIdIsNegated(CardId.Snatchy)

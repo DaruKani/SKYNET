@@ -942,6 +942,74 @@ internal static class YummyChecks
         }
     }
 
+    private static void CupsyAtResolution()
+    {
+        const int BookOfMoon = 14087893, CallOfTheHaunted = 97077563, Kristya = 59509952;
+        foreach (string state in new[] { "main", "battle", "end", "only token", "set Cupsy", "spare partner",
+            "set threat", "disabled Kristya", "revived Kristya" })
+        {
+            Start(Snatchy, Cupsy);
+            duel.Turn = 4;
+            duel.Player = 1;
+            duel.Phase = state == "end" ? DuelPhase.End : state == "battle" ? DuelPhase.BattleStep : DuelPhase.Main1;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            bot.Graveyard.Add(Card(Cooky, CardLocation.Grave));
+            var cupsy = bot.MonsterZone[1];
+            var enemy = duel.Fields[1];
+            var threat = enemy.MonsterZone[0] = Card(state == "only token" ? 27204312 : 27204311,
+                CardLocation.MonsterZone, 1);
+            if (state == "spare partner")
+            {
+                bot.MonsterZone[2] = Card(Marshmao, CardLocation.MonsterZone);
+                bot.MonsterZone[2].Sequence = 2;
+            }
+            if (state == "disabled Kristya")
+            {
+                enemy.MonsterZone[1] = Card(Kristya, CardLocation.MonsterZone, 1, true);
+                enemy.MonsterZone[1].Sequence = 1;
+            }
+
+            // Cupsy was revived by a Way. The draw decision comes after CL2.
+            Chain(cupsy, 1);
+            if (state == "set Cupsy" || state == "spare partner" || state == "set threat")
+            {
+                Chain(enemy.SpellZone[0] = Card(BookOfMoon, CardLocation.SpellZone, 1), 0);
+                duel.CurrentChainInfo.Last().Targets.Add(state == "set threat" ? threat : cupsy);
+                duel.SolvingChainIndex = 2;
+                if (state == "set threat")
+                    enemy.MonsterZone[0] = Card(0, CardLocation.MonsterZone, 1);
+                (state == "set threat" ? enemy.MonsterZone[0] : cupsy).Position = (int)CardPosition.FaceDownDefence;
+                ai.OnChainSolved(2);
+            }
+            if (state == "revived Kristya")
+            {
+                var kristya = Card(Kristya, CardLocation.Grave, 1);
+                enemy.Graveyard.Add(kristya);
+                Chain(enemy.SpellZone[0] = Card(CallOfTheHaunted, CardLocation.SpellZone, 1), 0);
+                duel.CurrentChainInfo.Last().Targets.Add(kristya);
+                duel.SolvingChainIndex = 2;
+                enemy.Graveyard.Remove(kristya);
+                enemy.MonsterZone[1] = Card(Kristya, CardLocation.MonsterZone, 1);
+                enemy.MonsterZone[1].Sequence = 1;
+                ai.OnChainSolved(2);
+            }
+
+            duel.SolvingChainIndex = 1;
+            bool draw = state == "main" || state == "battle" || state == "spare partner" || state == "disabled Kristya";
+            Check(ai.OnSelectYesNo(Cupsy * 16 + 2) == draw, "recheck the Cooky Way line at Cupsy resolution in " + state);
+            if (!draw)
+            {
+                var surprise = Card(Surprise, CardLocation.Deck);
+                var other = Card(Marshmao, CardLocation.Deck);
+                var offers = state == "set threat" ? new[] { surprise, other } : new[] { other, surprise };
+                Check(Select(HintMsg.AddToHand, 1, 1, offers).Single() == surprise, "search Surprise in " + state);
+            }
+            Finish();
+            Check(!ai.HaveSelectedCards(), "no stale Cupsy search in " + state);
+        }
+    }
+
     private static void SimultaneousRemoval()
     {
         const int Acroquey = 93360904;
@@ -1353,6 +1421,7 @@ internal static class YummyChecks
             CompetingLocks();
             OpponentTurnSearch();
             QuickSynchroWindow();
+            CupsyAtResolution();
             SimultaneousRemoval();
             BounceAfterCookyWay();
             CookyAttackTarget();
