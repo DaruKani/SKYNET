@@ -86,7 +86,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpellSet, CardId.Fires, SetDefense);
             AddExecutor(ExecutorType.SpellSet, CardId.Imperm, SetDefense);
             AddExecutor(ExecutorType.SpellSet, CardId.CalledBy, SetDefense);
-            AddExecutor(ExecutorType.SpellSet, DefaultSpellMustSetFirst);
+            AddExecutor(ExecutorType.SpellSet, () => (!Card.IsCode(CardId.Temple) || DefaultField()) && DefaultSpellMustSetFirst());
         }
 
         // All observed flags are per duel. A placement is not a summon attempt.
@@ -312,8 +312,10 @@ namespace WindBot.Game.AI.Decks
 
         private bool TempleEffect()
         {
-            if (Card.Location == CardLocation.Hand || Card.IsFacedown())
+            if (Card.Location == CardLocation.Hand)
                 return DefaultField() && !_ankhLock;
+            // A previously Set Temple already occupies its own Field Zone.
+            if (Card.IsFacedown()) return Card == Bot.GetFieldSpellCard() && !_ankhLock;
             if (_ankhLock || _templeUsed || !Matches(0) || DefaultSpellWillBeNegated(Card) || Bot.GetSpellCountWithoutField() > 3)
                 return false;
             if (!Bot.HasInHand(CardId.Ankh))

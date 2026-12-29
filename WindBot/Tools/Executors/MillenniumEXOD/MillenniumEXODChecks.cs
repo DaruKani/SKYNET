@@ -1665,6 +1665,76 @@ internal static class MillenniumEXODChecks
             "Set Ankh in Main Phase 2 after the reveal and battle");
     }
 
+    private static void OfferActivation(MainPhase menu, ClientCard card, int description)
+    {
+        menu.ActivableIndexes.Add(menu.ActivableCards.Count);
+        menu.ActivableCards.Add(card);
+        menu.ActivableDescs.Add(description);
+    }
+
+    private static void DelayedTemple(bool fragrance, bool reverse)
+    {
+        Start(2, Temple, Temple, Arm);
+        if (fragrance) Make(58921041, CardLocation.SpellZone, 0, 1);
+        var temple = Move(InHand(Temple), CardLocation.SpellZone, 5);
+        temple.Position = (int)CardPosition.FaceDownDefence;
+        var spare = InHand(Temple);
+        NextOwnTurn();
+        var menu = SetOffers(spare);
+        if (!fragrance && !reverse) OfferActivation(menu, spare, 0);
+        OfferActivation(menu, temple, 0);
+        if (!fragrance && reverse) OfferActivation(menu, spare, 0);
+        var choice = ai.OnSelectIdleCmd(menu);
+        Check(choice.Action == Command.Activate && menu.ActivableCards[choice.Index] == temple && !ai.HaveSelectedCards(),
+            "Activate the exact Set Temple in the Field Zone, Fragrance=" + fragrance + ", reverse=" + reverse);
+        temple.Position = (int)CardPosition.FaceUpAttack;
+        Link(temple);
+        EndChain();
+        Check(Picks(temple, temple), "Initial Temple activation leaves its placement ignition available");
+        if (fragrance) FinishDelayedTemple(temple, InHand(Arm), 0);
+    }
+
+    private static void FinishDelayedTemple(ClientCard temple, ClientCard piece, int firstSlot)
+    {
+        Link(temple, Desc(Temple, 0));
+        duel.SolvingChainIndex = 1;
+        Check(ai.OnSelectCard(new[] { piece }, 1, 1, HintMsg.ToField, false).Single() == piece,
+            "Place the hand material despite Fragrance");
+        Move(piece, CardLocation.SpellZone, firstSlot);
+        var shield = FromDeck(Shield);
+        Check(ai.OnSelectCard(new[] { FromDeck(Golem), shield }, 1, 1, HintMsg.ToField, false).Single() == shield,
+            "Place Shield directly from deck as the second Continuous Spell");
+        TakeFromDeck(shield, CardLocation.SpellZone, firstSlot + 1);
+        EndChain();
+        Check(Picks(shield, shield), "Fragrance permits the placed Shield's ignition");
+        Link(shield, Desc(Shield, 1));
+        bot.LifePoints -= 2000;
+        duel.SolvingChainIndex = 1;
+        Move(shield, CardLocation.MonsterZone).Position = (int)CardPosition.FaceUpDefence;
+        Check(ai.OnSelectYesNo(Desc(Shield, 3)), "Accept the search for next turn's Ankh");
+        var ankh = FromDeck(Ankh);
+        TakeFromDeck(ankh, CardLocation.Hand);
+        EndChain();
+        var menu = SetOffers(ankh);
+        var action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == Command.SetSpell && menu.SpellSetableCards[action.Index] == ankh,
+            "Set the searched Ankh in Shield's vacated zone");
+        Move(ankh, CardLocation.SpellZone, firstSlot + 1).Position = (int)CardPosition.FaceDownDefence;
+        NextOwnTurn();
+        Check(Picks(ankh, ankh) && bot.SpellZone[firstSlot] == piece && !ai.HaveSelectedCards(),
+            "Activate Ankh on a later offer while the limb is still placed");
+    }
+
+    private static void KeepExistingTemple(bool faceUp)
+    {
+        Start(2, Temple, Temple);
+        Make(58921041, CardLocation.SpellZone, 0, 1);
+        var temple = Move(InHand(Temple), CardLocation.SpellZone, 5);
+        if (!faceUp) temple.Position = (int)CardPosition.FaceDownDefence;
+        Check(ai.OnSelectIdleCmd(SetOffers(InHand(Temple))).Action != Command.SetSpell,
+            "Avoid replacing an existing Temple with a new Set under Fragrance, face up=" + faceUp);
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -1829,6 +1899,11 @@ internal static class MillenniumEXODChecks
         foreach (string scenario in new[] { "active", "disabled", "unknown", "already set", "missing piece", "not offered" })
             FragranceChoice(scenario);
         FragranceReveal();
+        DelayedTemple(true, false);
+        DelayedTemple(false, false);
+        DelayedTemple(false, true);
+        KeepExistingTemple(false);
+        KeepExistingTemple(true);
         Console.WriteLine("Passed {0} MillenniumEXOD checks.", passed);
         return 0;
     }
