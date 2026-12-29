@@ -943,6 +943,68 @@ internal static class RaiseMoonChecks
         }
     }
 
+    private static ClientCard FirstTrigger(ClientCard body, int offset, ClientCard jackpot, bool reverse)
+    {
+        var cards = reverse ? new[] { body, jackpot } : new[] { jackpot, body };
+        var descs = cards.Select(c => Desc(c.Id, c == body ? offset : 1)).ToArray();
+        int reply = ai.OnSelectChain(cards, descs, new[] { false, false }, 0);
+        return reply < 0 ? null : cards[reply];
+    }
+
+    private static void DrawBeforeJackpot()
+    {
+        // Both triggers see the same Special Summon from the hand. Resolving
+        // the draw last leaves a fresh window for the drawn monster.
+        foreach (int id in new[] { Lapi, Carol })
+        foreach (bool reverse in new[] { false, true })
+        foreach (string state in new[] { "live", "negated return", "disabled draw", "last card" })
+        {
+            Start();
+            NextTurn();
+            var jackpot = Monster(Jackpot, 0);
+            jackpot.RawOverlays.AddRange(new[] { Cielo, Sharna });
+            var body = Monster(id, 1);
+            int offset = id == Carol ? 2 : 1;
+            var target = Monster(BlueEyes, 0, 1);
+            if (state == "disabled draw")
+                Disable(body);
+            if (state == "last card")
+                while (bot.Deck.Count > 1)
+                    bot.Deck.RemoveAt(bot.Deck.Count - 1);
+
+            string label = body.Name + " " + state + " reverse=" + reverse;
+            bool draw = state == "live" || state == "negated return";
+            Check("First trigger with JACKPOT and " + label,
+                FirstTrigger(body, offset, jackpot, reverse) == (draw ? body : jackpot));
+            if (!draw)
+                continue;
+            Link(body, offset);
+            Check("Chain JACKPOT above " + label,
+                ai.OnSelectChain(new[] { jackpot }, new[] { Desc(Jackpot, 1) }, new[] { false }, 0) == 0);
+            Link(jackpot, 1);
+            var costs = jackpot.RawOverlays.Select(c => Card(c, CardLocation.Overlay)).ToArray();
+            var paid = Pick(HintMsg.RemoveXyz, costs);
+            jackpot.RawOverlays.Remove(paid.Id);
+            duel.SolvingChainIndex = 2;
+            if (state == "negated return")
+                duel.NegatedChainIndexList.Add(2);
+            else
+            {
+                Check("Return the enemy monster before drawing " + label, Pick(HintMsg.ToDeck, target) == target);
+                enemy.MonsterZone[0] = null;
+            }
+            Executor.OnChainSolved(2);
+            duel.SolvingChainIndex = 1;
+            ai.OnDraw(0);
+            Finish(remaining: 1);
+            var drawn = Card(Cielo, CardLocation.Hand);
+            bot.Hand.Add(drawn);
+            Check("Paid once and accept the next drawn Cielo " + label,
+                jackpot.OverlayCount == 1 && !ai.HaveSelectedCards() &&
+                ai.OnSelectChain(new[] { drawn }, new[] { Desc(Cielo, 0) }, new[] { false }, 0) == 0);
+        }
+    }
+
     private static void PlannerDecisions()
     {
         CompareBosses(0, Bets);
@@ -2157,6 +2219,7 @@ internal static class RaiseMoonChecks
         MatchDecisions();
         PlannerDecisions();
         DisPaterResponses();
+        DrawBeforeJackpot();
         PlannerIsolation();
         DelayedChoices();
         BeastBattleForecast();

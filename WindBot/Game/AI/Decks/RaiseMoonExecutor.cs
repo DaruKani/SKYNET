@@ -140,6 +140,10 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, ExpansionCardId.Showdown, ShowdownEffect);
             AddExecutor(ExecutorType.Activate, ExpansionCardId.Twinkling, TwinklingEffect);
             AddExecutor(ExecutorType.Activate, CardId.NoMoreBets, NoMoreBetsEffect);
+            // Put the summon draw below JACKPOT's simultaneous return.
+            // A card drawn mid-chain can miss its optional draw trigger.
+            AddExecutor(ExecutorType.Activate, CardId.Lapi, () => OpenChain && OnField() && Effect(1) && HasJackpot && LapiEffect());
+            AddExecutor(ExecutorType.Activate, CardId.Carol, () => OpenChain && OnField() && Effect(2) && HasJackpot && CarolEffect());
             AddExecutor(ExecutorType.Activate, CardId.Jackpot, JackpotEffect);
             AddExecutor(ExecutorType.Activate, CardId.WhitePhantomBeast, WhitePhantomBeastEffect);
             AddExecutor(ExecutorType.Activate, CardId.AshBlossom, AshEffect);
