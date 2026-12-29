@@ -1644,6 +1644,30 @@ namespace WindBot.Game.AI.Decks
                 && Bot.HasInDeck(CardId.Realm) && (Hand(CardId.Core) || Hand(CardId.Emergency) && Bot.HasInDeck(CardId.Core));
         }
 
+        private bool ActiveWinda(ClientCard card)
+        {
+            return card.IsCode((int)Enums.Floodgate.ElShaddollWinda) && !DefaultCheckWhetherCardIsNegated(card);
+        }
+
+        private bool LuminousPartner()
+        {
+            // A spare normal summon can move the intended partner out of hand before battle.
+            return Monster(CardId.Nachster) || Hand(CardId.Herz) || Hand(CardId.Dragon)
+                || Duel.Phase == DuelPhase.Main2 && Monster(CardId.Herz) && Bot.HasInExtra(CardId.Dawn);
+        }
+
+        private bool CanFuseAfterWinda(ClientCard luminous)
+        {
+            // Luminous just used the allowed summon. Only lift the limit for
+            // a Fusion we can still make with this copy and a stock partner.
+            return Duel.Player == 0 && (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2)
+                && !usedLuminousFusion && Bot.GetFaceupMonsters().Contains(luminous)
+                && !DefaultCheckWhetherCardIsNegated(luminous)
+                && !Enemy.HasInSpellZone((int)Enums.Floodgate.VanitysEmptiness, true, true)
+                && Util.GetBotAvailZonesFromExtraDeck(luminous, CardType.Fusion) != 0
+                && (RampageStarter() || LuminousPartner() && Bot.HasInExtra(new[] { CardId.Dawn, CardId.Rampage }));
+        }
+
         private bool LuminousEffect()
         {
             if (!Ready()) return false;
@@ -1651,10 +1675,7 @@ namespace WindBot.Game.AI.Decks
                 return Enemy.GetFaceupMonsters().Any(c => !c.IsDisabled());
             if (usedLuminousFusion || ActivateDescription != Util.GetStringId(CardId.Luminous, 1)) return false;
             if (RampageStarter()) return true;
-            // A spare normal summon can move the intended partner out of hand before battle.
-            return (Monster(CardId.Nachster) || Hand(CardId.Herz) || Hand(CardId.Dragon)
-                || Duel.Phase == DuelPhase.Main2 && Monster(CardId.Herz) && Bot.HasInExtra(CardId.Dawn))
-                && !AttackBeforeDawn();
+            return LuminousPartner() && !AttackBeforeDawn();
         }
 
         private bool ReviveKaiju()
@@ -1789,8 +1810,7 @@ namespace WindBot.Game.AI.Decks
                 var offered = cards.Where(c => c.Location == CardLocation.Deck).ToList();
                 // Core's summon consumes Winda's allowance. Luminous can disable
                 // her on summon, while Nachster cannot follow with a revival.
-                bool limited = Enemy.GetFaceupMonsters().Any(c => c.IsCode((int)Enums.Floodgate.ElShaddollWinda)
-                    && !DefaultCheckWhetherCardIsNegated(c));
+                bool limited = Enemy.GetFaceupMonsters().Any(ActiveWinda);
                 return !limited && CanSummonAndReviveWithNachster()
                     ? Prefer(offered, min, max, CardId.Nachster, CardId.Luminous, CardId.Dragon)
                     : Prefer(offered, min, max, CardId.Luminous, CardId.Dragon, CardId.Nachster);
@@ -1853,6 +1873,12 @@ namespace WindBot.Game.AI.Decks
                         && c.IsCode(_CardId.ThunderKingRaiOh, _CardId.ThunderDragonColossus)).ToList();
                     if (locks.Count == 1 && targets.Contains(locks[0]))
                         return new List<ClientCard> { locks[0] };
+                }
+                if (targets.Count > 1 && targets.Any(ActiveWinda) && CanFuseAfterWinda(link.RelatedCard))
+                {
+                    var windas = Enemy.GetFaceupMonsters().Where(ActiveWinda).ToList();
+                    if (windas.Count == 1 && targets.Contains(windas[0]))
+                        return new List<ClientCard> { windas[0] };
                 }
                 return Threat(targets, min, max);
             }

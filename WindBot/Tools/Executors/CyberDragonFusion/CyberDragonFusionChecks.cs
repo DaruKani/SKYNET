@@ -1619,6 +1619,51 @@ internal static class CyberDragonFusionChecks
         FinishChain();
     }
 
+    private static void WindaBeforeFusion(bool partner, bool fusion, bool reverse)
+    {
+        Start(4, Id.Core, Id.Dragon, partner ? Id.Herz : Id.InfiniteImpermanence, Id.EffectVeiler);
+        LeaveHand(Id.Dragon, CardLocation.Grave);
+        if (!fusion)
+            foreach (ClientCard card in bot.ExtraDeck.Where(c => c.IsCode(Id.Dawn, Id.Rampage)).ToArray())
+                bot.ExtraDeck.Remove(card);
+        duel.AddCard(CardLocation.MonsterZone, 94977269, 1, 1, (int)CardPosition.FaceUpAttack); // El Shaddoll Winda
+        duel.AddCard(CardLocation.MonsterZone, 83104731, 1, 2, (int)CardPosition.FaceUpAttack); // Ancient Gear Golem
+        ClientCard winda = duel.Fields[1].MonsterZone[1];
+        ClientCard golem = duel.Fields[1].MonsterZone[2];
+        UpdateStats(winda);
+        UpdateStats(golem);
+        ClientCard luminous = ResolveCore(Id.Luminous, "Summon Luminous with Winda and Ancient Gear Golem present",
+            Id.Herz, Id.Nachster, Id.Luminous, Id.Dragon, Id.Core);
+        int disable = Id.Luminous * 16;
+        Check(ai.OnSelectEffectYn(luminous, disable), "Use Luminous's trigger after Core consumes the allowed summon");
+        BeginLink(luminous, disable);
+        var offers = reverse ? new[] { winda, golem } : new[] { golem, winda };
+        ClientCard chosen = ai.OnSelectCard(offers, 1, 1, HintMsg.Disable, false).Single();
+        bool live = partner && fusion;
+        Check(chosen == (live ? winda : golem) && !ai.HaveSelectedCards(),
+            live ? "Disable Winda over the 3000 ATK Golem to enable a Fusion with Herz"
+                : partner ? "Keep Golem priority without an available two-material Fusion"
+                : "Keep Golem priority without a Fusion partner");
+        duel.SolvingChainIndex = 1;
+        Disable(chosen);
+        ai.OnChainSolved(1);
+        FinishChain();
+        if (!live) return;
+
+        Check(OfferLuminous(luminous) == Action.Activate, "Activate the newly available Luminous Fusion");
+        BeginLink(luminous, Id.Luminous * 16 + 1);
+        duel.SolvingChainIndex = 1;
+        ClientCard dawn = bot.ExtraDeck.Single(c => c.Id == Id.Dawn);
+        ClientCard rampage = bot.ExtraDeck.First(c => c.Id == Id.Rampage);
+        ClientCard herz = bot.Hand.Single(c => c.Id == Id.Herz);
+        Check(ai.OnSelectCard(new[] { rampage, dawn }, 1, 1, HintMsg.SpSummon, false).Single() == dawn
+            && ai.OnSelectCard(new[] { luminous }, 1, 1, HintMsg.FusionMaterial, false).Single() == luminous
+            && ai.OnSelectCard(new[] { herz }, 1, 1, HintMsg.FusionMaterial, false).Single() == herz,
+            "Choose Dawn with Luminous and the offered Herz after Winda is disabled");
+        ai.OnChainSolved(1);
+        FinishChain();
+    }
+
     private static void BudgetChecks()
     {
         Start(1, Id.Future, Id.Core);
@@ -1734,6 +1779,10 @@ internal static class CyberDragonFusionChecks
         CoreUnderWinda(false, false);
         CoreUnderWinda(true, true);
         CoreUnderWinda(true, false);
+        WindaBeforeFusion(false, true, true);
+        WindaBeforeFusion(true, false, false);
+        WindaBeforeFusion(true, true, false);
+        WindaBeforeFusion(true, true, true);
         BudgetChecks();
         Console.WriteLine("Passed {0} CyberDragonFusion checks.", checks);
         return 0;
