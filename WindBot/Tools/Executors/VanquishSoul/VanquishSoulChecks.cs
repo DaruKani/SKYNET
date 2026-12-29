@@ -783,6 +783,91 @@ internal static class VanquishSoulChecks
         }
     }
 
+    private static void MadLink(int life, int interruption, bool reverse = false)
+    {
+        // Route 04, Main Phase 1 going second. Mad Love already searched Start, which found Razen.
+        var f = new Fixture(Id.Razen, Id.Crow, Id.InfiniteImpermanence, Id.CalledByTheGrave, Id.HarpiesFeatherDuster);
+        f.Duel.Turn = 2;
+        f.Duel.Fields[1].LifePoints = life;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        f.Duel.LastSummonPlayer = 0;
+        f.AI.OnSummoning();
+        ClientCard mad = f.Put(Id.Mad, CardLocation.MonsterZone);
+        f.Begin(mad, Id.Mad * 16);
+        f.Duel.SolvingChainIndex = 1;
+        f.AI.OnChainSolved(1);
+        f.End();
+        ClientCard start = f.Put(Id.Start, CardLocation.SpellZone, 5);
+        f.Begin(start, Id.Start * 16);
+        f.Duel.CurrentChainInfo[0].Targets.Add(mad);
+        f.Duel.SolvingChainIndex = 1;
+        f.AI.OnChainSolved(1);
+        f.End();
+        if (interruption == Id.Rock)
+        {
+            ClientCard earlier = f.Put(Id.Rock, CardLocation.MonsterZone, 5);
+            f.Begin(earlier, Id.Rock * 16 + 1);
+            f.Duel.SolvingChainIndex = 1;
+            f.AI.OnChainSolved(1);
+            f.End();
+            f.Duel.RemoveCard(CardLocation.MonsterZone, earlier, 0, 5);
+            f.Duel.AddCard(CardLocation.Grave, earlier, 0, 0, 0, earlier.Id);
+        }
+        else if (interruption != 0)
+        {
+            f.OpponentLink(f.Put(interruption, CardLocation.Grave, player: 1));
+            f.Duel.SolvingChainIndex = 1;
+            f.AI.OnChainSolved(1);
+            f.End();
+        }
+
+        var menu = f.Duel.MainPhase = new MainPhase { CanBattlePhase = true, CanEndPhase = true };
+        var rock = f.Duel.Fields[0].ExtraDeck.First(c => c.Id == Id.Rock);
+        rock.ActionIndex[(int)Action.SpSummon] = 0;
+        menu.SpecialSummonableCards.Add(rock);
+        MainPhaseAction play = f.AI.OnSelectIdleCmd(menu);
+        if (life <= mad.Attack || interruption != 0)
+        {
+            Check(play.Action == Action.ToBattlePhase, "Retain Mad Love for immediate lethal or a blocked Rock line " + interruption);
+            return;
+        }
+        Check(play.Action == Action.SpSummon && play.Index == 0, "Link spent Mad Love to convert 1200 into 2500");
+        Check(f.AI.OnSelectCard(new[] { mad }, 1, 1, HintMsg.LinkMaterial, false).Single() == mad, "Use Mad Love for Rock");
+        f.Duel.RemoveCard(CardLocation.MonsterZone, mad, 0, 0);
+        f.Duel.AddCard(CardLocation.Grave, mad, 0, 0, 0, mad.Id);
+        f.Duel.RemoveCard(CardLocation.Extra, rock, 0, rock.Sequence);
+        f.Duel.AddCard(CardLocation.MonsterZone, rock, 0, 5, (int)CardPosition.FaceUpAttack, rock.Id);
+        int[] offsets = reverse ? new[] { 1, 0 } : new[] { 0, 1 };
+        Check(f.Offer(rock, offsets) == Array.IndexOf(offsets, 0), "Summon Razen instead of recovering Mad Love");
+        f.Begin(rock, Id.Rock * 16);
+        f.Duel.SolvingChainIndex = 1;
+        ClientCard razen = f.InHand(Id.Razen);
+        Check(f.AI.OnSelectCard(new[] { razen }, 1, 1, HintMsg.SpSummon, false).Single() == razen, "Use the offered Razen");
+        f.Duel.RemoveCard(CardLocation.Hand, razen, 0, razen.Sequence);
+        f.Duel.AddCard(CardLocation.MonsterZone, razen, 0, 0, (int)CardPosition.FaceUpAttack, razen.Id);
+        f.AI.OnChainSolved(1);
+        f.End();
+        Check(f.Offer(razen, 0) == 0, "Use Razen's search");
+        f.Begin(razen, Id.Razen * 16);
+        f.Duel.SolvingChainIndex = 1;
+        var search = new[] { Id.Sue, Id.Borger, Id.Jiao }
+            .Select((id, i) => new ClientCard(id, CardLocation.Deck, i, 0) { Controller = 0 }).ToArray();
+        Check(f.AI.OnSelectCard(search, 1, 1, HintMsg.AddToHand, false).Single() == search[1], "Find Borger for the switch");
+        ClientCard borger = f.Put(Id.Borger, CardLocation.Hand);
+        f.AI.OnChainSolved(1);
+        f.End();
+        Check(f.Offer(borger, 0) == 0 && f.AI.OnSelectCard(new[] { razen }, 1, 1, HintMsg.ReturnToHand, false).Single() == razen,
+            "Switch Razen for Borger with Crow still available");
+        ResolveTag(f, borger, razen);
+        menu = f.Duel.MainPhase = new MainPhase { CanBattlePhase = true, CanEndPhase = true };
+        menu.ActivableCards.Add(borger);
+        menu.ActivableIndexes.Add(0);
+        menu.ActivableDescs.Add(Id.Borger * 16 + 1);
+        Check(f.AI.OnSelectIdleCmd(menu).Action == Action.ToBattlePhase && borger.Attack >= life,
+            "Take the direct finish ahead of an unnecessary draw");
+    }
+
     private static void StartEndPhase(bool alreadySet)
     {
         var f = new Fixture();
@@ -942,6 +1027,12 @@ internal static class VanquishSoulChecks
         SnowDefense(true, true);
         SnowGuards();
         OpponentTurn();
+        MadLink(1200, 0);
+        MadLink(2000, Id.Rock);
+        MadLink(2000, Id.MaxxC);
+        MadLink(2000, Droll);
+        MadLink(2000, 0);
+        MadLink(2000, 0, true);
         StartEndPhase(false);
         StartEndPhase(true);
         RestoreEarth();

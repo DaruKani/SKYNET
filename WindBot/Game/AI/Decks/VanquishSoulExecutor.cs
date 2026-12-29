@@ -1080,8 +1080,21 @@ namespace WindBot.Game.AI.Decks
                 .OrderByDescending(c => needFire && c.Id == CardId.Razen)
                 .ThenByDescending(c => c == borrowed || c.Id == CardId.Sue)
                 .ThenByDescending(c => c.Id == CardId.Razen).FirstOrDefault();
-            if (starter == null || (!Hand(CardId.Sue) && !Field(CardId.Jiao) && !Hand(CardId.Borger)
-                && !Util.IsTurn1OrMain2() && !starter.IsDisabled())) return false;
+            if (starter == null) return false;
+            if (!Hand(CardId.Sue) && !Field(CardId.Jiao) && !Hand(CardId.Borger)
+                && !Util.IsTurn1OrMain2() && !starter.IsDisabled())
+            {
+                // With the normal summon spent, Rock can still put Start's Razen
+                // into play. The existing battle check takes immediate lethal first.
+                if (starter.Id != CardId.Mad || !normalSpent || !Field(CardId.Start)
+                    || !Hand(CardId.Razen) || Field(CardId.Razen) || usedRazen || usedRock || usedBorger
+                    || MaxxActive || FuwalosActive || !Searchable(CardId.Borger)
+                    || DefaultCheckWhetherCardIdIsNegated(CardId.Rock)
+                    || DefaultCheckWhetherCardIdIsNegated(CardId.Razen)
+                    || DefaultCheckWhetherCardIdIsNegated(CardId.Borger)
+                    || Enemy.HasInSpellZone(_CardId.SkillDrain, true, true)
+                    || Bot.HasInSpellZone(_CardId.SkillDrain, true, true)) return false;
+            }
             AI.SelectMaterials(starter);
             return true;
         }
