@@ -914,6 +914,83 @@ internal static class PumpkingDeltaChecks
             "do not Normal Summon Belle with a live Pumpking revival");
     }
 
+    // S_390398731 and S_390398775 offered the same triggers in opposite
+    // orders. Grace spends LP first, then Delta can still return at CL2.
+    private static void DeltaAfterEldlich(bool reverse)
+    {
+        Start();
+        duel.Turn = reverse ? 3 : 2;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        bot.LifePoints = reverse ? 6000 : 8000;
+        Put(reverse ? Ghost : Hubrow, M);
+        Put(Fortification, G);
+        var delta = Put(Delta, reverse ? G : S, 5);
+        var grace = Put(CardId.VampireGrace, G);
+        var cost = reverse ? Put(Call, S) : delta;
+        var lord = Put(Eldlich, G);
+        AddLink(lord, 1);
+        Move(cost, G);
+        duel.SolvingChainIndex = 1;
+        Move(lord, H);
+        Move(lord, M, 4);
+        Solve(1);
+        var offers = reverse ? new[] { delta, grace } : new[] { grace, delta };
+        var descriptions = offers.Select(c => c.Id * 16 + (c == delta ? 2 : 0)).ToArray();
+        int answer = ai.OnSelectChain(offers, descriptions, new[] { false, false }, 32896);
+        Check(answer == (reverse ? 1 : 0), "keep the offered Grace revival first");
+        AddLink(grace);
+        bot.LifePoints -= 2000;
+        Check(ai.OnSelectChain(new[] { delta }, new[] { Delta * 16 + 2 }, new[] { false }, 0) == 0,
+            "recover Delta above Grace after Eldlich returns to hand and summons itself");
+        AddLink(delta, 2);
+        Move(delta, H);
+        Solve(2);
+        Move(grace, M, 1);
+        Solve(1);
+        Check(bot.Hand.Contains(delta) && bot.MonsterZone.Contains(grace) && !ai.HaveSelectedCards(),
+            "Delta recovery leaves no stale selections for Grace");
+    }
+
+    private static void DeltaRecoveryReset(bool valley)
+    {
+        Start();
+        var delta = Put(Delta, S, 5);
+        AddLink(delta);
+        var lord = Put(Eldlich, G);
+        Solve(1);
+        AddLink(lord, 1);
+        Move(delta, G);
+        duel.SolvingChainIndex = 1;
+        Move(lord, H);
+        Move(lord, M);
+        Solve(1);
+        Check(ai.OnSelectEffectYn(delta, -1), "accept Delta's lone graveyard prompt after its field activation");
+        AddLink(delta, description: 221);
+        AddLink(Put(CardId.GhostBelle, G, 0, 1));
+        Solve(2);
+        Solve(1, true);
+        string used = typeof(PumpkingExecutor).GetField("_used", Hidden).GetValue(ai.Executor).ToString();
+        Check(used.Contains("DeltaRecover") && used.Contains("DeltaField") && !used.Contains("MakeToken"),
+            "a negated Delta recovery consumes only its own use alongside the earlier activation");
+
+        duel.Turn++;
+        duel.Player = 1;
+        ai.OnNewTurn();
+        if (valley)
+        {
+            Put(Necrovalley, S, 5, 1);
+            Put(62473983, M, 1, 1); // Gravekeeper's Chief protects only the opponent's graveyard
+        }
+        var target = Put(Ash, G, 0, 1);
+        AddLink(Put(74848038, S, 0, 1)); // Monster Reincarnation
+        duel.CurrentChainInfo.Last().Targets.Add(target);
+        Move(target, H);
+        Solve(1);
+        Check(ai.OnSelectChain(new[] { delta }, new[] { 0 }, new[] { false }, 0) == (valley ? -1 : 0),
+            valley ? "hold Delta under Necrovalley" : "recover Delta on the next turn after an opposing retrieval");
+    }
+
     private static void BattleOrder()
     {
         Start();
@@ -2610,6 +2687,10 @@ internal static class PumpkingDeltaChecks
         StareAfterGreat(true);
         DeltaStarter(false);
         DeltaStarter(true);
+        DeltaAfterEldlich(false);
+        DeltaAfterEldlich(true);
+        DeltaRecoveryReset(false);
+        DeltaRecoveryReset(true);
         Finishers();
         UniDiscard();
         AttackEligibility();

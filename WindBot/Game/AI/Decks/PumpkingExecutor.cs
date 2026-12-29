@@ -2411,6 +2411,7 @@ namespace WindBot.Game.AI.Decks
             RegisterMain(ExecutorType.Activate, CardId.ArmyOfTheHaunted, ArmyOfTheHauntedActivate);
             RegisterMain(ExecutorType.Activate, CardId.Mezuki, MezukiActivate);
             AddExecutor(ExecutorType.Activate, CardId.VampireGrace, VampireGraceActivate);
+            AddExecutor(ExecutorType.Activate, CardId.DeltaOfInvitation, RecoverDelta);
             RegisterMain(ExecutorType.Activate, CardId.FoolishBurial, FoolishBurialActivate);
             AddExecutor(ExecutorType.Activate, CardId.GreatMammothOfTheNetherworld, GreatMammothActivate);
             RegisterMain(ExecutorType.Activate, CardId.StareOfTheSnakeHair, StareOfTheSnakeHairFieldActivate);
@@ -7725,9 +7726,21 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        // Let Grace start the chain when both triggers follow Eldlich.
+        // Returning Delta from the GY does not require another Eldlich line.
+        private bool RecoverDelta()
+        {
+            return Card.Controller == 0 && Card.Location == Grave
+                && (ActivateDescription == Util.GetStringId(Delta, 2)
+                    || ActivateDescription == 0 || ActivateDescription == -1)
+                && (_used & Use.DeltaRecover) == 0 && !IsCardEffectNegated()
+                && !Bot.HasInSpellZone((int)Floodgate.Necrovalley, true, true)
+                && !Enemy.HasInSpellZone((int)Floodgate.Necrovalley, true, true);
+        }
+
         private bool DeltaOfInvitationActivate()
         {
-            if (IsCardEffectNegated())
+            if (Card.Location == Grave || IsCardEffectNegated())
                 return false;
 
             if (Card.Location == CardLocation.SpellZone && Card.IsFaceup())
