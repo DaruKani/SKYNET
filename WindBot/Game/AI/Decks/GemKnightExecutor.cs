@@ -67,7 +67,7 @@ namespace WindBot.Game.AI.Decks
         }
 
         private bool _dispersionSearch, _failedSearch;
-        private ChainInfo _fusion, _zirconia;
+        private ChainInfo _fusion, _zirconia, _recycledMaster;
         private int _firstMaterial;
         private readonly List<ClientCard> _diamondSelected = new List<ClientCard>();
 
@@ -182,7 +182,7 @@ namespace WindBot.Game.AI.Decks
             _menu = null;
             _chosen = _committed = null;
             _quartz = _copy = _sentForCopy = _tractLurrie = null;
-            _zirconia = null;
+            _zirconia = _recycledMaster = null;
             _summons = _pending = _targetStage = _mode = 0;
             _uses.Clear();
             _diamondSelected.Clear();
@@ -191,7 +191,7 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnChainEnd()
         {
-            _fusion = _zirconia = null;
+            _fusion = _zirconia = _recycledMaster = null;
             _diamondSelected.Clear();
             _firstMaterial = 0;
             _quartz = _sentForCopy = _tractLurrie = null;
@@ -1459,14 +1459,46 @@ namespace WindBot.Game.AI.Decks
             return base.OnSelectCard(cards, min, max, hint, cancelable);
         }
 
+        private static bool RecyclableKnight(ClientCard c)
+        {
+            return c.Controller == 0 && (c.Location == CardLocation.Grave ||
+                c.Location == CardLocation.Removed && c.IsFaceup()) && Knight(c.CurrentCode) && GemMonster(c.CurrentCode);
+        }
+
+        private bool MasterClearsWall(ClientCard master, int wall)
+        {
+            if (master == null || master.Data == null || wall <= 0 || Duel.Turn <= 1 || Duel.Player != 0 ||
+                Duel.Phase != DuelPhase.Main1 || Duel.MainPhase == null || !Duel.MainPhase.CanBattlePhase ||
+                Bot.GetFaceupMonsters().Any(c => c.IsAttack() && !c.Attacked && c.GetAttackPower() > wall)) return false;
+            // Phantom returns three Knights. Use banished ones first so only
+            // the remaining graveyard payments reduce Master's ATK.
+            int fromGrave = Math.Max(0, 3 - Bot.Banished.Count(RecyclableKnight));
+            if (Bot.Graveyard.Count(RecyclableKnight) < fromGrave) return false;
+            int power = master.Data.Attack;
+            if (!DefaultCheckWhetherCardIdIsNegated(CardId.Master) &&
+                !Bot.HasInSpellZone(_CardId.SkillDrain, true, true) && !Enemy.HasInSpellZone(_CardId.SkillDrain, true, true))
+                power += 100 * (Bot.Graveyard.Count(c => GemMonster(c.CurrentCode)) - fromGrave);
+            return power > wall;
+        }
+
         // The extra Normal Summon and the Fusion resolve on separate links.
-        // Recheck the wall at each prompt and retire the predicted Lady pair
-        // if the offered Zirconia is the only one that clears it.
+        // Recheck the wall and the actual Fusion choices after an interruption.
         private IList<ClientCard> SelectBattleFusion(int source, IList<ClientCard> cards, int min, int max, int hint)
         {
             var link = Duel.GetCurrentSolvingChainInfo();
             if (link == null || link.ActivatePlayer != 0 || link.ActivateLocation != CardLocation.MonsterZone ||
                 link.ActivateDescription != Util.GetStringId(source, 1)) return null;
+            if (link == _recycledMaster && hint == HintMsg.FusionMaterial)
+            {
+                int count = Math.Max(1, min);
+                if (count > max || _diamondSelected.Count + count > 3) return null;
+                var picks = cards.Where(RecyclableKnight).Distinct().Where(c => !_diamondSelected.Contains(c))
+                    .OrderBy(c => c.Location != CardLocation.Removed).ThenBy(c => c.Id == CardId.Hollow)
+                    .Take(count).ToList();
+                if (picks.Count != count) return null;
+                _diamondSelected.AddRange(picks);
+                return picks;
+            }
             if (link == _zirconia && hint == HintMsg.FusionMaterial)
             {
                 var pool = cards.Where(c => c.Controller == 0 && (c.Location == CardLocation.Grave ||
@@ -1491,13 +1523,21 @@ namespace WindBot.Game.AI.Decks
             if (source == CardId.Nepyrim && hint == HintMsg.Summon && Bot.GetMonsterCount() == 1 &&
                 !Hand(CardId.Armadillo) && PhantomBattleFusion(BattleWall()) == CardId.Zirconia)
                 return Prefer(cards.Where(c => c.Location == CardLocation.Hand).ToList(), min, max, CardId.Lazuli);
-            if (source == CardId.Phantom && hint == HintMsg.SpSummon &&
-                PhantomBattleFusion(BattleWall(), cards.Any(c => c.Id == CardId.Rose)) == CardId.Zirconia)
+            if (source == CardId.Phantom && hint == HintMsg.SpSummon)
             {
-                var fusion = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Extra &&
-                    c.Id == CardId.Zirconia);
-                if (fusion == null) return null;
-                _zirconia = link;
+                int wall = BattleWall();
+                var offered = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Extra).ToList();
+                var fusion = offered.FirstOrDefault(c => c.Id == CardId.Zirconia);
+                if (fusion != null && PhantomBattleFusion(wall, offered.Any(c => c.Id == CardId.Rose)) == CardId.Zirconia)
+                    _zirconia = link;
+                else
+                {
+                    if (offered.Any(c => c.Id != CardId.Master && c.Data != null && c.Data.Attack > wall)) return null;
+                    fusion = offered.FirstOrDefault(c => c.Id == CardId.Master);
+                    if (!MasterClearsWall(fusion, wall)) return null;
+                    _recycledMaster = link;
+                    _diamondSelected.Clear();
+                }
                 _committed = null;
                 return new[] { fusion };
             }

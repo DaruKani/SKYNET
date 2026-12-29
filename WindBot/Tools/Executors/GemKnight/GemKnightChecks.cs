@@ -115,6 +115,7 @@ internal static class GemKnightChecks
             var from = card.Location;
             if (from == CardLocation.Hand) Bot.Hand.Remove(card);
             if (from == CardLocation.Grave) Bot.Graveyard.Remove(card);
+            if (from == CardLocation.Removed) Bot.Banished.Remove(card);
             if (from == CardLocation.SpellZone) Bot.SpellZone[card.Sequence] = null;
             if (from == CardLocation.MonsterZone) Bot.MonsterZone[card.Sequence] = null;
             card.LastLocation = from;
@@ -1526,11 +1527,12 @@ internal static class GemKnightChecks
         }
     }
 
-    private static void PhantomBattle(Fixture f, ClientCard phantom, int targetId, int slot = 2)
+    private static void PhantomBattle(Fixture f, ClientCard phantom, int targetId, int slot = 2, int bonus = 0)
     {
         var fusion = f.Add(targetId, CardLocation.MonsterZone, slot);
         f.AI.OnMove(fusion, 0, (int)CardLocation.Extra, 0, (int)CardLocation.MonsterZone);
-        f.End(false);
+        if (bonus > 0) typeof(ClientCard).GetProperty("Attack").SetValue(fusion, fusion.Attack + bonus, null);
+        f.End(false, f.Duel.SolvingChainIndex);
         f.Duel.Phase = DuelPhase.BattleStep;
         f.AI.OnNewPhase();
         var battle = f.Duel.BattlePhase;
@@ -1696,6 +1698,71 @@ internal static class GemKnightChecks
             var materials = f.AI.OnSelectCard(pair, 2, 2, HintMsg.FusionMaterial, false);
             Check(materials.Count == 2 && materials.Contains(pair[0]) && materials.Contains(pair[1]) &&
                 f.Bot.LifePoints == 7000, "Return the two live materials after " + state);
+        }
+    }
+
+    private static void MasterAfterRemoval()
+    {
+        // CL2 Mudora shuffles the only Rock away. Master needs three
+        // Knights, and only Gems still in the Graveyard grant its ATK.
+        foreach (string state in new[] { "2500", "tie", "missing", "Crow", "live", "reverse", "bonus", "split" })
+        {
+            bool bonus = state == "bonus" || state == "split";
+            bool crow = state == "Crow";
+            var f = new Fixture();
+            f.GoSecond(state == "2500" ? 46986414 : state == "tie" || bonus ? 32626733 : 65957473);
+            var phantom = f.Add(C.Phantom, CardLocation.MonsterZone, 5);
+            var lazuli = f.Add(C.Lazuli, CardLocation.Grave);
+            var nep = f.Add(C.Nepyrim, CardLocation.Grave);
+            var quartz = f.Add(C.Quartz, CardLocation.Grave);
+            var hollow = f.Add(C.Hollow, bonus ? CardLocation.Removed : CardLocation.Grave);
+            var pool = new[] { nep, quartz, hollow }.ToList();
+            if (bonus) pool.Insert(0, f.Add(C.Garnet, CardLocation.Grave));
+            if (state == "missing") f.Add(C.Master, CardLocation.Removed).Position = (int)CardPosition.FaceDownDefence;
+            var menu = Activate(phantom, C.Phantom * 16 + 1);
+            menu.CanBattlePhase = true;
+            Check(f.Select(menu) == phantom, "Start the Phantom Fusion before material disruption, " + state);
+            f.Bot.LifePoints -= 1000;
+            f.Link(phantom, C.Phantom * 16 + 1, false);
+            var response = crow ? Card(24508238, CardLocation.Hand, 1) : Card(99937011, CardLocation.Grave, 1);
+            f.Link(response, crow ? 24508238 * 16 : 0, true);
+            response.LastLocation = response.Location;
+            response.Location = crow ? CardLocation.Grave : CardLocation.Removed;
+            if (crow) f.Enemy.Graveyard.Add(response);
+            else f.Enemy.Banished.Add(response);
+            f.AI.OnMove(response, 1, (int)response.LastLocation, 1, (int)response.Location);
+            f.Pay(lazuli, crow ? CardLocation.Removed : CardLocation.Deck);
+            f.AI.OnChainSolved(2);
+            f.Duel.SolvingChainIndex = 1;
+            var choices = new[] { f.Extra(C.Rose), f.Extra(C.Seraphinite) }.ToList();
+            if (state != "missing") choices.Add(f.Extra(C.Master));
+            if (crow) choices.Add(f.Extra(C.Zirconia));
+            if (state == "reverse" || state == "split") choices.Reverse();
+            var expected = crow ? C.Zirconia :
+                state == "2500" || state == "tie" || state == "missing" ? C.Rose : C.Master;
+            var target = f.AI.OnSelectCard(choices, 1, 1, HintMsg.SpSummon, false).Single();
+            Check(target == f.Extra(expected) && f.Bot.LifePoints == 7000,
+                "Choose the live Fusion after the paid effect loses its Rock or Crow banishes it, " + state);
+            if (expected != C.Master) continue;
+
+            var picked = new ClientCard[3];
+            if (state == "reverse" || state == "split")
+            {
+                for (int i = 0; i < picked.Length; ++i)
+                {
+                    pool.Reverse();
+                    picked[i] = f.AI.OnSelectCard(pool, 1, 1, HintMsg.FusionMaterial, false).Single();
+                    Check(pool.Remove(picked[i]), "Select a remaining Knight from split offer " + (i + 1));
+                }
+            }
+            else
+                picked = f.AI.OnSelectCard(pool, 3, 3, HintMsg.FusionMaterial, false).ToArray();
+            Check(picked.Length == 3 && picked.Distinct().Count() == 3 && picked.Contains(hollow) &&
+                !picked.Contains(lazuli) && !f.AI.HaveSelectedCards(), "Recycle three distinct Knights, using banished fuel first");
+            foreach (var card in picked) f.Pay(card, CardLocation.Deck);
+            Check(f.Bot.Graveyard.Count == (bonus ? 1 : 0) && !f.Bot.Banished.Contains(hollow),
+                "Count Master's ATK only after shuffling back the materials");
+            PhantomBattle(f, phantom, C.Master, 2, f.Bot.Graveyard.Count * 100);
         }
     }
 
@@ -2123,7 +2190,7 @@ internal static class GemKnightChecks
         foreach (var test in new Action[]
         {
             LazuliAfterSearch, TwoNepyrim, PreservePhantomPair, DrollBattleNormal, DrollBattlePair,
-            ArmadilloThroughDroll, ZirconiaNormal, ZirconiaLink, ZirconiaFusion, StrandedPhantom, TestCrystal,
+            ArmadilloThroughDroll, ZirconiaNormal, ZirconiaLink, ZirconiaFusion, MasterAfterRemoval, StrandedPhantom, TestCrystal,
             HoldBeforeBattle, HoldAfterBattle, LiveDispersion, DispersionFinish,
             SprindThroughDroll, CrystalPairGuards, QuartzAfterAsh,
             LowLifeLady, LowLifeZirconia, LowLifeSeraphinite, DrollAfterDrawEffect, DrawEffectReset,
