@@ -1297,6 +1297,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpSummon, CardId.Tigermortar, () => Field(CardId.Broadbull) && Live(CardId.Ratpier) && UseBody(CardId.Ratpier));
             AddExecutor(ExecutorType.Activate, CardId.Tigermortar, ZooEffect);
             AddExecutor(ExecutorType.Activate, CardId.Fraktall, () => Card.Location == CardLocation.Hand && Field(CardId.Broadbull) && TriBrigadeEffect());
+            AddExecutor(ExecutorType.SpSummon, CardId.Zexal, RecoverRatpier);
             AddExecutor(ExecutorType.SpSummon, CardId.Ferrijit, () => UseBodies(CardId.Broadbull, CardId.Tigermortar)
                 || !Field(CardId.Champion) && !Field(CardId.Bearbrumm) && !Field(CardId.Merrymaker)
                     && (UseBodies(CardId.Kitt, CardId.SpringKitt) || UseBodies(CardId.Nervall, CardId.SpringKitt)));
@@ -1352,6 +1353,13 @@ namespace WindBot.Game.AI.Decks
             FinishRoutes();
         }
 
+        private bool OpensGolgonda(ClientCard card)
+        {
+            return !fieldUsed && Bot.HasInExtra(CardId.Merrymaker) && Bot.Hand.Any(c => c != card && SpringCost.Contains(c.Id))
+                && (card.IsCode(CardId.Golgonda) || card.IsCode(CardId.Watch) && Searchable(CardId.Golgonda)
+                    || card.IsCode(CardId.Booty) && (Bot.HasInDeck(CardId.Golgonda) || !GraveLocked() && Grave(CardId.Golgonda)));
+        }
+
         private bool HasOpeningPlay(MainPhase menu)
         {
             bool zoo = Bot.HasInExtra(CardId.Drident) && (Bot.HasInDeck(CardId.Ratpier)
@@ -1369,9 +1377,7 @@ namespace WindBot.Game.AI.Decks
                     || card.IsCode(CardId.Barrage) && zoo && Bot.HasInDeck(CardId.Ratpier)
                     || card.IsCode(CardId.Tenki) && DefaultCheckWhetherBotCanSearch()
                         && Bot.HasInDeck(CardId.Ratpier, CardId.Fraktall)) return true;
-                if (!fieldUsed && Bot.HasInExtra(CardId.Merrymaker) && Bot.Hand.Any(c => c != card && SpringCost.Contains(c.Id))
-                    && (card.IsCode(CardId.Golgonda) || card.IsCode(CardId.Watch) && Searchable(CardId.Golgonda)
-                        || card.IsCode(CardId.Booty) && (Bot.HasInDeck(CardId.Golgonda) || Grave(CardId.Golgonda)))) return true;
+                if (OpensGolgonda(card)) return true;
             }
             return false;
         }
@@ -1478,6 +1484,24 @@ namespace WindBot.Game.AI.Decks
             if (!Field(CardId.GungHo) || !Field(CardId.Merrymaker) || !Field(CardId.Champion)) return false;
             // Put a Machine in the GY for the hand summon of Regulus.
             return Hand(CardId.Regulus) ? UseBodies(CardId.Rockey, CardId.GungHo) : UseBodies(CardId.Rockey, CardId.Merrymaker);
+        }
+
+        private bool RecoverRatpier()
+        {
+            // Fraktall paid but no Beast arrived for Ferrijit. Use both
+            // spent Xyz monsters before starting the available Gold line.
+            if (Duel.Player != 0 || Duel.MainPhase == null || Duel.CurrentChain.Count != 0
+                || !spent.Contains(CardId.Fraktall) || bearLock || hammerLock || disconnected.IsCancellationRequested
+                || Field(CardId.Zexal) || Field(CardId.Ferrijit) || Field(CardId.Champion) || Field(CardId.Merrymaker)
+                || !Bot.HasInExtra(CardId.Champion) || Bot.Hand.Any(c => Discards.Contains(c.Id) || c.IsCode(CardId.Kerass))
+                || enemyResolvedEffectIdList.Contains(_CardId.MaxxC)
+                || enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos)) return false;
+            ClientCard bull = Body(CardId.Broadbull);
+            ClientCard tiger = Body(CardId.Tigermortar);
+            return bull != null && bull.OverlayCount == 0 && tiger != null && tiger.OverlayCount == 0
+                && Duel.MainPhase.ActivableCards.Any(c => c.Controller == 0 && c.Location == CardLocation.Hand
+                    && OpensGolgonda(c) && !DefaultSpellWillBeNegated(c) && !DefaultCheckWhetherSpellActivateWillBeNegated(c))
+                && UseBodies(CardId.Broadbull, CardId.Tigermortar);
         }
 
         private bool FutureSummon()

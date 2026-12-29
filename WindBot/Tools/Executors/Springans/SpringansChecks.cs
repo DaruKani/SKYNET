@@ -586,6 +586,147 @@ internal static class SpringansChecks
         QixingWindow("new turn", qixing);
     }
 
+    private static void InterruptFraktall(bool ash)
+    {
+        ClientCard fraktall = DeckCard(Id.Fraktall);
+        duel.AddCard(CardLocation.Hand, fraktall, 0, bot.Hand.Count, fraktall.Position, fraktall.Id);
+        BeginLink(fraktall, Id.Fraktall * 16);
+        LeaveHand(fraktall.Id, CardLocation.Grave);
+        ClientCard response = ash ? Make(Id.AshBlossomJoyousSpring, CardLocation.Grave) : Make(24224830, CardLocation.SpellZone);
+        duel.AddCard(response.Location, response, 1, 0, response.Position, response.Id);
+        BeginLink(response);
+        duel.SolvingChainIndex = 2;
+        if (!ash)
+        {
+            duel.CurrentChainInfo.Last().Targets.Add(fraktall);
+            duel.RemoveCard(CardLocation.Grave, fraktall, 0, fraktall.Sequence);
+            duel.AddCard(CardLocation.Removed, fraktall, 0, 0, fraktall.Position, fraktall.Id);
+            ai.OnMove(fraktall, 0, (int)CardLocation.Grave, 0, (int)CardLocation.Removed);
+            duel.RemoveCard(CardLocation.SpellZone, response, 1, 0);
+            duel.AddCard(CardLocation.Grave, response, 1, 0, response.Position, response.Id);
+        }
+        duel.NegatedChainIndexList.Add(1);
+        ai.OnChainSolved(2);
+        duel.SolvingChainIndex = 1;
+        ai.OnChainSolved(1);
+        FinishChain();
+    }
+
+    private static void RatpierBackup(string scenario)
+    {
+        // Turn two, after the last Ratpier and both spent Zoodiac Xyz.
+        int starter = scenario == "direct" ? Id.Golgonda : scenario == "Watch" ? Id.Watch : Id.Booty;
+        Start(2, Id.Ratpier, starter, Id.Hammer, scenario == "live Kitt" ? Id.Kitt : Id.Hammer,
+            scenario == "no discard" ? Id.AshBlossomJoyousSpring : Id.Captain, Id.InfiniteImpermanence);
+        LeaveHand(Id.InfiniteImpermanence, CardLocation.Grave);
+        LeaveHand(Id.Ratpier, CardLocation.Grave);
+        ExtraGrave(Id.Drident);
+        duel.LastSummonPlayer = 0;
+        ai.OnSummoning();
+        ClientCard bull = Body(Id.Broadbull, 0), tiger = Body(Id.Tigermortar, 1);
+        foreach (ClientCard host in new[] { bull, tiger })
+        {
+            bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == host.Id));
+            duel.LastSummonedCards.Add(host);
+            ai.OnSpSummoned();
+            duel.LastSummonedCards.Clear();
+        }
+        ClientCard rat = Body(Id.Ratpier, 4);
+        Opponent(69248256, 0); // Chixiao
+        Opponent(84815190, 1); // Baronne
+        if (scenario == "loaded") tiger.RawOverlays.Add(Id.Ratpier);
+        if (scenario == "no Champion") ExtraGrave(Id.Champion);
+        if (scenario != "unspent") InterruptFraktall(scenario == "Ash");
+        if (scenario == "Maxx C")
+        {
+            ClientCard tax = Make(23434538, CardLocation.Grave);
+            tax.Controller = 1;
+            duel.Fields[1].Graveyard.Add(tax);
+            ResolveSetup(tax, 0);
+        }
+        MainPhase menu = Menu();
+        int[] extra = { Id.Zexal, Id.Twins, Id.Ferrijit };
+        if (scenario == "Ash") Array.Reverse(extra);
+        foreach (int id in extra) OfferExtra(menu, bot.ExtraDeck.Single(c => c.Id == id));
+        foreach (ClientCard card in bot.Hand.Where(c => c.IsSpell()))
+        {
+            card.ActionIndex[(int)Action.SetSpell] = menu.SpellSetableCards.Count;
+            menu.SpellSetableCards.Add(card);
+        }
+        if (scenario != "not offered") OfferHandEffect(menu, starter);
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        bool recover = scenario == "Called By" || scenario == "Ash" || scenario == "direct" || scenario == "Watch";
+        Check(move.Action == Action.SpSummon && extra[move.Index] == (recover ? Id.Zexal : Id.Ferrijit),
+            "Choose " + (recover ? "Zexal" : "Ferrijit") + " on the Ratpier board, " + scenario);
+        if (!recover) return;
+        var pair = ai.OnSelectCard(new[] { tiger, bull }, 2, 2, HintMsg.XyzMaterial, false);
+        Check(pair.Contains(bull) && pair.Contains(tiger) && bot.MonsterZone[4] == rat,
+            "Retain the third Ratpier and use both spent Rank 4 monsters");
+        ai.CleanSelectMaterials();
+        bot.MonsterZone[0] = bot.MonsterZone[1] = null;
+        bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == Id.Zexal));
+        ClientCard zexal = Body(Id.Zexal, 0);
+        zexal.RawOverlays.AddRange(new[] { Id.Broadbull, Id.Tigermortar });
+        duel.LastSummonedCards.Add(zexal);
+        ai.OnSpSummoned();
+        duel.LastSummonedCards.Clear();
+        menu = Menu();
+        OfferHandEffect(menu, starter);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Resume the field line after Zexal, " + scenario);
+        ClientCard field;
+        if (starter == Id.Booty)
+        {
+            ClientCard booty = LeaveHand(Id.Booty, CardLocation.SpellZone);
+            BeginLink(booty);
+            duel.SolvingChainIndex = 1;
+            ai.OnChainSolved(1);
+            FinishChain();
+            menu = Menu();
+            OfferEffect(menu, booty, Id.Booty * 16 + 1);
+            Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Spend Booty to place Golgonda");
+            BeginLink(booty, Id.Booty * 16 + 1);
+            duel.RemoveCard(CardLocation.SpellZone, booty, 0, 0);
+            duel.AddCard(CardLocation.Grave, booty, 0, bot.Graveyard.Count, booty.Position, booty.Id);
+            duel.SolvingChainIndex = 1;
+            field = ai.OnSelectCard(new[] { DeckCard(Id.Golgonda) }, 1, 1, HintMsg.ToField, false).Single();
+            duel.AddCard(CardLocation.SpellZone, field, 0, 5, (int)CardPosition.FaceUpAttack, field.Id);
+            ai.OnChainSolved(1);
+            FinishChain();
+        }
+        else
+        {
+            if (starter == Id.Watch)
+            {
+                BeginLink(LeaveHand(Id.Watch, CardLocation.SpellZone));
+                duel.SolvingChainIndex = 1;
+                field = ai.OnSelectCard(new[] { DeckCard(Id.Golgonda) }, 1, 1, HintMsg.AddToHand, false).Single();
+                duel.AddCard(CardLocation.Hand, field, 0, bot.Hand.Count, field.Position, field.Id);
+                ai.OnChainSolved(1);
+                FinishChain();
+                menu = Menu();
+                OfferHandEffect(menu, Id.Golgonda);
+                Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Activate the field searched by Watch");
+            }
+            field = LeaveHand(Id.Golgonda, CardLocation.SpellZone, 5);
+            BeginLink(field);
+            duel.SolvingChainIndex = 1;
+            ai.OnChainSolved(1);
+            FinishChain();
+        }
+        menu = Menu();
+        OfferEffect(menu, field, Id.Golgonda * 16);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Take the available Golgonda summon, " + scenario);
+        BeginLink(field, Id.Golgonda * 16);
+        ClientCard captain = bot.Hand.Single(c => c.Id == Id.Captain);
+        Check(ai.OnSelectCard(new[] { captain }, 1, 1, HintMsg.Discard, false).Single() == captain,
+            "Use the reserved Captain as the only Springans discard");
+        LeaveHand(Id.Captain, CardLocation.Grave);
+        duel.SolvingChainIndex = 1;
+        var offers = bot.ExtraDeck.Where(c => c.IsCode(Id.GungHo, Id.Merrymaker)).Reverse().ToArray();
+        Check(ai.OnSelectCard(offers, 1, 1, HintMsg.SpSummon, false).Single().Id == Id.Merrymaker
+            && bot.MonsterZone[0] == zexal && zexal.OverlayCount == 2, "Reach Merrymaker with Zexal still armed");
+    }
+
     private static void FraktallLine(bool interrupted)
     {
         Start(1, Id.Fraktall, Id.AshBlossomJoyousSpring, Id.InfiniteImpermanence, Id.AshBlossomJoyousSpring,
@@ -2263,6 +2404,9 @@ internal static class SpringansChecks
             "Bear lock", "Hammer lock", "unspent", "only Kitt", "both", "only Brothers" })
             EquippedMerrymaker(scenario);
         QixingPriority();
+        foreach (string scenario in new[] { "unspent", "live Kitt", "not offered", "no discard", "no Champion",
+            "loaded", "Maxx C", "Called By", "Ash", "direct", "Watch" })
+            RatpierBackup(scenario);
         Console.WriteLine("Passed {0} Springans checks.", checks);
         return 0;
     }
