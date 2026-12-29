@@ -2201,6 +2201,111 @@ internal static class CyberDragonFusionChecks
         FinishChain();
     }
 
+    private enum AvariceReply
+    {
+        Native, Reversed, Ash, NoCalled, MovedTarget, IronWall, NegatedColumn, MissingTargets
+    }
+
+    private static void CalledBeforeInfinity(AvariceReply test)
+    {
+        // end-no 02, turn nine. Pot needs all five targeted monsters to
+        // remain in the graveyard. Save Infinity for the next activation.
+        Start(9, Id.CalledByTheGrave, Id.Cyberload, Id.Core, Id.Dragon,
+            test == AvariceReply.Ash ? Id.AshBlossomJoyousSpring : Id.Dragon);
+        duel.Player = 1;
+        bot.LifePoints = 2000;
+        ClientField enemy = duel.Fields[1];
+        LeaveHand(Id.Core, CardLocation.Removed);
+        LeaveHand(Id.Dragon, CardLocation.MonsterZone, 1);
+        ClientCard infinity = Body(Id.Infinity, 2);
+        infinity.RawOverlays.AddRange(new[] { Id.Nova, 20366274 });
+        ClientCard called = LeaveHand(Id.CalledByTheGrave, CardLocation.SpellZone, 2);
+        ClientCard cyberload = LeaveHand(Id.Cyberload, CardLocation.SpellZone, 1);
+        called.Position = cyberload.Position = (int)CardPosition.FaceDownDefence;
+        if (test == AvariceReply.NegatedColumn)
+        {
+            ClientCard impermanence = Make(Id.InfiniteImpermanence, CardLocation.SpellZone);
+            impermanence.Controller = 1;
+            impermanence.Sequence = 2;
+            BeginLink(impermanence);
+            duel.SolvingChainIndex = 1;
+            ai.OnHintZone(1, 0x400);
+            ai.OnChainSolved(1);
+            FinishChain();
+        }
+        if (test == AvariceReply.IronWall)
+            duel.AddCard(CardLocation.SpellZone, 30459350, 1, 0, (int)CardPosition.FaceUpAttack);
+        // Two separate Beast targets and an untargeted copy of Winda.
+        foreach (int id in new[] { 3717252, 3717252, 95503687, 30328508, 94977269, 94977269 })
+        {
+            duel.AddCard(CardLocation.Grave, id, 1, -1, (int)CardPosition.FaceUpAttack);
+            UpdateStats(enemy.Graveyard.Last());
+        }
+        var grave = enemy.Graveyard.ToArray();
+        ClientCard winda = grave[5];
+        ClientCard other = grave[4];
+        duel.AddCard(CardLocation.SpellZone, 67169062, 1, 1, (int)CardPosition.FaceUpAttack);
+        ClientCard pot = enemy.SpellZone[1];
+        BeginLink(pot);
+        ChainInfo link = duel.CurrentChainInfo.Single();
+        foreach (ClientCard target in new[] { winda, grave[3], grave[2], grave[1], grave[0] })
+        {
+            if (test != AvariceReply.MissingTargets) link.Targets.Add(target);
+            duel.ChainTargets.Add(target);
+            duel.LastChainTargets.Add(target);
+        }
+        if (test == AvariceReply.MovedTarget)
+        {
+            duel.RemoveCard(CardLocation.Grave, winda, 1, winda.Sequence);
+            duel.AddCard(CardLocation.Removed, winda, 1, 0, winda.Position, winda.RawId);
+        }
+        var offers = new[] { infinity, called, cyberload }.ToList();
+        if (test == AvariceReply.NoCalled) offers.Remove(called);
+        if (test == AvariceReply.Ash) offers.Add(bot.Hand.Single());
+        bool reverse = test == AvariceReply.Reversed;
+        if (reverse) offers.Reverse();
+        int choice = ai.OnSelectChain(offers, new int[offers.Count], new bool[offers.Count], 0);
+        bool useCalled = test == AvariceReply.Native || reverse;
+        ClientCard expected = useCalled ? called : test == AvariceReply.Ash ? bot.Hand.Single() : infinity;
+        Check(choice >= 0 && offers[choice] == expected && !ai.HaveSelectedCards(),
+            "Answer Pot of Avarice with " + expected.Name + " for " + test);
+        if (!useCalled) return;
+
+        called.Position = (int)CardPosition.FaceUpAttack;
+        if (!reverse) BeginLink(called);
+        var targets = reverse ? grave.Reverse().ToArray() : grave;
+        ClientCard selected = ai.OnSelectCard(targets, 1, 1, HintMsg.Remove, false).Single();
+        Check(selected == winda && selected != other && link.Targets.Contains(selected) && !ai.HaveSelectedCards(),
+            "Remove the targeted Winda and leave the other copy in the graveyard");
+        if (reverse) BeginLink(called);
+        duel.SolvingChainIndex = 2;
+        duel.RemoveCard(CardLocation.Grave, selected, 1, selected.Sequence);
+        duel.AddCard(CardLocation.Removed, selected, 1, 0, selected.Position, selected.RawId);
+        ai.OnMove(selected, 1, (int)CardLocation.Grave, 1, (int)CardLocation.Removed);
+        ai.OnChainSolved(2);
+        Check(link.Targets.Count(c => enemy.Graveyard.Contains(c)) == 4 && infinity.OverlayCount == 2,
+            "Leave Pot with four targets and both Infinity materials intact");
+        duel.SolvingChainIndex = 1;
+        ai.OnChainSolved(1);
+        FinishChain();
+        duel.ChainTargets.Clear();
+        duel.LastChainTargets.Clear();
+        duel.RemoveCard(CardLocation.SpellZone, pot, 1, pot.Sequence);
+        duel.RemoveCard(CardLocation.SpellZone, called, 0, called.Sequence);
+        duel.AddCard(CardLocation.Grave, pot, 1, -1, pot.Position, pot.RawId);
+        duel.AddCard(CardLocation.Grave, called, 0, -1, called.Position, called.RawId);
+        duel.AddCard(CardLocation.SpellZone, 44394295, 1, 2, (int)CardPosition.FaceUpAttack); // Shaddoll Fusion
+        BeginLink(enemy.SpellZone[2]);
+        Check(ai.OnSelectChain(new[] { cyberload, infinity }, new[] { 0, 0 }, new[] { false, false }, 0) == 1
+            && !ai.HaveSelectedCards(), "Use Infinity on the next Shaddoll Fusion without a stale banish target");
+        BeginLink(infinity);
+        var overlays = infinity.RawOverlays.Select(id => Make(id, CardLocation.Overlay)).ToArray();
+        ClientCard cost = ai.OnSelectCard(overlays, 1, 1, HintMsg.RemoveXyz, false).Single();
+        Check(overlays.Contains(cost) && infinity.RawOverlays.Remove(cost.RawId) && infinity.OverlayCount == 1,
+            "Detach a single offered material for Infinity's response");
+        FinishChain();
+    }
+
     private static void BudgetChecks()
     {
         Start(1, Id.Future, Id.Core);
@@ -2358,6 +2463,8 @@ internal static class CyberDragonFusionChecks
         HerzMain2(72634965, true, false);
         HerzMain2(82732705, true, false); // Skill Drain
         HerzMain2(0, false, false);
+        foreach (AvariceReply test in Enum.GetValues(typeof(AvariceReply)))
+            CalledBeforeInfinity(test);
         BudgetChecks();
         Console.WriteLine("Passed {0} CyberDragonFusion checks.", checks);
         return 0;

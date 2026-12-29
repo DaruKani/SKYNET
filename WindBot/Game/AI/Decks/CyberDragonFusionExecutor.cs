@@ -64,6 +64,7 @@ namespace WindBot.Game.AI.Decks
             public const int FinalStrike = 30275298; // Cyber End Dragon, the Final Strike Dragon
             public const int Limiter = 23171610; // Limiter Removal
             public const int Linkuriboh = 41999284; // Linkuriboh
+            public const int PotOfAvarice = 67169062; // Pot of Avarice
         }
 
         // Only identity counts and observed values cross the planning boundary.
@@ -96,6 +97,7 @@ namespace WindBot.Game.AI.Decks
         private int summonCount;
         private ClientCard kaijuTarget;
         private ChainInfo dawnCostLink, fusionLink;
+        private ChainInfo avariceOffer, avariceTarget;
         private int fusionTarget, fusionMaterialCount;
         private ClientCard firstDawnCost;
         private MainPhase prepared;
@@ -290,6 +292,7 @@ namespace WindBot.Game.AI.Decks
                     c.Id == CardId.FinalStrike && c.IsAttack() && c.Attack > 4000));
             AddExecutor(ExecutorType.Activate, CardId.Bond, () => Bot.HasInExtra(CardId.FinalStrike)
                 && Hand(CardId.Limiter) && LiveBattle() && Planned(false));
+            AddExecutor(ExecutorType.Activate, CardId.CalledByTheGrave, StopAvarice);
             AddExecutor(ExecutorType.Activate, CardId.Infinity, InfinityEffect);
             AddExecutor(ExecutorType.Activate, CardId.Dawn, () => Ready() && (AI.SelectingEffectYn || Respond()
                 || ActivateDescription == Util.GetStringId(CardId.Dawn, 0)));
@@ -997,6 +1000,7 @@ namespace WindBot.Game.AI.Decks
             base.OnNewTurn();
             RetireMenu();
             expected = null;
+            avariceOffer = avariceTarget = null;
             futureMaterials.Clear();
             emergencyTarget = repairTarget = strikeSource = 0;
             futureRail = earlyRampage = usedLuminousDisable = usedLuminousFusion = usedNachsterRevival = false;
@@ -1085,6 +1089,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnChainEnd()
         {
             base.OnChainEnd();
+            avariceOffer = avariceTarget = null;
             RetireMenu();
             futureMaterials.Clear();
             emergencyTarget = repairTarget = strikeSource = 0;
@@ -1170,6 +1175,19 @@ namespace WindBot.Game.AI.Decks
         public override IList<ClientCard> OnSelectCard(IList<ClientCard> cards, int min, int max,
             int hint, bool cancelable)
         {
+            // The target prompt can precede Called's own chain entry. Intersect
+            // the actual offer with Pot's five instances, including duplicate names.
+            ChainInfo pot = avariceTarget;
+            avariceTarget = null;
+            if (pot != null && hint == HintMsg.Remove && min == 1 && max == 1 && Duel.SolvingChainIndex == 0
+                && Duel.CurrentChainInfo.FirstOrDefault() == pot && (Duel.CurrentChainInfo.Count == 1
+                    || Duel.CurrentChainInfo.Count == 2 && Duel.CurrentChainInfo[1].ActivatePlayer == 0
+                    && Duel.CurrentChainInfo[1].IsActivateCode(CardId.CalledByTheGrave)))
+            {
+                ClientCard target = pot.Targets.FirstOrDefault(c => cards.Contains(c) && c.Controller == 1
+                    && c.Location == CardLocation.Grave && Enemy.Graveyard.Contains(c) && c.Id != CardId.Infinity);
+                if (target != null) return new List<ClientCard> { target };
+            }
             ClientCard cost = DawnCost(cards, min, max, hint, cancelable);
             if (cost != null) return new List<ClientCard> { cost };
             if (kaijuTarget != null && hint == HintMsg.Remove && Duel.CurrentChain.Count == 0
@@ -1862,6 +1880,37 @@ namespace WindBot.Game.AI.Decks
                 (core.CurrentCode == CardId.Dragon || core.CurrentCode == CardId.Core) &&
                 !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone) &&
                 Bot.GetFaceupMonsters().Count(ExposedMachine) >= 2;
+        }
+
+        public override void OnSelectChain(IList<ClientCard> cards)
+        {
+            base.OnSelectChain(cards);
+            avariceOffer = avariceTarget = null;
+            if (Duel.CurrentChainInfo.Count == 1 && Duel.CurrentChainInfo[0].IsActivateCode(CardId.PotOfAvarice)
+                && cards.Any(c => c.Controller == 0 && c.Id == CardId.Infinity && c.Location == CardLocation.MonsterZone
+                    && c.IsFaceup() && !DefaultCheckWhetherCardIsNegated(c)))
+                avariceOffer = Duel.CurrentChainInfo[0];
+        }
+
+        private bool StopAvarice()
+        {
+            // Pot needs all five targets at resolution. Remove one with Called
+            // and keep Infinity for a later threat. Ash still has first priority.
+            ChainInfo pot = avariceOffer;
+            if (pot == null || Duel.CurrentChainInfo.Count != 1 || Duel.CurrentChainInfo[0] != pot
+                || pot.ActivatePlayer != 1 || pot.ActivateLocation != CardLocation.SpellZone || !Respond()
+                || pot.RelatedCard != Duel.GetCurrentChainCard() || DefaultCheckWhetherCardIsNegated(pot.RelatedCard)
+                || Duel.NegatedChainIndexList.Contains(1) || ActivateDescription != 0 || Card.Controller != 0
+                || Card.Location != CardLocation.SpellZone || !Card.IsFacedown() || DefaultSpellWillBeNegated()
+                || DefaultCheckWhetherSpellActivateWillBeNegated(Card) || resolvedEffectIdList.Contains(_CardId.ArtifactLancea)
+                || Enemy.HasInSpellZone(new[] { _CardId.ImperialIronWall, (int)Enums.Floodgate.Necrovalley }, true, true)
+                || Bot.HasInSpellZone(_CardId.ImperialIronWall, true, true)) return false;
+            if (pot.Targets.Count != 5 || pot.Targets.Distinct().Count() != 5
+                || !pot.Targets.All(c => c != null && c.Controller == 1 && c.Location == CardLocation.Grave
+                    && Enemy.Graveyard.Contains(c) && c.IsMonster())
+                || !pot.Targets.Any(c => c.Id != CardId.Infinity)) return false;
+            avariceTarget = pot;
+            return true;
         }
 
         private bool InfinityEffect()
