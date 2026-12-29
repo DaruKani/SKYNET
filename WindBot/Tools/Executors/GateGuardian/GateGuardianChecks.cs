@@ -18,7 +18,8 @@ internal static class GateGuardianChecks
     private const int Sanga = 25955164, Kazejin = 62340868, Suijin = 98434877;
     private const int Combined = 8505920, WindWater = 61398234, WaterThunder = 97783338, ThunderWind = 34904525;
     private const int DarkGuardian = 26746975, DarkElement = 53194323, Prey = 33055499;
-    private const int Ash = 14558127, Imperm = 10045474, Duster = 18144507;
+    private const int Ash = 14558127, Imperm = 10045474, Duster = 18144506;
+    private const int HeroLives = 8949584, Riryoku = 96661780, DoubleAttack = 60176682;
     private static Deck deck;
     private static List<NamedCard> remaining;
     private static Duel duel;
@@ -192,13 +193,15 @@ internal static class GateGuardianChecks
     private static void Materials(int hint, ClientCard[] wanted, params ClientCard[] offered)
     {
         List<ClientCard> available = offered.ToList();
-        foreach (ClientCard expected in wanted)
+        Zone[] original = offered.Select(c => c.Location).ToArray();
+        for (int i = 0; i < wanted.Length; i++)
         {
             ClientCard choice = Pick(hint, available.ToArray());
             Check(wanted.Contains(choice), "Use exact " + choice.Name + " instance from " + choice.Location);
             available.RemoveAll(c => c.CurrentCode == choice.CurrentCode);
         }
-        Check(available.Count == 0, "One distinct name per material, no cost paid by the executor");
+        Check(available.Count == 0 && original.SequenceEqual(offered.Select(c => c.Location)),
+            "One distinct name per material, no cost paid by the executor");
     }
 
     private static void Opening(bool interrupted)
@@ -308,6 +311,7 @@ internal static class GateGuardianChecks
     private static void CompetingCosts(bool reverse)
     {
         Start(1, Sanga, DarkGuardian);
+        ClientCard duplicate = Move(Offer(Sanga), Zone.SpellZone);
         ClientCard wind = Move(Offer(Kazejin), Zone.Grave);
         ClientCard water = Move(Offer(Suijin), Zone.Grave);
         ClientCard first = Move(Offer(Prisma), Zone.MonsterZone, 0);
@@ -318,7 +322,7 @@ internal static class GateGuardianChecks
         Menu();
         Special(Hand(DarkGuardian), Extra(WindWater), Extra(Combined));
         Choose(Action.SpSummon, 2, "Make Combined before recycling the same pieces into Dark Guardian");
-        ClientCard[] choices = { first, second, thunder, water, wind };
+        ClientCard[] choices = { first, second, thunder, water, wind, duplicate };
         if (reverse) Array.Reverse(choices);
         Materials(HintMsg.FusionMaterial, new[] { thunder, water, wind }, choices);
         foreach (ClientCard piece in new[] { thunder, water, wind }) Move(piece, Zone.Removed);
@@ -332,7 +336,6 @@ internal static class GateGuardianChecks
         Update(first, Query.Alias, 0);
         Update(second, Query.Alias, 0);
         Move(Extra(WindWater), Zone.MonsterZone);
-        ClientCard duplicate = Move(Offer(Sanga), Zone.MonsterZone, 1);
         Menu();
         Special(Hand(DarkGuardian));
         Choose(Action.SpSummon, 0, "Recycle banished pieces for Dark Guardian");
@@ -341,7 +344,7 @@ internal static class GateGuardianChecks
 
     private static void Placement()
     {
-        Start(2, Tank, Prey);
+        Start(2, Tank, Prey, Deployment);
         Move(Offer(Prisma), Zone.MonsterZone, 0);
         Opponent(Sanga, Zone.MonsterZone, 4);
         Opponent(Kazejin, Zone.MonsterZone, 1);
@@ -363,7 +366,8 @@ internal static class GateGuardianChecks
         duel.Player = 1;
         duel.Turn++;
         ai.OnNewTurn();
-        Check(!ai.HaveSelectedCards(), "No pending choices after the turn changes");
+        Check(ai.OnSelectPlace(Deployment, 1, 0x0500u) == 0x0400u && !ai.HaveSelectedCards(),
+            "Impermanence column penalty expires at the new turn");
     }
 
     private static void Interaction()
@@ -371,16 +375,19 @@ internal static class GateGuardianChecks
         Start(2);
         ClientCard boss = Move(Extra(Combined), Zone.MonsterZone, 0);
         ClientCard negate = Move(Extra(WindWater), Zone.MonsterZone, 1);
+        Move(Offer(Wall), Zone.SpellZone, 5);
         duel.Player = 1;
         duel.Turn++;
         ai.OnNewTurn();
-        Link(Opponent(Imperm, Zone.SpellZone));
+        ClientCard imperm = Opponent(Imperm, Zone.SpellZone);
+        Link(imperm);
         duel.LastChainTargets.Add(boss);
         duel.ChainTargets.Add(boss);
         duel.CurrentChainInfo.Last().Targets.Add(boss);
         Check(ai.OnSelectChain(new[] { boss }, new[] { Combined * 16 }, new[] { false }) == 0,
             "Combined protects its targeted card");
         Resolve();
+        Move(imperm, Zone.Grave);
         Link(Opponent(Duster, Zone.SpellZone, 1));
         Check(ai.OnSelectChain(new[] { negate }, new[] { WindWater * 16 + 1 }, new[] { false }) == 0,
             "Wind and Water answers a non-targeting field Spell");
@@ -414,6 +421,236 @@ internal static class GateGuardianChecks
         Resolve();
     }
 
+    private static void HeroOpening(int turn)
+    {
+        Start(turn, HeroLives, Wall, Ash, Imperm, Imperm);
+        Menu();
+        Activate(Hand(Wall));
+        Activate(Hand(HeroLives));
+        Choose(Action.Activate, 1, "Use A Hero Lives while no monsters are face-up");
+        ClientCard hero = Move(Hand(HeroLives), Zone.SpellZone);
+        Link(hero);
+        bot.LifePoints /= 2;
+        duel.SolvingChainIndex = 1;
+        ClientCard prisma = Offer(Prisma);
+        Check(Pick(HintMsg.SpSummon, prisma) == prisma, "Special summon Prisma from the Deck");
+        Move(prisma, Zone.MonsterZone);
+        Resolve();
+        Move(hero, Zone.Grave);
+
+        Menu();
+        Activate(Hand(Wall));
+        Activate(prisma, Prisma * 16);
+        Choose(Action.Activate, 1, "Set Prisma's name before using Wall");
+        Link(prisma, Prisma * 16);
+        Check(Pick(HintMsg.Confirm, Extra(WaterThunder), Extra(Combined)) == Extra(Combined),
+            "Reveal Combined at activation");
+        ClientCard wind = Offer(Kazejin);
+        Check(Pick(HintMsg.ToGrave, Offer(Suijin), Offer(Sanga), wind) == wind, "Pay Kazejin before choosing the other name");
+        Move(wind, Zone.Grave);
+        duel.SolvingChainIndex = 1;
+        Update(prisma, Query.Alias, Kazejin);
+        Resolve();
+
+        Menu();
+        Activate(Hand(Wall));
+        Choose(Action.Activate, 0, "Establish Wall with Prisma active");
+        ClientCard wall = Move(Hand(Wall), Zone.SpellZone, 5);
+        Link(wall);
+        Resolve();
+        Menu();
+        Activate(wall, Wall * 16 + 1);
+        Choose(Action.Activate, 0, "Use Wall for a second field material");
+        Link(wall, Wall * 16 + 1);
+        duel.SolvingChainIndex = 1;
+        ClientCard water = Offer(Suijin), thunder = Offer(Sanga);
+        ClientCard second = Pick(HintMsg.ToField, Offer(Kazejin), water, thunder);
+        Check(second == (turn == 1 ? water : thunder), turn == 1
+            ? "Going first, prefer a spell negate over a battle line"
+            : "Going second at lower LP, choose Sanga for Thunder and Wind");
+        Move(second, Zone.SpellZone);
+        Resolve();
+        ClientCard fusion = Extra(turn == 1 ? WindWater : ThunderWind);
+        Menu();
+        Special(fusion);
+        Choose(Action.SpSummon, 0, "Accept the field pair using Prisma's current name");
+        Materials(HintMsg.FusionMaterial, new[] { second, prisma }, prisma, second);
+        if (turn == 1) return;
+        Move(second, Zone.Removed);
+        Move(prisma, Zone.Removed);
+        Update(prisma, Query.Alias, 0);
+        Move(fusion, Zone.MonsterZone);
+        Menu();
+        Activate(fusion, ThunderWind * 16);
+        Choose(Action.Activate, 0, "Take the Thunder and Wind search");
+        Link(fusion, ThunderWind * 16);
+        duel.SolvingChainIndex = 1;
+        ClientCard boost = Offer(Riryoku);
+        Check(Pick(HintMsg.AddToHand, Offer(DoubleAttack), Offer(Prey), boost, Offer(Wall)) == boost,
+            "Search Riryoku Guardian for lethal instead of a removal spell");
+        Move(boost, Zone.Hand);
+        Resolve();
+
+        Menu();
+        Activate(boost, Riryoku * 16);
+        Choose(Action.Activate, 0, "Activate Riryoku Guardian before attacking");
+        Link(Move(boost, Zone.SpellZone, 1), Riryoku * 16);
+        Check(Pick(HintMsg.Target, fusion) == fusion, "Target the face-up Gate Guardian");
+        duel.SolvingChainIndex = 1;
+        duel.Fields[1].LifePoints /= 2;
+        Update(fusion, Query.Attack, fusion.Attack + duel.Fields[1].LifePoints);
+        Resolve();
+        Move(boost, Zone.Grave);
+        duel.Phase = DuelPhase.BattleStep;
+        ai.OnNewPhase();
+        var battle = duel.BattlePhase = new BattlePhase { CanMainPhaseTwo = true, CanEndPhase = true };
+        fusion.CanDirectAttack = true;
+        battle.AttackableCards.Add(fusion);
+        BattlePhaseAction attack = ai.OnSelectBattleCmd(battle);
+        Check(attack.Action == BattlePhaseAction.BattleAction.Attack && attack.Index == 0
+            && fusion.Attack == 6500 && duel.Fields[1].LifePoints == 4000,
+            "Take the offered direct attack at 6500 ATK into 4000 LP");
+    }
+
+    private static void SearchAfterPayment(bool negated)
+    {
+        Start(2, Kazejin, Sanga);
+        ClientCard prey = Move(Offer(Prey), Zone.Grave);
+        ClientCard water = Move(Offer(Suijin), Zone.Removed);
+        Menu();
+        Activate(prey, Prey * 16 + 1);
+        Choose(Action.Activate, 0, "Use Prey's graveyard search to complete the names");
+        Link(prey, Prey * 16 + 1);
+        Move(prey, Zone.Removed);
+        if (negated)
+        {
+            Link(Opponent(Ash, Zone.Grave));
+            duel.SolvingChainIndex = 2;
+            duel.NegatedChainIndexList.Add(1);
+            ai.OnChainSolved(2);
+            Resolve();
+            Menu();
+            Choose(Action.ToEndPhase, 0, "Stop after Ash when no summon is offered");
+            Check(bot.Banished.Contains(prey) && bot.Banished.Contains(water) && bot.Hand.Count == 2,
+                "No refunded banish cost or fictitious Suijin");
+            return;
+        }
+        duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.AddToHand, Offer(Sanga), Offer(Suijin), Offer(Kazejin), water) == water,
+            "Recover the missing banished Suijin when no Dark Guardian needs it");
+        Move(water, Zone.Hand);
+        Resolve();
+        Menu();
+        Special(Extra(Combined));
+        Choose(Action.SpSummon, 0, "The recovered piece makes Combined live");
+    }
+
+    private static void TankTarget()
+    {
+        Start(2, Tank);
+        Move(Offer(Wall), Zone.SpellZone, 5);
+        ClientCard tank = Move(Hand(Tank), Zone.MonsterZone);
+        ClientCard hidden = Opponent(0, Zone.MonsterZone);
+        ClientCard target = Opponent(Prisma, Zone.MonsterZone, 1);
+        Link(tank, Tank * 16 + 1);
+        // A later link has resolved. The first link owns the choice even though it is not the newest.
+        Link(Opponent(23434538, Zone.Grave)); // Maxx "C"
+        duel.SolvingChainIndex = 2;
+        ai.OnChainSolved(2);
+        duel.SolvingChainIndex = 1;
+        ClientCard wind = Offer(Kazejin);
+        Check(Pick(HintMsg.ToField, Offer(Sanga), Offer(Suijin), wind) == wind, "Tank owns its resolving link without a prior selection queue");
+        Move(wind, Zone.SpellZone, 2);
+        Check(ai.OnSelectYesNo(Tank * 16 + 2) && Pick(HintMsg.Destroy, hidden, target) == target,
+            "Take Tank's optional destruction against a visible threat without identifying the set monster");
+        Resolve();
+    }
+
+    private static void PaymentChoice()
+    {
+        Start(1, HeroLives, Kazejin, Sanga, Suijin, Ash);
+        Menu();
+        Activate(Hand(HeroLives));
+        Special(Extra(Combined));
+        Choose(Action.SpSummon, 0, "Keep 8000 LP when Combined is already live without an extender");
+        Start(2, HeroLives, Kazejin, Sanga, Suijin, Riryoku);
+        Menu();
+        Activate(Hand(HeroLives));
+        Special(Extra(Combined));
+        Choose(Action.Activate, 0, "Use the same LP cost when it enables a held Riryoku");
+        Start(1, HeroLives, Ash, Imperm, Imperm, Prey);
+        Menu();
+        Activate(Hand(HeroLives));
+        Choose(Action.ToEndPhase, 0, "Do not halve LP just for an isolated Prisma");
+    }
+
+    private static void CompetingLethal(bool battleAvailable)
+    {
+        Start(2);
+        bot.LifePoints = 4000;
+        ClientCard prisma = Move(Offer(Prisma), Zone.MonsterZone);
+        Update(prisma, Query.Alias, Kazejin);
+        Move(Offer(Kazejin), Zone.Grave);
+        Move(Offer(Sanga), Zone.SpellZone);
+        Move(Offer(Suijin), Zone.MonsterZone, 1);
+        if (!battleAvailable)
+        {
+            duel.Phase = DuelPhase.Main2;
+            ai.OnNewPhase();
+        }
+        Menu().CanBattlePhase = battleAvailable;
+        Special(Extra(Combined), Extra(WindWater), Extra(ThunderWind), Extra(WaterThunder));
+        Choose(Action.SpSummon, battleAvailable ? 2 : 0, battleAvailable
+            ? "Choose immediate Thunder and Wind lethal over bare Combined"
+            : "In Main Phase 2, prefer Combined over a battle line");
+    }
+
+    private static void AttackReduction(bool defense)
+    {
+        Start(2, Wall, Deployment);
+        ClientCard enemy = Opponent(89631139, Zone.MonsterZone);
+        if (defense) enemy.Position = (int)CardPosition.FaceUpDefence;
+        ClientCard wall = Move(Hand(Wall), Zone.SpellZone, 5);
+        Link(wall, Wall * 16 + 1);
+        duel.SolvingChainIndex = 1;
+        ClientCard water = Offer(Suijin), wind = Offer(Kazejin);
+        ClientCard first = Pick(HintMsg.ToField, Offer(Sanga), wind, water);
+        Check(first == (defense ? wind : water), defense
+            ? "Do not spend a name on ATK reduction against a defender"
+            : "Start with Suijin into a targetable 3000 ATK attacker");
+        Move(first, Zone.SpellZone);
+        Resolve();
+        Menu();
+        Activate(Hand(Deployment));
+        Choose(Action.Activate, 0, "Use Deployment for the second field name");
+        ClientCard spell = Move(Hand(Deployment), Zone.SpellZone, 1);
+        Link(spell);
+        duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.Confirm, Extra(WindWater), Extra(Combined)) == Extra(Combined), "Keep every named material available");
+        ClientCard thunder = Offer(Sanga);
+        water = Offer(Suijin);
+        ClientCard second = Pick(HintMsg.SpSummon, Offer(Kazejin), thunder, water);
+        Check(second == (defense ? water : thunder), "Select the complementary field name for the opposing position");
+        Move(second, Zone.MonsterZone);
+        Resolve();
+        Move(spell, Zone.Grave);
+        ClientCard fusion = Extra(defense ? WindWater : WaterThunder);
+        Menu();
+        Special(fusion);
+        Choose(Action.SpSummon, 0, "Use the appropriate offered pair");
+        Materials(HintMsg.FusionMaterial, new[] { first, second }, first, second);
+        if (defense) return;
+        Move(first, Zone.Removed);
+        Move(second, Zone.Removed);
+        Move(fusion, Zone.MonsterZone);
+        Menu();
+        Activate(fusion, WaterThunder * 16);
+        Choose(Action.Activate, 0, "Activate Water and Thunder to clear the attacker");
+        Link(fusion, WaterThunder * 16);
+        Check(Pick(HintMsg.Target, enemy) == enemy, "Target the offered 3000 ATK attacker");
+        Resolve();
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -437,6 +674,16 @@ internal static class GateGuardianChecks
             Placement();
             Interaction();
             DarkElementRecovery();
+            TankTarget();
+            SearchAfterPayment(false);
+            SearchAfterPayment(true);
+            HeroOpening(2);
+            PaymentChoice();
+            HeroOpening(1);
+            CompetingLethal(true);
+            CompetingLethal(false);
+            AttackReduction(true);
+            AttackReduction(false);
             Console.WriteLine("Passed {0} GateGuardian checks.", checks);
             return 0;
         }
