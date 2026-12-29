@@ -597,14 +597,23 @@ namespace WindBot.Game.AI.Decks
                 !DefaultCheckWhetherCardIsNegated(c) && (c.Attribute & attribute) != 0);
         }
 
+        private bool LiveSpellLock(int id)
+        {
+            return Enemy.SpellZone.Concat(Bot.SpellZone).Any(c => c != null && c.IsFaceup() &&
+                c.IsCode(id) && !DefaultCheckWhetherCardIsNegated(c));
+        }
+
         private bool CanDodgeWithFallen()
         {
-            if (_fallenActivated || !CanSendExtraCost() || ProtectedByEnemyMudragon((int)CardAttribute.Light))
+            if (_fallenActivated || !CanSendExtraCost() || ProtectedByEnemyMudragon((int)CardAttribute.Light) ||
+                LiveSpellLock(_CardId.ImperialOrder))
                 return false;
             // Albion Sets directly from the Deck. Only an older Set can
             // answer on their turn, even if both copies are face-down.
-            return Bot.SpellZone.Any(c => c != null && c.IsFacedown() && c.IsCode(CardId.FallenVirtuous) &&
-                !_setThisTurn.Contains(c) && Usable(c)) || OwnTurn && Bot.GetSpellCountWithoutField() < 5 &&
+            if (Bot.SpellZone.Any(c => c != null && c.IsFacedown() && c.IsCode(CardId.FallenVirtuous) &&
+                !_setThisTurn.Contains(c) && Usable(c)))
+                return true;
+            return OwnTurn && Bot.GetSpellCountWithoutField() < 5 && !LiveSpellLock(_CardId.AntiSpellFragrance) &&
                 Bot.Hand.Any(c => c.IsCode(CardId.FallenVirtuous) && Usable(c));
         }
 

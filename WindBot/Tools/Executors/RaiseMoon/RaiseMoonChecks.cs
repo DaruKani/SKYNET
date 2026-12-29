@@ -1363,6 +1363,84 @@ internal static class RaiseMoonChecks
         }
     }
 
+    private static void FallenSpellLocks()
+    {
+        const int order = 61740673, fragrance = 58921041;
+        foreach (int id in new[] { order, fragrance, 0 })
+        foreach (bool disabled in id == 0 ? new[] { false } : new[] { false, true })
+        {
+            // The older Set predates Fragrance. A face-down opposing card
+            // has no known identity or active continuous effect.
+            string label = id + " disabled=" + disabled;
+            Open(Fallen);
+            SetSpellAt(bot.Hand.Single(), 1);
+            NextTurn();
+            var trap = EnemyFieldCard(id, CardLocation.SpellZone, 0);
+            if (disabled)
+                Disable(trap);
+            LapiAgainstBeasts("old Set under " + label, id != order || disabled, false);
+
+            Open(Fallen);
+            duel.Turn = 2;
+            trap = EnemyFieldCard(id, CardLocation.SpellZone, 0);
+            if (disabled)
+                Disable(trap);
+            Monster(7894706, 0, 1);
+            Monster(Carol, 0);
+            Monster(Lapi, 1);
+            bool protect = id != 0 && !disabled;
+            Check("Hand Fallen needs an open spell window " + label, Summon(Bets) == protect);
+            ai.CleanSelectMaterials();
+            var main = Idle();
+            main.SpecialSummonableCards.Add(Extra(Jackpot));
+            Extra(Bets).ActionIndex[1] = 1;
+            main.SpecialSummonableCards.Add(Extra(Bets));
+            Planned("Plan the Rank 7 under " + label, MainPhaseAction.MainAction.SpSummon, protect ? 1 : 0);
+        }
+
+        // Exercise the real pre-activation filter. Order negates a spell
+        // only after it resolves. Fallen can destroy Order on a higher link.
+        foreach (string state in new[] { "active", "disabled", "activating", "targeted disable" })
+        {
+            Open(Fallen);
+            var fallen = bot.Hand.Single();
+            SetSpellAt(fallen, 0);
+            NextTurn();
+            var trap = EnemyFieldCard(order, CardLocation.SpellZone, 0);
+            if (state == "disabled")
+                Disable(trap);
+            if (state == "activating")
+                Link(trap, null);
+            if (state == "targeted disable")
+            {
+                var jackpot = Monster(Jackpot, 0);
+                jackpot.RawOverlays.AddRange(new[] { Carol, Lapi });
+                var boss = Monster(7894706, 0, 1);
+                Link(jackpot, 1);
+                jackpot.RawOverlays.RemoveAt(0);
+                bot.Graveyard.Add(Card(Carol, CardLocation.Grave));
+                Link(boss, 0);
+                duel.CurrentChainInfo[1].Targets.Add(jackpot);
+                duel.ChainTargets.Add(jackpot);
+            }
+            else if (state != "activating")
+                Monster(BlueEyes, 0, 1);
+            bool usable = state == "disabled" || state == "activating";
+            int reply = ai.OnSelectChain(new[] { fallen }, new[] { 0 }, new[] { false }, 0);
+            Check("Respect the actual Imperial Order window " + state,
+                reply == (usable ? 0 : -1) && (usable || !ai.HaveSelectedCards() && bot.HasInExtra(Albion)));
+            if (state == "activating")
+            {
+                fallen.Position = (int)CardPosition.FaceUpAttack;
+                Link(fallen, null);
+                Check("Pay for the higher link", Pick(HintMsg.ToGrave, Extra(Albion), Extra(Ecclesia)) == Extra(Albion));
+                Dump(Albion);
+                Check("Destroy Order before it resolves", Pick(HintMsg.Destroy, trap) == trap);
+            }
+            Finish();
+        }
+    }
+
     private static void FallenLine()
     {
         Start();
@@ -3630,6 +3708,7 @@ internal static class RaiseMoonChecks
         FallenOath();
         FallenAgainstBeasts();
         MudragonAndFallen();
+        FallenSpellLocks();
         GraveRecovery();
         MatchDecisions();
         PlannerDecisions();
