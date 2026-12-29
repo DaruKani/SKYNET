@@ -80,6 +80,7 @@ namespace WindBot.Game.AI.Decks
         private bool seyfertUsed, cloudUsed, cloudSummoned, lubellionUsed, spiralUsed, spiralLevels, primalSummoned;
         private bool locked, dragSearch, lubellionSummoned;
         private ClientCard giftedPrimal;
+        private bool opposingSummonChain;
         private readonly HashSet<int> usedBystials = new HashSet<int>();
 
         private void CheckList()
@@ -864,6 +865,7 @@ namespace WindBot.Game.AI.Decks
             seyfertUsed = cloudUsed = cloudSummoned = lubellionUsed = spiralUsed = spiralLevels = primalSummoned = false;
             locked = dragSearch = lubellionSummoned = false;
             usedBystials.Clear();
+            opposingSummonChain = false;
             giftedPrimal = null;
             _normalSpent = _infinityUsed = _seventhActivated = _primalSearchUsed = _overlayUsed = _magnamhutPending = false;
             _seventhKeep = 0;
@@ -893,6 +895,10 @@ namespace WindBot.Game.AI.Decks
         public override void OnChaining(int player, ClientCard card)
         {
             base.OnChaining(player, card);
+            // GameBehavior clears LastSummonPlayer after the first link, before
+            // Regained can be offered alongside other triggers for that summon.
+            if (Duel.CurrentChain.Count == 0)
+                opposingSummonChain = SawOpposingSummon();
             if (player != 0 || card == null)
                 return;
             if (card.IsCode(CardId.Seventh))
@@ -937,6 +943,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnChainEnd()
         {
             base.OnChainEnd();
+            opposingSummonChain = false;
             RetireMenu();
             _seventhKeep = 0;
         }
@@ -1177,17 +1184,25 @@ namespace WindBot.Game.AI.Decks
                 && (!Hand(CardId.Infinity) || _infinityUsed) && Ready() && DefaultCheckWhetherBotCanSearch();
         }
 
+        private bool SawOpposingSummon()
+        {
+            return Duel.LastSummonPlayer == 1 && Duel.LastSummonedCards.Any(c => c != null
+                && c.Controller == 1 && c.Location == CardLocation.MonsterZone && c != giftedPrimal);
+        }
+
         private bool RegainedEffect()
         {
             if (!Ready())
                 return false;
             if (Card.Location == CardLocation.Hand || Card.IsFacedown())
                 return !Field(CardId.Regained);
-            // Droll rules out the recycle trigger. A generic offer after the
-            // opponent summons can still revive a Bystial from our graveyard.
+            // Droll rules out recycling. A generic trigger (221) becomes -1 in
+            // the yes/no prompt or 0 in a chain menu with a timing mask.
             bool canDraw = DefaultCheckWhetherBotCanDraw();
-            if (Effect(1) || UnlabelledTrigger() && !canDraw && Duel.LastSummonPlayer == 1
-                && Duel.LastSummonedCards.Any(c => c != null && c.Controller == 1 && c.Location == CardLocation.MonsterZone))
+            bool genericRevival = !canDraw && Card.Location == CardLocation.SpellZone && Card.IsFaceup()
+                && (UnlabelledTrigger() || ActivateDescription == 0 && CurrentTiming != -1)
+                && (opposingSummonChain || SawOpposingSummon());
+            if (Effect(1) || genericRevival)
                 return Bot.MonsterZone.Take(5).Any(c => c == null) && Bot.Graveyard.Any(c => Minor(c.Id));
             return (Effect(0) || UnlabelledTrigger()) && canDraw && Bot.Deck.Count > 1;
         }

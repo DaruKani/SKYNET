@@ -810,6 +810,79 @@ internal static class TachyonChecks
         }
     }
 
+    private static void RegainedAfterEarlierTrigger()
+    {
+        Start(2, Regained, Magnamhut, Druiswurm);
+        duel.Player = 1;
+        var regained = bot.Hand[0];
+        var mag = bot.Hand[1];
+        var druis = bot.Hand[2];
+        Move(regained, CardLocation.SpellZone);
+        Move(mag, CardLocation.Grave);
+        Move(druis, CardLocation.Grave);
+        ResolveDroll();
+        Check(!ai.OnSelectEffectYn(regained, -1), "No generic revival under Droll without a summon");
+
+        var opposingMag = Make(Magnamhut, CardLocation.MonsterZone, 1);
+        duel.Fields[1].MonsterZone[0] = opposingMag;
+        duel.Fields[1].Graveyard.Add(Make(Lubellion, CardLocation.Grave, 1));
+        duel.LastSummonedCards.Add(opposingMag);
+        duel.LastSummonPlayer = 1;
+        Link(opposingMag, 0, false);
+        // GameBehavior.OnChaining resets this *after* notifying the executor.
+        duel.LastSummonPlayer = -1;
+        Check(!ai.OnSelectEffectYn(regained, Regained * 16),
+            "An earlier summon trigger does not unlock the Regained draw under Droll");
+        Check(ai.OnSelectEffectYn(regained, -1) && !ai.HaveSelectedCards(),
+            "Revive under Droll after the opposing Magnamhut takes the first link");
+        // The same wire trigger (221) is normalized to 0 in SelectChain,
+        // where the engine supplies a timing mask. An idle offer has none.
+        Check(ai.OnSelectChain(new[] { regained }, new[] { 0 }, new[] { false }, 0) == 0,
+            "Regained also accepts the chain prompt for the same opposing summon");
+        Check(ai.OnSelectChain(new[] { regained }, new[] { Regained * 16 }, new[] { false }, 0) == -1
+            && ai.OnSelectChain(new[] { regained }, new[] { 0 }, new[] { false }) == -1,
+            "Reject the explicit draw and a zero description without chain timing");
+        Link(regained, Regained * 16 + 1, false);
+        Check(ai.OnSelectCard(new[] { druis, mag }, 1, 1, HintMsg.SpSummon, false).Single() == mag,
+            "The second link targets our own Magnamhut");
+        Target(mag);
+        duel.SolvingChainIndex = 2;
+        Move(mag, CardLocation.MonsterZone);
+        ai.OnChainSolved(2);
+        EndLink();
+        // Probe stale context with a spare valid target and the old public
+        // summon still in LastSummonedCards. No second activation is assumed.
+        Check(!ai.OnSelectEffectYn(regained, -1), "Forget the earlier summon at chain end");
+        duel.LastSummonedCards.Clear();
+        duel.LastSummonedCards.Add(mag);
+        duel.LastSummonPlayer = 0;
+        Check(!ai.OnSelectEffectYn(regained, -1)
+            && ai.OnSelectChain(new[] { regained }, new[] { 0 }, new[] { false }, 0) == -1,
+            "Our own summon does not enable Regained");
+
+        Start(1, Regained, Magnamhut, Primal);
+        regained = bot.Hand[0];
+        Move(regained, CardLocation.SpellZone);
+        Move(bot.Hand[0], CardLocation.Grave);
+        Move(bot.ExtraDeck.First(c => c.Id == Tachyon), CardLocation.MonsterZone);
+        ResolveDroll();
+        var gift = bot.Hand.Single();
+        duel.RemoveCard(CardLocation.Hand, gift, 0, gift.Sequence);
+        duel.AddCard(CardLocation.MonsterZone, gift, 1, 1, (int)CardPosition.FaceUpAttack, Primal);
+        ai.OnMove(gift, 0, (int)CardLocation.Hand, 1, (int)CardLocation.MonsterZone);
+        duel.LastSummonedCards.Add(gift);
+        duel.LastSummonPlayer = 1;
+        Check(!ai.OnSelectEffectYn(regained, -1), "We summoned the gifted Primal despite its opposing controller");
+        Monster(1, Neo);
+        Monster(2, Harbinger);
+        Monster(3, Draglubion);
+        Monster(4, Spiral);
+        duel.LastSummonedCards.Clear();
+        duel.Fields[1].MonsterZone[0] = Make(Baldrake, CardLocation.MonsterZone, 1);
+        duel.LastSummonedCards.Add(duel.Fields[1].MonsterZone[0]);
+        Check(!ai.OnSelectEffectYn(regained, -1), "An opposing summon cannot open a sixth main zone");
+    }
+
     private static void MagnamhutAfterDroll()
     {
         // Droll stops Deck adds. Magnamhut can still take a Dragon from our
@@ -1429,6 +1502,7 @@ internal static class TachyonChecks
         ThirdBystial(3, Veiler);
         RegainedAfterDroll();
         MagnamhutAfterDroll();
+        RegainedAfterEarlierTrigger();
         InterruptedMenu();
         CloudResources();
         CloudBridge();
