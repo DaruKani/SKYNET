@@ -2747,18 +2747,20 @@ internal static class GemKnightChecks
         }
     }
 
-    private static void LowLifeDispersion(int opponent, int target, string state, bool bounced = false, bool shuffled = false)
+    private static void LowLifeDispersion(int opponent, int target, string state, bool bounced = false,
+        bool shuffled = false, int partnerId = C.Lazuli)
     {
         var f = new Fixture();
         f.GoSecond(opponent);
         f.Bot.LifePoints = 1000;
         var nep = f.Add(C.Nepyrim, CardLocation.MonsterZone, 1);
-        var spare = f.Hand(state == "duplicate" ? C.Nepyrim : C.Lazuli);
+        var spare = f.Hand(state == "duplicate" ? C.Nepyrim : partnerId);
+        bool nativeHand = shuffled || partnerId == C.Garnet;
         var light = f.Hand(state == "extra normal" ? C.Crystal : C.EffectVeiler);
-        f.Hand(shuffled ? C.EffectVeiler : C.AshBlossomJoyousSpring);
+        f.Hand(nativeHand ? C.EffectVeiler : C.AshBlossomJoyousSpring);
         var slot = f.Hand(C.InfiniteImpermanence);
         f.Hand(C.InfiniteImpermanence);
-        if (shuffled)
+        if (nativeHand)
         {
             f.Enemy.LifePoints = 1000;
             f.Enemy.SpellZone[0] = Card(0, CardLocation.SpellZone, 1);
@@ -2836,7 +2838,7 @@ internal static class GemKnightChecks
         if (state == "reverse") offers.Reverse();
         Check(f.AI.OnSelectCard(offers, 1, 1, HintMsg.SpSummon, false).Single() == f.Extra(target),
             "Choose " + f.Extra(target).Name + " against " + f.Enemy.MonsterZone[0].Name + ", " + state);
-        if (state == "extra normal" || state == "small") return;
+        if (state == "extra normal" || state == "small" || state == "too high") return;
         var options = bounced || state == "duplicate" ? new[] { spare, nep } :
             new[] { removed ? light : target == C.Rose ? spare : nep };
         if (bounced && state == "reverse") Array.Reverse(options);
@@ -2847,13 +2849,29 @@ internal static class GemKnightChecks
         Check(first != second && new[] { first, second }.Contains(partner) && new[] { first, second }.Contains(spare) &&
             f.Bot.LifePoints == 1000 && !f.AI.HaveSelectedCards(),
             "Use the two remaining offered instances with no LP payment or stale selection");
-        if (!bounced) return;
+        if (!bounced && partnerId != C.Garnet) return;
         f.Pay(first, CardLocation.Grave);
         f.Pay(second, CardLocation.Grave);
         var fusion = f.Add(target, CardLocation.MonsterZone, 1);
         f.AI.OnMove(fusion, 0, (int)CardLocation.Extra, 0, (int)CardLocation.MonsterZone);
         f.Pay(held, CardLocation.Grave);
         f.End(false, 1);
+        if (!bounced)
+        {
+            // Nepyrim left the field, so the GY revival is not offered.
+            Check(nep.LastLocation == CardLocation.MonsterZone && spare.LastLocation == CardLocation.Hand &&
+                f.Bot.Hand.Count(c => c.Id == C.EffectVeiler) == 2, "Fuse the field Fairy with the held Garnet");
+            f.Duel.Phase = DuelPhase.BattleStep;
+            f.AI.OnNewPhase();
+            var step = f.Duel.BattlePhase;
+            step.CanMainPhaseTwo = true;
+            step.AttackableCards.Add(fusion);
+            var blocker = f.Enemy.MonsterZone[0];
+            Check(f.AI.OnSelectBattleCmd(step).Action == BattlePhaseAction.BattleAction.Attack &&
+                f.AI.OnSelectCard(new[] { blocker }, 1, 1, HintMsg.AttackTarget, true).Single() == blocker &&
+                fusion.Attack - blocker.Attack == 200, "Lady clears 2500 ATK without a revival");
+            return;
+        }
         if (shuffled)
         {
             Check(Read<ChainInfo>(f, "_returnedNepyrim") == null, "Discard the return record at chain end");
@@ -3003,6 +3021,20 @@ internal static class GemKnightChecks
             LowLifeDispersion(65957473, C.Zirconia, state, true, true);
     }
 
+    private static void GarnetDispersion(bool bounced)
+    {
+        // Garnet is a Pyro. Nepyrim supplies the Fairy for Lady, but
+        // neither monster supplies the Rock needed for Zirconia.
+        LowLifeDispersion(69247929, C.Seraphinite, "small", bounced, bounced, C.Garnet);
+        LowLifeDispersion(65957473, C.Seraphinite, "too high", bounced, bounced, C.Garnet);
+        LowLifeDispersion(32626733, C.Seraphinite, "too high", bounced, bounced, C.Garnet);
+        LowLifeDispersion(46986414, C.Rose, "live", bounced, bounced, C.Garnet);
+        LowLifeDispersion(70781052, C.Rose, "reverse", bounced, bounced, C.Garnet);
+    }
+
+    private static void GarnetWithFieldNepyrim() { GarnetDispersion(false); }
+    private static void GarnetAfterCompulsory() { GarnetDispersion(true); }
+
     private static void ReturnedNepyrimLady()
     {
         foreach (string state in new[] { "live", "reverse", "duplicate" })
@@ -3052,6 +3084,7 @@ internal static class GemKnightChecks
             SprindThroughDroll, CrystalPairGuards, QuartzAfterAsh,
             LowLifeLady, LowLifeZirconia, LowLifeSeraphinite, DrollAfterDrawEffect, DrawEffectReset,
             ReturnedNepyrimLady, ReturnedNepyrimZirconia, ShuffledNepyrimLady, ShuffledNepyrimZirconia, ZirconiaAfterRevival,
+            GarnetWithFieldNepyrim, GarnetAfterCompulsory,
             PhantomCost, DrollLock, PaidHollow, DispersionMode, BrilliantFirst, HollowNegate,
             SprindBounce, LittleKnight, RoseStart, QuartzResolution, PhantomResolution,
             TractWithLurrie, EngraverWithLurrie, ZoneAnnouncements, SeraphiniteNormal,

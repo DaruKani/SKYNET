@@ -1996,10 +1996,10 @@ namespace WindBot.Game.AI.Decks
             if (link == null || link.ActivatePlayer != 0 || !link.IsActivateCode(CardId.Dispersion) ||
                 link.ActivateLocation != CardLocation.SpellZone ||
                 Bot.LifePoints > 1000 || DefaultCheckWhetherBotCanSearch() || Grave(CardId.Fusion)) return null;
-            // Dispersion checks materials again at resolution. Nepyrim
-            // returned to hand can still fuse with Lazuli or a second copy.
+            // Nepyrim supplies Lady's Fairy on the field or after returning
+            // to hand. Only Lazuli supplies a Rock for Zirconia.
             var starters = Bot.Hand.Where(c => GemMonster(c.Id) || c.IsCode(CardId.Crystal, CardId.Lurrie, Crimson)).ToList();
-            if (starters.Any(c => !c.IsCode(CardId.Nepyrim, CardId.Lazuli))) return null;
+            if (starters.Any(c => !c.IsCode(CardId.Nepyrim, CardId.Lazuli, CardId.Garnet))) return null;
             bool onField = Bot.GetMonsterCount() == 1 && Field(CardId.Nepyrim) && starters.Count == 1;
             bool returned = link == _returnedNepyrim && Bot.GetMonsterCount() == 0 && starters.Count == 2 &&
                 starters.Any(c => c.Id == CardId.Nepyrim);
