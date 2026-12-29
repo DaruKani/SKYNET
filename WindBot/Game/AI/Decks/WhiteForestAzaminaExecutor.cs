@@ -89,8 +89,11 @@ namespace WindBot.Game.AI.Decks
                 ? Respond() : DefaultCheckWhetherBotCanSearch()));
             AddExecutor(ExecutorType.Activate, CardId.Sol, () => Ready() && (Duel.Phase == DuelPhase.Standby || EnemyBoard()));
             AddExecutor(ExecutorType.Activate, CardId.Mu, CanSearch);
+            // Dragoon cannot negate an earlier link and Nibiru tributes it
+            // on resolution. Gaze can still use Magician in the graveyard.
             AddExecutor(ExecutorType.Activate, CardId.Gaze, () => Ready() && !_darkLocked && !Field(CardId.Dragoon) &&
-                (Duel.Player == 1 || Duel.Turn > 1 && EnemyBoard() && !Backrow(CardId.Deception)));
+                (Duel.Player == 1 || Duel.Turn > 1 && EnemyBoard() && !Backrow(CardId.Deception))
+                && !Enumerable.Range(1, Duel.CurrentChainInfo.Count).Any(LiveNibiru));
             AddExecutor(ExecutorType.Activate, CardId.Magician, () => CanSearch() && Bot.HasInDeck(CardId.Gaze));
             AddExecutor(ExecutorType.SpSummon, CardId.Magician, SummonMagician);
             AddExecutor(ExecutorType.Activate, CardId.BlackWitch, () => Ready() &&

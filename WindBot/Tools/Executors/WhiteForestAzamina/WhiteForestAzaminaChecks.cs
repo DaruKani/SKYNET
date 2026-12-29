@@ -1085,6 +1085,72 @@ internal static class WhiteForestAzaminaChecks
         }
     }
 
+    private static void GazeAfterNibiru()
+    {
+        foreach (bool negated in new[] { false, true })
+        {
+            // Silvy and Azamina Elzette, Black Witch into Magician, then Hallowed for Mu.
+            Start(Silvy, AzaminaElzette, Mu);
+            duel.Turn = 2;
+            DrawHand(Gaze, InfiniteImpermanence, AshBlossomJoyousSpring, AshBlossomJoyousSpring);
+            var gaze = bot.Hand[0];
+            var magician = bot.ExtraDeck.Single(c => c.Id == Magician);
+            bot.ExtraDeck.Remove(magician);
+            bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == Mu));
+            magician.Location = CardLocation.Grave;
+            bot.Graveyard.Add(magician);
+            bot.Banished.Add(Card(BlackWitch, CardLocation.Removed));
+            foreach (int id in new[] { Tales, Wanted, AshBlossomJoyousSpring, Deception, Hallowed })
+                bot.Graveyard.Add(Card(id, CardLocation.Grave));
+            var enemy = duel.Fields[1];
+            var unknown = enemy.SpellZone[0] = Card(0, CardLocation.SpellZone, 1);
+            unknown.Position = (int)CardPosition.FaceDownDefence;
+            var nibiru = Card(27204311, CardLocation.Hand, 1);
+            Chain(bot.MonsterZone[2], 0);
+            Chain(nibiru, 0);
+            if (negated)
+            {
+                // Isolate the protocol flag independently of the host's response timing.
+                duel.NegatedChainIndexList.Add(2);
+                Check(Accept(gaze, 0), "a known negated Nibiru cannot threaten Dragoon");
+                continue;
+            }
+            Check(!Accept(gaze, 0) && !ai.HaveSelectedCards(), "hold Gaze until Nibiru has finished tributing");
+            Chain(Card(MaxxC, CardLocation.Grave, 1), 0);
+            Check(!Accept(gaze, 0) && !ai.HaveSelectedCards(), "an intervening link leaves Nibiru pending");
+            duel.SolvingChainIndex = 3;
+            ai.OnChainSolved(3);
+            duel.SolvingChainIndex = 2;
+            for (int zone = 0; zone < 3; zone++)
+            {
+                var body = bot.MonsterZone[zone];
+                body.Location = CardLocation.Grave;
+                bot.Graveyard.Add(body);
+                bot.MonsterZone[zone] = null;
+            }
+            nibiru.Location = CardLocation.MonsterZone;
+            enemy.MonsterZone[0] = nibiru;
+            bot.MonsterZone[0] = Card(27204312, CardLocation.MonsterZone);
+            ai.OnChainSolved(2);
+            duel.SolvingChainIndex = 1;
+            var reward = Select(HintMsg.AddToHand, 1, 1, Card(Morrian, CardLocation.Deck)).Single();
+            reward.Location = CardLocation.Hand;
+            bot.Hand.Add(reward);
+            Finish();
+            Check(Accept(gaze, 0), "Gaze is available again immediately after Nibiru resolves");
+            bot.Hand.Remove(gaze);
+            gaze.Location = CardLocation.SpellZone;
+            Chain(bot.SpellZone[0] = gaze, 0);
+            Check(Select(HintMsg.ToDeck, 1, 1, magician).Single() == magician,
+                "target the surviving Magician at activation");
+            duel.SolvingChainIndex = 1;
+            var dragoon = bot.ExtraDeck.Single(c => c.Id == Dragoon);
+            Check(Select(HintMsg.SpSummon, 1, 1, dragoon).Single() == dragoon && !ai.HaveSelectedCards(),
+                "select the stock Dragoon after the tribute window");
+            Finish();
+        }
+    }
+
     private static void EarlyNibiru()
     {
         Start(Diabell);
@@ -1494,6 +1560,7 @@ internal static class WhiteForestAzaminaChecks
             FiliaSource();
             SimultaneousTriggers();
             QueenIntoNibiru();
+            GazeAfterNibiru();
             EarlyNibiru();
             DragoonPayment();
             TargetedWanted();
