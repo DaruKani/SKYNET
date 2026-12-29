@@ -150,7 +150,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Sorath, SorathEffect);
             AddExecutor(ExecutorType.SpSummon, CardId.Chorozo, () => Field(CardId.Sorath) && UseBody(CardId.Gardna, CardId.Aleister));
             AddExecutor(ExecutorType.SpSummon, CardId.Baronne, () => Synchro(10, CardId.Chorozo, CardId.Sorath));
-            AddExecutor(ExecutorType.Activate, CardId.Omega, () => Card.Location != CardLocation.MonsterZone || Enemy.GetMonsterCount() > 0);
+            AddExecutor(ExecutorType.Activate, CardId.Omega, OmegaEffect);
             AddExecutor(ExecutorType.Activate, CardId.Reminiscent, ReminiscentEffect);
             AddExecutor(ExecutorType.Summon, CardId.Reminiscent);
             AddExecutor(ExecutorType.Activate, CardId.Virakam, VirakamEffect);
@@ -424,9 +424,14 @@ namespace WindBot.Game.AI.Decks
                 Enemy.HasInSpellZone(_CardId.ImperialIronWall, true, true);
         }
 
-        private Position ReadPosition()
+        private bool GraveLocked()
         {
             const int necrovalley = 47355498;
+            return Enemy.HasInSpellZone(necrovalley, true, true) || Bot.HasInSpellZone(necrovalley, true, true);
+        }
+
+        private Position ReadPosition()
+        {
             Position p = new Position
             {
                 Normal = !_normalUsed, Search = DefaultCheckWhetherBotCanSearch(), NoBanish = CannotBanish(),
@@ -434,7 +439,7 @@ namespace WindBot.Game.AI.Decks
                 AlmirajReady = Bot.GetFaceupMonsters().Any(c => c.Id == CardId.Aleister && !c.IsSpecialSummoned &&
                     c.GetAttackPower() <= 1000 && (c == _normalAleister || Duel.MainPhase.SpecialSummonableCards
                         .Any(extra => extra.Controller == 0 && extra.Id == CardId.Almiraj && extra.Location == CardLocation.Extra))),
-                NoGrave = Enemy.HasInSpellZone(necrovalley, true, true) || Bot.HasInSpellZone(necrovalley, true, true),
+                NoGrave = GraveLocked(),
                 Redirect = DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone),
                 RedirectHand = DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand),
                 RedirectSpell = DefaultCheckWhetherBotWillBeBanished(CardType.Spell, CardLocation.SpellZone),
@@ -1490,6 +1495,45 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool SaveBaronneForOmega(ClientCard target)
+        {
+            // Let Omega remove a lone threat that cannot stop Sorath. Keep
+            // Baronne's destruction for the Reminiscent summon on both routes.
+            if (Enemy.GetMonsterCount() != 1 || target.Location != CardLocation.MonsterZone ||
+                !target.IsFaceup() || target.IsShouldNotBeTarget() || target.IsShouldNotBeMonsterTarget()) return false;
+            bool spent = target.Id == CardId.Chixiao && (_chixiaoUsed || DefaultCheckWhetherCardIsNegated(target));
+            if (!spent && target.Id != _CardId.DiabellzeOfTheOriginalSin) return false;
+            if (Duel.Player != 0 || Duel.MainPhase == null || Duel.CurrentChain.Count != 0 || DrawTax() ||
+                CannotBanish() || GraveLocked() || !Grave(CardId.Aleister) || !Bot.HasInExtra(CardId.Omega) ||
+                !Bot.HasInDeck(CardId.Reminiscent) || !Hand(CardId.Sword) && !Searchable(CardId.Sword) ||
+                DefaultCheckWhetherCardIdIsNegated(CardId.Sorath) || DefaultCheckWhetherCardIdIsNegated(CardId.Omega) ||
+                !Bot.Graveyard.Any(c => c.Id != CardId.Sorath && c.IsExtraCard())) return false;
+            return new Offers(Duel.MainPhase, BlockedInvocation).Accepts(
+                new Move(CardId.Sorath, CardLocation.Grave, ExecutorType.Activate, 1));
+        }
+
+        private bool OmegaEffect()
+        {
+            if (Card.Location != CardLocation.MonsterZone) return true;
+            if (Enemy.GetMonsterCount() == 0) return false;
+            if (!Field(CardId.Baronne) || Enemy.GetMonsterCount() != 1) return true;
+            var target = Enemy.GetFaceupMonsters().FirstOrDefault(c =>
+                c.IsCode(CardId.Chixiao, _CardId.DiabellzeOfTheOriginalSin));
+            if (target == null) return true;
+            if (!Ready() || CannotBanish() || GraveLocked() || target.IsShouldNotBeTarget() ||
+                target.IsShouldNotBeMonsterTarget()) return false;
+
+            // Both prompts are targets. Preserve Gardna for Mechaba on the
+            // Oceanus route, or Chorozo as a third Fusion for Aeon.
+            int keep = OceanusPlan() ? CardId.Gardna : CardId.Chorozo;
+            var grave = Bot.Graveyard.Where(c => c.IsExtraCard()).OrderBy(c => c.Id == keep)
+                .ThenBy(c => c.IsCode(CardId.Gardna, CardId.Chorozo)).ToList();
+            if (grave.Count == 0) return false;
+            AI.SelectCard(grave);
+            AI.SelectNextCard(target);
+            return true;
+        }
+
         private bool BaronneEffect()
         {
             if (!Ready()) return false;
@@ -1497,11 +1541,19 @@ namespace WindBot.Game.AI.Decks
             if (ActivateDescription != Util.GetStringId(CardId.Baronne, 0)) return false;
             if (Field(CardId.Omega) && Bot.HasInDeck(CardId.Reminiscent))
             {
-                AI.SelectCard(CardId.Omega);
+                // If Omega's removal failed, a held Sword cannot be activated
+                // the turn Diabellze forces this Quick-Play Spell to be set.
+                var lockCard = Enemy.GetFaceupMonsters().FirstOrDefault(c =>
+                    c.Id == _CardId.DiabellzeOfTheOriginalSin && !DefaultCheckWhetherCardIsNegated(c) &&
+                    !c.IsShouldNotBeTarget() && !c.IsShouldNotBeMonsterTarget());
+                if (lockCard != null && Hand(CardId.Sword) && !_uses.Contains(CardId.Sword * 16) &&
+                    !DefaultSpellMustSetFirst() && !DefaultCheckAllAvailableSpellColumnNegated())
+                    AI.SelectCard(lockCard);
+                else AI.SelectCard(CardId.Omega);
                 return true;
             }
             ClientCard target = Util.GetBestEnemyCard();
-            if (target == null) return false;
+            if (target == null || SaveBaronneForOmega(target)) return false;
             AI.SelectCard(target);
             return true;
         }

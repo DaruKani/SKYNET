@@ -176,9 +176,9 @@ internal static class InvokedChecks
             Duel.SolvingChainIndex = solving ? Duel.CurrentChain.Count : 0;
         }
 
-        internal void End(bool negated)
+        internal void End(bool negated, int index = 0)
         {
-            int index = Duel.CurrentChain.Count;
+            if (index == 0) index = Duel.CurrentChain.Count;
             Duel.SolvingChainIndex = index;
             if (negated) Duel.NegatedChainIndexList.Add(index);
             AI.OnChainSolved(index);
@@ -1283,6 +1283,135 @@ internal static class InvokedChecks
         }
     }
 
+    private static void OmegaRoute(int enemyId, bool oceanus, bool reverse, bool negated)
+    {
+        var f = ColumnTurn(2);
+        var enemy = f.Threat(enemyId);
+        var aleister = f.Add(C.Aleister, CardLocation.MonsterZone, 2);
+        NormalSummon(f, aleister);
+        if (enemyId == Chixiao)
+        {
+            f.Link(aleister, C.Aleister * 16 + 1, false);
+            f.Enemy.Banished.Add(Fixture.OpponentCard(20001443, CardLocation.Removed));
+            f.Link(enemy, Chixiao * 16 + 1, true);
+            f.Duel.CurrentChainInfo.Last().Targets.Add(aleister);
+            f.AI.OnChainSolved(2);
+            f.End(true, 1);
+        }
+        // Resume at step 11. The drawn Invocation has recycled, even if the search failed.
+        f.Pay(aleister, CardLocation.Grave);
+        f.Add(C.Almiraj, CardLocation.Removed);
+        var sorath = f.Add(C.Sorath, CardLocation.Grave);
+        var gardna = f.Add(C.Gardna, CardLocation.Grave);
+        var chorozo = f.Add(C.Chorozo, CardLocation.Grave);
+        var baronne = f.Add(C.Baronne, CardLocation.MonsterZone, 1);
+        f.Hand(C.EffectVeiler);
+        f.Hand(C.InfiniteImpermanence);
+        f.Hand(C.AshBlossomJoyousSpring);
+        f.Hand(negated ? C.Sword : oceanus ? C.Law : C.CalledByTheGrave);
+        var menu = new MainPhase { CanBattlePhase = true };
+        if (reverse) Fixture.Offer(menu, sorath, C.Sorath * 16 + 1);
+        Fixture.Offer(menu, baronne, C.Baronne * 16);
+        if (!reverse) Fixture.Offer(menu, sorath, C.Sorath * 16 + 1);
+        Check(f.Select(menu) == sorath, "Save Baronne for Omega against " + enemy.Name);
+        f.Link(sorath, C.Sorath * 16 + 1, true);
+        var omega = f.Extra(C.Omega);
+        var offers = new[] { f.Extra(C.Augoeides), f.Extra(C.Mechaba), omega, f.Extra(C.Baybarron), f.Extra(C.Aeon) };
+        if (reverse) Array.Reverse(offers);
+        Check(f.AI.OnSelectCard(offers, 1, 1, HintMsg.SpSummon, false).Single() == omega &&
+            f.AI.OnSelectCard(new[] { aleister }, 1, 1, HintMsg.FusionMaterial, false).Single() == aleister,
+            "Choose Omega over Augoeides and pair the mandatory Sorath with Aleister");
+        f.Pay(sorath, CardLocation.Removed);
+        f.Pay(aleister, CardLocation.Removed);
+        f.Add(C.Omega, CardLocation.MonsterZone, 2);
+        f.End(false);
+        Check(f.AI.OnSelectEffectYn(omega, C.Omega * 16), "Accept Omega's two-target banish");
+        var graves = reverse ? new[] { gardna, chorozo } : new[] { chorozo, gardna };
+        var field = reverse ? new[] { enemy, omega, baronne } : new[] { baronne, omega, enemy };
+        var own = f.AI.OnSelectCard(graves, 1, 1, HintMsg.Remove, false).Single();
+        Check(own == (oceanus ? chorozo : gardna) &&
+            f.AI.OnSelectCard(field, 1, 1, HintMsg.Remove, false).Single() == enemy && !f.AI.HaveSelectedCards(),
+            oceanus ? "Target Chorozo then the threat, saving Gardna for Mechaba" :
+                "Target Gardna then the threat, saving Chorozo for Aeon");
+        f.Link(omega, C.Omega * 16, true);
+        f.Duel.CurrentChainInfo.Last().Targets.Add(own);
+        f.Duel.CurrentChainInfo.Last().Targets.Add(enemy);
+        if (!negated)
+        {
+            f.Pay(own, CardLocation.Removed);
+            f.Enemy.MonsterZone[enemy.Sequence] = null;
+            enemy.Location = CardLocation.Removed;
+            f.Enemy.Banished.Add(enemy);
+            f.AI.OnMove(enemy, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Removed);
+        }
+        f.End(negated);
+        Check(f.Select(Activate(baronne, C.Baronne * 16)) == baronne, "Use the reserved Baronne destruction");
+        if (negated)
+        {
+            Check(f.Bot.Graveyard.Contains(own) &&
+                f.AI.OnSelectCard(field, 1, 1, HintMsg.Destroy, false).Single() == enemy,
+                "Negated Omega pays no material and Baronne must clear Diabellze for the held Sword");
+            return;
+        }
+        Check(f.AI.OnSelectCard(new[] { baronne, omega }, 1, 1, HintMsg.Destroy, false).Single() == omega,
+            "Destroy the Fusion Summoned Omega after clearing the opponent's monster");
+        f.Link(baronne, C.Baronne * 16, true);
+        f.Duel.CurrentChainInfo.Last().Targets.Add(omega);
+        f.Pay(omega, CardLocation.Grave);
+        f.End(false);
+        Check(f.AI.OnSelectEffectYn(omega, C.Omega * 16 + 1), "Use Omega's destruction trigger");
+        f.Link(omega, C.Omega * 16 + 1, true);
+        var deck = new[] { C.Aleister, C.Reminiscent }.SelectMany(id => Enumerable.Range(0,
+            f.Bot.GetCardCountInDeck(id)).Select(i => Card(id, CardLocation.Deck, 0))).ToArray();
+        if (reverse) Array.Reverse(deck);
+        var summon = f.AI.OnSelectCard(deck, 1, 1, HintMsg.SpSummon, false).Single();
+        Check(deck.Contains(summon) && summon.Id == C.Reminiscent && !f.AI.OnSelectYesNo(C.Omega * 16 + 2),
+            "Take the offered Reminiscent and keep Omega in the graveyard");
+        f.End(false);
+    }
+
+    private static void SpentChixiao()
+    {
+        foreach (bool reverse in new[] { false, true })
+        {
+            OmegaRoute(Chixiao, false, reverse, false);
+            OmegaRoute(Chixiao, true, reverse, false);
+        }
+    }
+
+    private static void ClearDiabellze()
+    {
+        OmegaRoute(Diabellze, false, false, false);
+        OmegaRoute(Diabellze, true, true, false);
+        OmegaRoute(Diabellze, false, true, true);
+    }
+
+    private static void BaronneControl()
+    {
+        foreach (bool taxed in new[] { false, true })
+        {
+            var f = ColumnTurn(2);
+            var enemy = f.Threat(Diabellze);
+            var baronne = f.Add(C.Baronne, CardLocation.MonsterZone);
+            var menu = Activate(baronne, C.Baronne * 16);
+            if (taxed)
+            {
+                var tax = Fixture.OpponentCard(C.MaxxC, CardLocation.Hand);
+                f.Link(tax, C.MaxxC * 16, true);
+                tax.Location = CardLocation.Grave;
+                f.Enemy.Graveyard.Add(tax);
+                f.End(false);
+                f.Add(C.Aleister, CardLocation.Grave);
+                f.Add(C.Gardna, CardLocation.Grave);
+                f.Add(C.Chorozo, CardLocation.Grave);
+                Fixture.Offer(menu, f.Add(C.Sorath, CardLocation.Grave), C.Sorath * 16 + 1);
+            }
+            Check(f.Select(menu) == baronne &&
+                f.AI.OnSelectCard(new[] { baronne, enemy }, 1, 1, HintMsg.Destroy, false).Single() == enemy,
+                taxed ? "Use Baronne directly under Maxx C" : "Use Baronne when Sorath is not offered");
+        }
+    }
+
     private static void NoColumn()
     {
         foreach (var mode in new[] { "hand", "negated", "source left", "target left" })
@@ -1331,6 +1460,7 @@ internal static class InvokedChecks
             EmergencyChoices, InvocationAfterInfinity, HintedColumns, PlacementScope, RequiredSet, NoColumn,
             BlockedSet, NoSafeReplacement, BlockedActivation, InterruptedColumn, ReplacementInvocation,
             DiabellzeSorath, DiabellzeMechaba, ProtectAleister, SaveImpermanence,
+            SpentChixiao, ClearDiabellze, BaronneControl,
             SearchLock, MeltdownChoice, DuplicateStarter, MeltdownDroll, NormalPriority, PaidReminiscent,
             OceanusZones, AeonSelection, RaidjinTargets, LittleKnight, LittleKnightReplay,
             MechabaSend, MechabaNoCost, AleisterBattle, LawDodge, SpareInvocation,
