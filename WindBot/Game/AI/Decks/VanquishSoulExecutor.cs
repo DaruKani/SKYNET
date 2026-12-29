@@ -135,7 +135,7 @@ namespace WindBot.Game.AI.Decks
         private Plan choice;
         private Step expected;
         private bool normalSpent, usedRazen, usedMad, usedStart, usedStake, usedSue, usedRecruit;
-        private bool usedRock, usedPantera, usedJiao, usedJiaoSearch, usedBorger;
+        private bool usedRock, usedPantera, usedJiao, usedJiaoSearch, usedBorger, usedBorgerReveal;
         private int summons;
         private bool revealStake, detachingRocks, excitonResolved;
         private bool MaxxActive { get { return enemyResolvedEffectIdList.Contains(_CardId.MaxxC); } }
@@ -282,8 +282,8 @@ namespace WindBot.Game.AI.Decks
                     && Util.GetBotAvailZonesFromExtraDeck(new List<ClientCard>(), CardType.Link) != 0,
                 ToGrave = !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone),
                 CanSearch = DefaultCheckWhetherBotCanSearch(),
-                CanDraw = DefaultCheckWhetherBotCanDraw(),
-                CanBurn = CanInflictEffectDamage(),
+                CanDraw = !usedBorgerReveal && DefaultCheckWhetherBotCanDraw(),
+                CanBurn = !usedBorgerReveal && CanInflictEffectDamage(),
                 Maxx = enemyResolvedEffectIdList.Contains(_CardId.MaxxC),
                 Fuwalos = enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos),
                 ActiveStart = Field(CardId.Start),
@@ -729,7 +729,7 @@ namespace WindBot.Game.AI.Decks
             snowReveals.Clear();
             revealingSnow = revealStake = detachingRocks = false;
             normalSpent = usedRazen = usedMad = usedStart = usedStake = usedSue = usedRecruit = false;
-            usedRock = usedPantera = usedJiao = usedJiaoSearch = usedBorger = false;
+            usedRock = usedPantera = usedJiao = usedJiaoSearch = usedBorger = usedBorgerReveal = false;
             excitonResolved = false;
             summons = 0;
             if (Duel.Turn == 1) CheckList();
@@ -814,6 +814,8 @@ namespace WindBot.Game.AI.Decks
                 else usedRecruit = true;
             }
             if (link.IsActivateCode(CardId.Borger) && hand) usedBorger = true;
+            if (link.IsActivateCode(CardId.Borger) && link.ActivateLocation == CardLocation.MonsterZone)
+                usedBorgerReveal = true;
             if (link.IsActivateCode(CardId.Pantera) && hand) usedPantera = true;
             if (Duel.IsCurrentSolvingChainNegated())
             {
@@ -1687,6 +1689,23 @@ namespace WindBot.Game.AI.Decks
                     if (sue != null) return sue;
                 }
                 return Prefer(cards, min, max, CardId.Razen, CardId.Mad, CardId.Pantera, CardId.Sue);
+            }
+            if (source == CardId.Snow && hint == HintMsg.SpSummon && Duel.Player == 0 && LiveBattle()
+                && usedRazen && RevealCount(CardAttribute.Fire) > 0 && RevealCount(CardAttribute.Earth) > 0
+                && RevealCount(CardAttribute.Dark) > 0 && CanInflictEffectDamage())
+            {
+                // The first 400 has landed. After the other 600 and 800,
+                // use Caesar for a finishing attack or keep FIRE and EARTH
+                // for Borger's burn instead of summoning a spent Razen.
+                int remaining = Enemy.LifePoints - 1400;
+                bool burn = !usedBorgerReveal && !DefaultCheckWhetherCardIdIsNegated(CardId.Borger)
+                    && !Enemy.HasInSpellZone(_CardId.SkillDrain, true, true)
+                    && !Bot.HasInSpellZone(_CardId.SkillDrain, true, true)
+                    && (remaining <= 1500 || RevealCount(CardAttribute.Dark) == 1 || !DefaultCheckWhetherBotCanDraw());
+                bool preferBurn = burn && (remaining <= 1500 || remaining > 3000);
+                var attacker = Prefer(cards, min, max, preferBurn ? CardId.Borger : CardId.Caesar,
+                    preferBurn ? CardId.Caesar : CardId.Borger);
+                if (attacker != null) return attacker;
             }
             if (hint == HintMsg.SpSummon && (source == CardId.Sue || source == CardId.Rock || source == CardId.Snow))
                 return Prefer(cards, min, max, !Field(CardId.Mad) && !Field(CardId.Start) && source == CardId.Sue ? CardId.Mad : CardId.Razen,

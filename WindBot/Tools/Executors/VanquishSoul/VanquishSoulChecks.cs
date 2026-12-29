@@ -904,6 +904,52 @@ internal static class VanquishSoulChecks
             "Reveal the held color, searched fighter and returned Razen");
     }
 
+    private static void SnowFollowUp(int afterFirstDamage, int expected, bool reverse)
+    {
+        var f = new Fixture(Id.Borger, Id.Caesar, Id.HarpiesFeatherDuster);
+        f.Duel.MainPhase = new MainPhase { CanBattlePhase = true, CanEndPhase = true };
+        f.Duel.Fields[0].LifePoints = 1500;
+        f.Duel.Fields[1].LifePoints = afterFirstDamage + 400;
+        for (int i = 0; i < 3; i++)
+            f.Put(89631139, CardLocation.MonsterZone, i, 1);
+        ClientCard razen = f.Put(Id.Razen, CardLocation.MonsterZone);
+        f.Begin(razen, Id.Razen * 16);
+        f.Duel.SolvingChainIndex = 1;
+        f.AI.OnChainSolved(1);
+        f.End();
+        f.Duel.RemoveCard(CardLocation.MonsterZone, razen, 0, razen.Sequence);
+        f.Duel.AddCard(CardLocation.Grave, razen, 0, 0, 0, razen.Id);
+        f.Begin(f.Put(Id.Rock, CardLocation.MonsterZone, 5), Id.Rock * 16 + 1);
+        f.Duel.SolvingChainIndex = 1;
+        f.Duel.RemoveCard(CardLocation.Grave, razen, 0, razen.Sequence);
+        f.Duel.AddCard(CardLocation.Hand, razen, 0, 0, 0, razen.Id);
+        f.AI.OnChainSolved(1);
+        f.End();
+
+        ClientCard snow = f.Put(Id.Snow, CardLocation.SpellZone);
+        snow.Position = (int)CardPosition.FaceDownDefence;
+        Check(f.Offer(snow, 0) == 0, "Take Snow Devil's three-color board clear");
+        snow.Position = (int)CardPosition.FaceUpAttack;
+        f.Begin(snow, Id.Snow * 16);
+        var hand = new[] { razen, f.InHand(Id.Caesar), f.InHand(Id.Borger) };
+        if (reverse) Array.Reverse(hand);
+        var remaining = hand.ToList();
+        for (int i = 0; i < 3; i++)
+        {
+            var reveal = f.AI.OnSelectCard(remaining, i == 0 ? 1 : 0, 1, HintMsg.Confirm, i > 0);
+            Check(reveal.Count == 1 && remaining.Remove(reveal[0]), "Confirm each of the three colors exactly once");
+        }
+        f.Duel.SolvingChainIndex = 1;
+        f.Duel.Fields[1].LifePoints -= 400;
+        Check(f.AI.OnSelectYesNo(Id.Snow * 16 + 1), "Accept the summon after 400 damage");
+        var summon = f.AI.OnSelectCard(hand, 1, 1, HintMsg.SpSummon, false);
+        Check(summon.Single() == f.InHand(expected), "Summon " + f.InHand(expected).Name
+            + " at " + afterFirstDamage + " LP instead of reusing spent Razen");
+        var positions = new[] { CardPosition.FaceUpDefence, CardPosition.FaceUpAttack };
+        Check(f.AI.OnSelectPosition(expected, positions) == CardPosition.FaceUpAttack,
+            "Keep the summoned fighter ready to attack after the wipe");
+    }
+
     private static void GraveLock(bool active, bool hidden, bool reverse)
     {
         var f = new Fixture(Id.Mad);
@@ -1578,6 +1624,8 @@ internal static class VanquishSoulChecks
             RazenAfterContinue(Id.Borger, true, reverse);
             RazenAfterContinue(Id.Caesar, true, reverse);
             RazenAfterContinue(Id.Crow, true, reverse);
+            SnowFollowUp(7200, Id.Borger, reverse);
+            SnowFollowUp(4300, Id.Caesar, reverse);
         }
         SnowDefense(false, true);
         SnowDefense(false, false);
