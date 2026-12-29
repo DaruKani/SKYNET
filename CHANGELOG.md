@@ -6,6 +6,10 @@
 
 ## Latest changes
 
+### 29 December 2026
+
+- **WindBot checks** · The [standard scenario suite](WindBot/Guides/DeckReference.md#run-the-checks) now tests GateGuardian Fusion materials and MillenniumEXOD life point costs, recovery and finishing plays.
+
 ### 28 December 2026
 
 - **WindBot** · [Shaddoll 2025](WindBot/Guides/DeckReference.md#shaddoll-2025-executor) now respects the search deadline when both planner slots are busy, even if a slot opens just after the wait times out.
