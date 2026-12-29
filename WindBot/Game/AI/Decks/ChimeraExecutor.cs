@@ -47,7 +47,9 @@ namespace WindBot.Game.AI.Decks
             // Other card references
             public const int Kristya = 59509952; // Archlord Kristya
             public const int Dyna = 42009836; // Fossil Dyna Pachycephalo
+            public const int Jowgen = 41855169; // Jowgen the Spiritualist
             public const int VanityFiend = 47084486; // Vanity's Fiend
+            public const int VanityRuler = 72634965; // Vanity's Ruler
             public const int VanityTrap = 5851097; // Vanity's Emptiness
         }
 
@@ -69,7 +71,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, _CardId.HarpiesFeatherDuster, () => Ready() && Enemy.GetSpellCount() == 1
                 && (Hand(CardId.Gazelle) || Hand(CardId.Mirror) || !DefaultCheckWhetherBotCanSearch()));
 
-            AddExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, UnlockSearch);
+            AddExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, UnlockStarter);
 
             // Chain order for King is Gazelle, Wing/Imp, then King. Berfomet
             // instead starts the chain before Gazelle on the Tao line.
@@ -1133,10 +1135,18 @@ namespace WindBot.Game.AI.Decks
 
         private static bool BlocksSpecialSummons(ClientCard card)
         {
-            return !card.IsDisabled() && card.IsCode(CardId.Kristya, CardId.Dyna, CardId.VanityFiend);
+            return !card.IsDisabled() && card.IsCode(CardId.Kristya, CardId.Dyna, CardId.Jowgen,
+                CardId.VanityFiend, CardId.VanityRuler);
         }
 
-        private bool UnlockSearch()
+        private bool NegateLock(ClientCard target)
+        {
+            if (target.IsShouldNotBeTarget() || target.IsShouldNotBeSpellTrapTarget()) return false;
+            _negateTarget = target;
+            return true;
+        }
+
+        private bool UnlockStarter()
         {
             MainPhase menu = Duel.MainPhase;
             if (Duel.Player != 0 || (Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2)
@@ -1144,24 +1154,30 @@ namespace WindBot.Game.AI.Decks
                 || AI.SelectingEffectYn || _lifetime.IsCancellationRequested
                 || Card.Location != CardLocation.Hand || !menu.ActivableCards.Contains(Card) || DefaultTrapWillBeNegated()
                 || Bot.GetMonsterCount() != 0 || Bot.GetSpellCount() != 0 || !Bot.DeckTrackingActive
-                || Duel.Turn <= _arrestThrough || !DefaultCheckWhetherBotCanDraw()
-                || Enemy.HasInSpellZone(_CardId.Mistake, true, true) || Enemy.HasInSpellZone(_CardId.DeckLockdown, true, true)
-                || Enemy.HasInSpellZone(_CardId.DoomZDestruction, true, true)) return false;
+                || !DefaultCheckWhetherBotCanDraw()) return false;
 
             var faceup = Enemy.GetFaceupMonsters();
+            var summons = faceup.Where(BlocksSpecialSummons).ToList();
+            var normals = menu.SummonableCards.Where(c => c.Controller == 0 && c.Location == CardLocation.Hand)
+                .Select(c => c.Id).ToList();
+            if (Duel.Turn <= _arrestThrough || Enemy.HasInSpellZone(_CardId.Mistake, true, true)
+                || Enemy.HasInSpellZone(_CardId.DeckLockdown, true, true)
+                || Enemy.HasInSpellZone(_CardId.DoomZDestruction, true, true)) return false;
             var locks = faceup.Where(c => !c.IsDisabled()
                 && c.IsCode(_CardId.ThunderDragonColossus, _CardId.ThunderKingRaiOh)).ToList();
+            // Coatl's discard cannot be offered until the search lock clears.
+            bool coatl = locks.Count == 1 && !_normal && !_coatlDiscarded && normals.Contains(CardId.Coatl)
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Coatl);
             bool gazelle = !_uses.Contains(CardId.Gazelle * 16) && Bot.HasInDeck(CardId.Wing, CardId.Fusion);
-            bool direct = gazelle && menu.SummonableCards.Any(c => c.Controller == 0 &&
-                c.Location == CardLocation.Hand && c.Id == CardId.Gazelle);
+            bool direct = gazelle && (normals.Contains(CardId.Gazelle) || coatl && Bot.HasInDeck(CardId.Gazelle));
             // Gazelle can search on Normal Summon. Mirror needs a legal Special
             // Summon from the Deck before it can even pay its tribute.
             if (!direct || locks.Count == 0)
             {
                 if (UnderMaxxC() || Enemy.HasInSpellZone(CardId.VanityTrap, true, true)) return false;
                 bool wing = !_uses.Contains(CardId.Wing * 16) && Bot.HasInDeck(CardId.Gazelle, CardId.Fusion);
-                bool mirror = !_uses.Contains(CardId.Mirror * 16) && menu.SummonableCards.Any(c =>
-                    c.Controller == 0 && c.Location == CardLocation.Hand && c.Id == CardId.Mirror) &&
+                bool mirror = !_uses.Contains(CardId.Mirror * 16) &&
+                    (normals.Contains(CardId.Mirror) || coatl && Bot.HasInDeck(CardId.Mirror)) &&
                     (wing && Bot.HasInDeck(CardId.Wing) || gazelle && Bot.HasInDeck(CardId.Gazelle) &&
                         !Enemy.HasInMonstersZone(CardId.Abyss, true, false, true));
                 if (!mirror && (locks.Count == 0 || _procedure || _uses.Contains(CardId.Apprentice * 16)
@@ -1169,12 +1185,10 @@ namespace WindBot.Game.AI.Decks
                     || !menu.SpecialSummonableCards.Any(c => c.Id == CardId.Apprentice && c.Controller == 0
                         && c.Location == CardLocation.Hand && Bot.Hand.Any(d => d != c && d != Card && DiscardRank(d) < 100))))
                     return false;
-                locks.AddRange(faceup.Where(BlocksSpecialSummons));
+                locks.AddRange(summons);
             }
 
-            if (locks.Count != 1 || locks[0].IsShouldNotBeTarget() || locks[0].IsShouldNotBeSpellTrapTarget()) return false;
-            _negateTarget = locks[0];
-            return true;
+            return locks.Count == 1 && NegateLock(locks[0]);
         }
 
         private bool CanSearch()
@@ -1547,6 +1561,13 @@ namespace WindBot.Game.AI.Decks
                 return Threat(cards, min, max);
             if (!cards.All(c => c.Controller == 0 && c.Location == CardLocation.Deck))
                 return null;
+            // A summon lock can survive the search negate or appear on a
+            // higher link. Take the live Normal Summon over a stranded Mirror.
+            if (source == CardId.Coatl && hint == HintMsg.AddToHand && !_normal &&
+                !_uses.Contains(CardId.Gazelle * 16) && !DefaultCheckWhetherCardIdIsNegated(CardId.Gazelle) &&
+                Bot.HasInDeck(CardId.Wing, CardId.Fusion) && cards.Any(c => c.Id == CardId.Gazelle) &&
+                (Enemy.GetFaceupMonsters().Any(BlocksSpecialSummons) || Enemy.HasInSpellZone(CardId.VanityTrap, true, true)))
+                return Prefer(cards, min, max, CardId.Gazelle);
             if (source == CardId.Coatl && UnderMaxxC() && (Field(CardId.King) || Field(CardId.Berfomet)) &&
                 hint == HintMsg.AddToHand) return Prefer(cards, min, max, CardId.Gazelle, CardId.Mirror, CardId.Wing);
             if (_accepted != null && _accepted.Id == source && (source == CardId.Mirror && hint == HintMsg.SpSummon ||

@@ -19,6 +19,7 @@ internal static class ChimeraChecks
     private const int Tao = 34541543, Abyss = 84478195, Lars = 35103106, Droll = 94145021, MaxxC = 23434538;
     private const int Dragostapelia = 69946549, IllusionBeast = 38264974, FlyingBeast = 4796100;
     private const int Ash = 14558127, Called = 24224830, Imperm = 10045474, Duster = 18144506;
+    private const int Colossus = 15291624, RaiOh = 71564252, Jowgen = 41855169, VanityRuler = 72634965;
     private static Deck _deck;
     private static GameAI _ai;
     private static Duel _duel;
@@ -908,7 +909,6 @@ internal static class ChimeraChecks
 
     private static void ClearSingleLock()
     {
-        const int colossus = 15291624;
         foreach (string state in new[] { "Apprentice", "Gazelle", "Mirror", "Rai-Oh", "negated", "disabled",
             "Droll", "two", "no starter", "no payment", "no offer" })
         {
@@ -917,8 +917,8 @@ internal static class ChimeraChecks
             else if (state == "no starter") Fresh(Imperm, Ash);
             else Fresh(Imperm, id, Wing, Called);
             _duel.Turn = 2;
-            var target = _duel.Fields[1].MonsterZone[0] = Card(state == "Rai-Oh" ? 71564252 : colossus, CardLocation.MonsterZone, 1);
-            var decoy = _duel.Fields[1].MonsterZone[1] = Card(state == "two" ? colossus : Imp, CardLocation.MonsterZone, 1);
+            var target = _duel.Fields[1].MonsterZone[0] = Card(state == "Rai-Oh" ? RaiOh : Colossus, CardLocation.MonsterZone, 1);
+            var decoy = _duel.Fields[1].MonsterZone[1] = Card(state == "two" ? Colossus : Imp, CardLocation.MonsterZone, 1);
             decoy.Sequence = 1;
             if (state == "disabled")
                 typeof(ClientCard).GetProperty("Disabled").SetValue(target, 1, null);
@@ -962,21 +962,36 @@ internal static class ChimeraChecks
         }
     }
 
+    private static void PlayFromHand(ClientCard card)
+    {
+        _bot.Hand.Remove(card);
+        card.LastLocation = CardLocation.Hand;
+        card.Location = CardLocation.SpellZone;
+        card.Position = (int)CardPosition.FaceUpAttack;
+        card.Sequence = 0;
+        _bot.SpellZone[0] = card;
+        _ai.OnMove(card, 0, (int)CardLocation.Hand, 0, (int)CardLocation.SpellZone);
+    }
+
     private static MainPhase StarterMenu(bool reverse)
     {
         var menu = ProbeMenu();
         menu.CanBattlePhase = true;
         foreach (var card in reverse ? _bot.Hand.Reverse() : _bot.Hand)
         {
-            if (card.Id == Imperm)
+            if (card.IsSpell() || card.IsTrap())
             {
-                Offer(menu, card, 0);
+                if (card.Id == Imperm) Offer(menu, card, 0);
+                card.ActionIndex[(int)MainPhaseAction.MainAction.SetSpell] = menu.SpellSetableCards.Count;
                 menu.SpellSetableCards.Add(card);
             }
-            else
+            else if (card.Id != Wing)
             {
+                if (card.Id == MaxxC) Offer(menu, card, MaxxC * 16);
                 card.ActionIndex[(int)MainPhaseAction.MainAction.Summon] = menu.SummonableCards.Count;
                 menu.SummonableCards.Add(card);
+                card.ActionIndex[(int)MainPhaseAction.MainAction.SetMonster] = menu.MonsterSetableCards.Count;
+                menu.MonsterSetableCards.Add(card);
             }
         }
         return menu;
@@ -984,8 +999,7 @@ internal static class ChimeraChecks
 
     private static void SecondLock()
     {
-        const int colossus = 15291624;
-        foreach (int id in new[] { ChimeraExecutor.CardId.Dyna, ChimeraExecutor.CardId.Kristya,
+        foreach (int id in new[] { ChimeraExecutor.CardId.Dyna, ChimeraExecutor.CardId.Kristya, Jowgen, VanityRuler,
             ChimeraExecutor.CardId.VanityFiend, ChimeraExecutor.CardId.VanityTrap })
         foreach (bool reverse in new[] { false, true })
         foreach (string state in new[] { "Gazelle", "disabled", "Mirror" })
@@ -993,7 +1007,7 @@ internal static class ChimeraChecks
             Fresh(Imperm, Ash, state == "Gazelle" ? Gazelle : Mirror);
             _duel.Turn = 2;
             var enemy = _duel.Fields[1];
-            var search = enemy.MonsterZone[0] = Card(colossus, CardLocation.MonsterZone, 1);
+            var search = enemy.MonsterZone[0] = Card(id == ChimeraExecutor.CardId.Kristya ? RaiOh : Colossus, CardLocation.MonsterZone, 1);
             var second = id == ChimeraExecutor.CardId.VanityTrap
                 ? (enemy.SpellZone[1] = Card(id, CardLocation.SpellZone, 1))
                 : (enemy.MonsterZone[1] = Card(id, CardLocation.MonsterZone, 1));
@@ -1008,13 +1022,31 @@ internal static class ChimeraChecks
             if (!clear) continue;
             var targets = enemy.GetFaceupMonsters().Where(c => !c.IsDisabled()).ToList();
             if (reverse) targets.Reverse();
-            Check(Pick(HintMsg.Disable, targets.ToArray()) == search, "Clear Colossus for the available search");
+            Check(Pick(HintMsg.Disable, targets.ToArray()) == search, "Clear " + search.Name + " for the available search");
         }
+    }
+
+    private static ClientCard ClearLock(MainPhase menu, ClientCard target, bool reverse, bool negated)
+    {
+        var action = _ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && menu.ActivableCards[action.Index].Id == Imperm,
+            "Use Impermanence from the empty field against " + target.Name);
+        var trap = menu.ActivableCards[action.Index];
+        PlayFromHand(trap);
+        var targets = _duel.Fields[1].GetFaceupMonsters().Where(c => !c.IsDisabled()).ToList();
+        if (reverse) targets.Reverse();
+        Check(Pick(HintMsg.Disable, targets.ToArray()) == target, "Target the blocking " + target.Name);
+        Chain(trap);
+        Resolve(negated);
+        Send(trap);
+        if (!negated) typeof(ClientCard).GetProperty("Disabled").SetValue(target, 1, null);
+        return trap;
     }
 
     private static void UnlockMirror()
     {
-        foreach (int id in new[] { ChimeraExecutor.CardId.Dyna, ChimeraExecutor.CardId.Kristya, ChimeraExecutor.CardId.VanityFiend })
+        foreach (int id in new[] { ChimeraExecutor.CardId.Dyna, ChimeraExecutor.CardId.Kristya,
+            ChimeraExecutor.CardId.VanityFiend, Jowgen, VanityRuler })
         foreach (bool reverse in new[] { false, true })
         foreach (bool negated in new[] { false, true })
         {
@@ -1024,33 +1056,16 @@ internal static class ChimeraChecks
             var target = _duel.Fields[1].MonsterZone[0] = Card(id, CardLocation.MonsterZone, 1);
             var decoy = _duel.Fields[1].MonsterZone[1] = Card(Imp, CardLocation.MonsterZone, 1);
             decoy.Sequence = 1;
-            var menu = StarterMenu(reverse);
+            var trap = ClearLock(StarterMenu(reverse), target, reverse, negated);
+            var menu = StarterMenu(!reverse);
             var action = _ai.OnSelectIdleCmd(menu);
-            Check(action.Action == MainPhaseAction.MainAction.Activate && menu.ActivableCards[action.Index].Id == Imperm,
-                "Clear " + target.Name + " before the only Mirror starter occupies the field");
-            var trap = menu.ActivableCards[action.Index];
-            _bot.Hand.Remove(trap);
-            trap.Location = CardLocation.SpellZone;
-            trap.Position = (int)CardPosition.FaceUpAttack;
-            _bot.SpellZone[0] = trap;
-            _ai.OnMove(trap, 0, (int)CardLocation.Hand, 0, (int)CardLocation.SpellZone);
-            Check(Pick(HintMsg.Disable, reverse ? new[] { target, decoy } : new[] { decoy, target }) == target,
-                "Target the Special Summon lock instead of another legal effect monster");
-            Chain(trap);
-            Resolve(negated);
-            Send(trap);
             if (negated)
             {
-                menu = StarterMenu(!reverse);
-                action = _ai.OnSelectIdleCmd(menu);
                 Check(action.Action == MainPhaseAction.MainAction.Activate && menu.ActivableCards[action.Index] != trap
                     && _bot.Graveyard.Contains(trap) && Pick(HintMsg.Disable, decoy, target) == target,
                     "A negated trap leaves the lock active and the other copy available");
                 continue;
             }
-            typeof(ClientCard).GetProperty("Disabled").SetValue(target, 1, null);
-            menu = StarterMenu(reverse);
-            action = _ai.OnSelectIdleCmd(menu);
             Check(action.Action == MainPhaseAction.MainAction.Summon && menu.SummonableCards[action.Index].Id == Mirror,
                 "Normal Summon Mirror after the Special Summon lock clears");
             var mirror = Deploy(Mirror, 0, true);
@@ -1070,7 +1085,7 @@ internal static class ChimeraChecks
         Fresh(Imperm, Mirror, Mirror);
         _duel.Turn = 2;
         var first = Deploy(Mirror, 0, true);
-        Check(Accept(first), "Start the uninterrupted Mirror tribute before any opposing lock");
+        Check(Accept(first), "Start the Mirror tribute before any opposing lock");
         Send(first);
         Chain(first);
         Resolve(true);
@@ -1085,6 +1100,70 @@ internal static class ChimeraChecks
             Pick(HintMsg.Disable, target) == target, "A fresh turn restores the other Mirror's starter window");
     }
 
+    private static void UnlockCoatl()
+    {
+        foreach (int id in new[] { Colossus, RaiOh })
+        foreach (string state in new[] { "two", "search", "negated", "Dyna" })
+        {
+            bool reverse = id == RaiOh;
+            Fresh(Imperm, Ash, Coatl);
+            _duel.Turn = 2;
+            var coatl = _bot.Hand.Single(c => c.Id == Coatl);
+            var target = _duel.Fields[1].MonsterZone[0] = Card(id, CardLocation.MonsterZone, 1);
+            int other = state == "two" ? Colossus : state == "Dyna" ? ChimeraExecutor.CardId.Dyna : Imp;
+            _duel.Fields[1].MonsterZone[1] = Card(other, CardLocation.MonsterZone, 1);
+            _duel.Fields[1].MonsterZone[1].Sequence = 1;
+            var menu = StarterMenu(reverse);
+            if (state == "two")
+            {
+                Check(_ai.OnSelectIdleCmd(menu).Action != MainPhaseAction.MainAction.Activate,
+                    "One trap cannot restore Coatl through two search locks");
+                continue;
+            }
+            // Coatl cannot pay its discard while no Deck card can enter the hand.
+            ClearLock(menu, target, reverse, false);
+            menu = StarterMenu(!reverse);
+            Offer(menu, coatl, Coatl * 16);
+            var action = _ai.OnSelectIdleCmd(menu);
+            Check(action.Action == MainPhaseAction.MainAction.Activate && menu.ActivableCards[action.Index] == coatl,
+                "Use the newly offered Coatl search before committing the Normal Summon");
+            Send(coatl);
+            Chain(coatl);
+            if (state == "negated")
+            {
+                Resolve(true);
+                Check(_bot.Graveyard.Contains(coatl) && _bot.Hand.Single().Id == Ash && !_ai.HaveSelectedCards(),
+                    "A stopped Coatl leaves the discard spent without a new starter");
+                continue;
+            }
+            _duel.SolvingChainIndex = 1;
+            var mirror = Card(Mirror);
+            var gazelle = Card(Gazelle);
+            var starter = state == "Dyna" ? gazelle : mirror;
+            Check(Pick(HintMsg.AddToHand, reverse ? new[] { mirror, Card(Wing), gazelle } :
+                new[] { gazelle, Card(Wing), mirror }) == starter, "Coatl finds " + starter.Name + " through " + target.Name);
+            _bot.Deck.RemoveAt(_bot.Deck.Count - 1);
+            _duel.AddCard(CardLocation.Hand, starter, 0, -1, (int)CardPosition.FaceDownDefence, starter.Id);
+            var remaining = _deck.Cards.ToList();
+            foreach (var seen in _bot.Hand.Concat(_bot.Graveyard))
+                remaining.Remove(remaining.First(c => Card(c.Id).Id == seen.Id));
+            _bot.SetInitialDeck(remaining);
+            _ai.OnMove(starter, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
+            Resolve(false);
+            menu = StarterMenu(reverse);
+            action = _ai.OnSelectIdleCmd(menu);
+            Check(action.Action == MainPhaseAction.MainAction.Summon && menu.SummonableCards[action.Index] == starter,
+                "Use the Normal Summon for the searched " + starter.Name);
+            if (state != "Dyna") continue;
+            Deploy(Gazelle, 0, true);
+            Check(Accept(gazelle), "Gazelle searches on Normal Summon even with Dyna active");
+            Chain(gazelle);
+            _duel.SolvingChainIndex = 1;
+            Check(Pick(HintMsg.AddToHand, Card(Wing), Card(Fusion)).Id == Fusion, "Keep Chimera Fusion under Dyna");
+            Resolve(false);
+        }
+    }
+
     private static void Extensions()
     {
         int failures = 0;
@@ -1093,7 +1172,7 @@ internal static class ChimeraChecks
             ResolutionLocks, LarsAfterStoppedWing, ApprenticeCost, MirrorDodge, CoatlMove,
             DrawPressure, GuardianOne, GuardianTwo, IllusionAttacks, NegatedReduction,
             DuplicateIllusions, PatchworkBeforeApprentice, ChainRecovery, StrandedDefense, ClearSingleLock,
-            SecondLock, UnlockMirror, MirrorReset
+            SecondLock, UnlockMirror, MirrorReset, UnlockCoatl
         })
         {
             try { test(); }
