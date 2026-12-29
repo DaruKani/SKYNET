@@ -915,13 +915,39 @@ namespace WindBot.Game.AI.Decks
             return card.IsCode(CardId.Prisma) ? 4 : 5;
         }
 
+        private ClientCard SpareForWindWater(IList<ClientCard> cards)
+        {
+            // Dark Guardian would otherwise recycle the last eligible target
+            // for Wind and Water's leave-field summon. Keep a field pair or a
+            // complete set for Combined intact, and never spend an attacker.
+            if (!Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.WindWater) && c.IsSpecialSummoned)) return null;
+            Materials state = Observe();
+            if (state.All == Trio || Bot.Banished.Where(c => c.IsFaceup() && c.IsCode(CardId.Kazejin, CardId.Suijin))
+                .GroupBy(c => c.CurrentCode).Any(group => group.Count() > 1)) return null;
+            int spare = state.Reserve & state.Removed & (Wind | Water);
+            if (spare == 0 && (state.Field == Wind || state.Field == Water)) spare = state.Field & state.Removed;
+            // Choose the same name across successive material prompts so a
+            // second duplicate is never spent just to keep two targets.
+            int name = (spare & Wind) != 0 ? Wind : spare & Water;
+            if (name == 0 || !cards.Any(c => c.Controller == 0 && c.Location == CardLocation.Removed
+                && c.IsFaceup() && NameBit(c.CurrentCode) == name)) return null;
+            return cards.Where(c => c.Controller == 0 && NameBit(c.CurrentCode) == name
+                && (c.Location == CardLocation.Grave || c.Location == CardLocation.Hand
+                    || c.Location == CardLocation.SpellZone && c.IsFaceup() && state.Field == name))
+                .OrderBy(SpendOrder).FirstOrDefault();
+        }
+
         private IEnumerable<ClientCard> SelectMaterials(IList<ClientCard> cards, int hint)
         {
             if (_procedure == 0 || Duel.CurrentChain.Count != 0) return null;
             int names = Trio;
             CardLocation zones = CardLocation.Onfield;
+            ClientCard spare = null;
             if (_procedure == CardId.DarkGuardian && hint == HintMsg.ToDeck)
+            {
                 zones |= CardLocation.Grave | CardLocation.Hand | CardLocation.Removed;
+                spare = SpareForWindWater(cards);
+            }
             else if (_procedure == CardId.OriginalGuardian && hint == HintMsg.Release)
                 zones = CardLocation.MonsterZone;
             else if (hint == HintMsg.FusionMaterial)
@@ -934,7 +960,7 @@ namespace WindBot.Game.AI.Decks
             }
             else return null;
             return cards.Where(c => c.Controller == 0 && (c.Location & zones) != 0 && (NameBit(c.CurrentCode) & names) != 0)
-                .OrderBy(SpendOrder).GroupBy(c => c.CurrentCode).Select(g => g.First());
+                .OrderBy(c => c == spare ? -1 : SpendOrder(c)).GroupBy(c => c.CurrentCode).Select(g => g.First());
         }
 
         private IEnumerable<ClientCard> SelectPiece(IList<ClientCard> cards, int source, bool onField, bool reserve)

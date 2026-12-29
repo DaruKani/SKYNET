@@ -2518,6 +2518,71 @@ internal static class GateGuardianChecks
         Materials(HintMsg.FusionMaterial, new[] { required, duplicate }, duplicate, required);
     }
 
+    // Dark Guardian can recycle a duplicate instead of the final monster
+    // Wind and Water could recover after an opposing card removes it.
+    private static void LeaveMaterialForPair(int keep, string state, bool reverse)
+    {
+        Start(2, DarkGuardian);
+        ClientCard pair = Move(Extra(state == "other" ? ThunderWind : WindWater), Zone.MonsterZone);
+        pair.IsSpecialSummoned = state != "unconfirmed";
+        int opposite = keep == Kazejin ? Suijin : Kazejin;
+        ClientCard thunder = Move(Offer(Sanga), Zone.Removed);
+        ClientCard saved = Move(Offer(keep), Zone.Removed);
+        ClientCard other = Move(Offer(opposite), Zone.Removed);
+        ClientCard spare = null;
+        if (state != "none")
+        {
+            Zone zone = state == "spell" || state == "pair" ? Zone.SpellZone
+                : state == "grave" ? Zone.Grave : state == "attacker" ? Zone.MonsterZone : Zone.Hand;
+            spare = Move(Offer(keep), zone, 1);
+        }
+        var offered = new List<ClientCard> { thunder, saved, other };
+        if (spare != null) offered.Add(spare);
+        if (state == "pair") offered.Add(Move(Offer(opposite), Zone.SpellZone, 2));
+        if (state == "trio")
+        {
+            offered.Add(Move(Offer(opposite), Zone.Hand));
+            offered.Add(Move(Offer(Sanga), Zone.Hand));
+        }
+        ClientCard extra = null;
+        if (state == "already safe")
+        {
+            extra = Move(Offer(opposite), Zone.Removed);
+            offered.Add(extra);
+        }
+        if (reverse) offered.Reverse();
+        Menu();
+        Special(Hand(DarkGuardian));
+        Choose(Action.SpSummon, 0, "Take the offered Dark Guardian summon (" + state + ")");
+        bool preserve = state == "hand" || state == "spell" || state == "grave";
+        // SelectSubGroup asks for three distinct names even when two
+        // equivalent banished copies are present in the initial offer.
+        var spend = new List<ClientCard> { thunder, reverse && extra != null ? extra : other, preserve ? spare : saved };
+        Materials(HintMsg.ToDeck, spend.ToArray(), offered.ToArray());
+        if (!preserve) return;
+        foreach (ClientCard cost in spend)
+        {
+            remaining.Add(cost.Data);
+            Move(cost, Zone.Deck);
+            cost.SetId(0);
+        }
+        bot.SetInitialDeck(remaining);
+        Move(Hand(DarkGuardian), Zone.MonsterZone, 1);
+        Check(bot.Banished.Count == 1 && bot.Banished[0] == saved, "One recoverable " + saved.Name + " remains banished");
+        // After the opponent's delayed destruction, Wind and Water's
+        // leave-field prompt can use only the copy still banished.
+        duel.Phase = DuelPhase.End;
+        ai.OnNewPhase();
+        Move(pair, Zone.Grave);
+        Check(ai.OnSelectChain(new[] { pair }, new[] { WindWater * 16 + 2 }, new bool[1]) == 0,
+            "Accept the leave-field trigger after Dark Guardian's shuffle");
+        Link(pair, WindWater * 16 + 2);
+        duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.SpSummon, saved) == saved, "Recover the exact copy left banished");
+        Move(saved, Zone.MonsterZone);
+        Resolve();
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -2726,6 +2791,14 @@ internal static class GateGuardianChecks
             {
                 ReservePair(Suijin, source, "Deck", true);
                 ReservePair(Kazejin, source, "Droll", false);
+            }
+            foreach (string state in new[] { "other", "unconfirmed", "none", "already safe", "attacker",
+                "trio", "pair", "spell", "hand", "grave" })
+            {
+                LeaveMaterialForPair(Suijin, state, false);
+                LeaveMaterialForPair(Suijin, state, true);
+                LeaveMaterialForPair(Kazejin, state, false);
+                LeaveMaterialForPair(Kazejin, state, true);
             }
             Console.WriteLine("Passed {0} GateGuardian checks.", checks);
             return 0;
