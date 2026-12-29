@@ -74,6 +74,7 @@ namespace WindBot.Game.AI.Decks
         // Never assume a search, placement or revival succeeded.
         private readonly HashSet<int> _returnedWays = new HashSet<int>();
         private readonly HashSet<int> _usedTriggers = new HashSet<int>();
+        private bool _enemyCupsyWayReturned;
         private bool _surpriseRevived, _surpriseBounced, _surpriseReturned;
         private int _surpriseOption;
         private ClientCard _noDirectAttack, _battleCooky;
@@ -90,6 +91,11 @@ namespace WindBot.Game.AI.Decks
             // Cover the pending starter before the generic disables consider
             // unrelated monsters. Keep Impermanence for Snatchy when possible.
             int disable = Executors.IndexOf(Executors.First(e => e.CardId == CardId.InfiniteImpermanence));
+            int veiler = Executors.IndexOf(Executors.First(e => e.CardId == CardId.EffectVeiler));
+            Executors[disable] = new CardExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence,
+                () => !CupsyWayCanEscape() && DefaultInfiniteImpermanence());
+            Executors[veiler] = new CardExecutor(ExecutorType.Activate, CardId.EffectVeiler,
+                () => !CupsyWayCanEscape() && DefaultEffectVeiler());
             Executors.Insert(disable, new CardExecutor(ExecutorType.Activate, CardId.EffectVeiler, CoverStarterBeforeCalled));
             Executors.Insert(disable + 1, new CardExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, CoverStarterBeforeCalled));
             int called = Executors.IndexOf(Executors.First(e => e.CardId == CardId.CalledByTheGrave));
@@ -212,6 +218,8 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnChainEnd()
         {
+            // The return was paid even if its activation was negated.
+            _enemyCupsyWayReturned |= EnemyCupsyReturnInChain();
             _surpriseOption = 0;
             base.OnChainEnd();
         }
@@ -227,6 +235,7 @@ namespace WindBot.Game.AI.Decks
             _noDirectAttack = _battleCooky = null;
             _usedTriggers.Clear();
             _returnedWays.Clear();
+            _enemyCupsyWayReturned = false;
             base.OnNewTurn();
         }
 
@@ -258,6 +267,30 @@ namespace WindBot.Game.AI.Decks
             if (currentControler == 0 && currentLocation == (int)CardLocation.MonsterZone
                 && link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Surprise))
                 _noDirectAttack = card;
+        }
+
+        private bool EnemyCupsyReturnInChain()
+        {
+            return Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 1 && link.IsActivateCode(CardId.CupsyWay)
+                && link.ActivateLocation == CardLocation.MonsterZone && link.ActivateDescription == Util.GetStringId(CardId.CupsyWay, 1));
+        }
+
+        private bool CupsyWayCanEscape()
+        {
+            ChainInfo link = Duel.CurrentChainInfo.LastOrDefault();
+            if (_enemyCupsyWayReturned || !Respond() || link == null || link.ActivatePlayer != 1
+                || !link.IsActivateCode(CardId.CupsyWay) || link.ActivateLocation != CardLocation.MonsterZone
+                || link.ActivateDescription != Util.GetStringId(CardId.CupsyWay, 0) || EnemyCupsyReturnInChain())
+                return false;
+            ClientCard way = link.RelatedCard;
+            if (way == null || !way.IsFaceup() || !Enemy.MonsterZone.Contains(way) || DefaultGetDisableMonsterTarget() != way)
+                return false;
+            // The return cost frees its own Main Monster Zone. One revivable
+            // Yummy is enough, even if Necrovalley stops the later revival.
+            return Enemy.GetMonstersInMainZone().Count(c => c != way) < 5
+                && !SpecialSummonsBlocked() && !Bot.GetFaceupMonsters().Any(BlocksSpecialSummons)
+                && Enemy.Graveyard.Any(c => c.Controller == 1 && c.Location == CardLocation.Grave
+                    && YummyMonster(c.Id) && c.IsCanRevive());
         }
 
         private bool CupsySearch(ChainInfo link)
@@ -511,10 +544,14 @@ namespace WindBot.Game.AI.Decks
                 && !Enemy.HasInSpellZone(_CardId.ImperialIronWall, true, true);
         }
 
+        private static bool BlocksSpecialSummons(ClientCard c)
+        {
+            return !c.IsDisabled() && c.IsCode(CardId.FossilDyna, CardId.Kristya, CardId.VanityFiend);
+        }
+
         private bool SpecialSummonsBlocked()
         {
-            return Enemy.GetFaceupMonsters().Any(c => !c.IsDisabled()
-                && c.IsCode(CardId.FossilDyna, CardId.Kristya, CardId.VanityFiend));
+            return Enemy.GetFaceupMonsters().Any(BlocksSpecialSummons);
         }
 
         // Card data validates the active list, never the order of hidden deck slots. An

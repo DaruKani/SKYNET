@@ -999,6 +999,124 @@ internal static class YummyChecks
         }
     }
 
+    private static void CupsyWayReturnWindow()
+    {
+        const int Veiler = 97268402, Imperm = 10045474, Ash = 14558127, Called = 24224830, Nibiru = 27204311;
+        const int Kristya = 59509952, Necrovalley = 47355498;
+        foreach (int reply in new[] { Veiler, Imperm })
+        {
+            foreach (string state in new[] { "15", "17", "27", "one", "proper Link", "sent Link", "own grave",
+                "spell", "full Main", "full Extra", "Kristya", "disabled Kristya", "Necrovalley", "spent",
+                "negated", "reset", "other Way", "Ash", "Cupsy" })
+            {
+                bool mirror = state == "15" || state == "17" || state == "27";
+                if (mirror && reply == Imperm)
+                    continue;
+                Start();
+                duel.Player = 1;
+                ai.OnNewTurn();
+                ai.OnNewPhase();
+                var enemy = duel.Fields[1];
+                if (mirror)
+                {
+                    DrawHand(Cupsy, Imperm, state == "17" ? Nibiru : Imperm, Veiler, state == "27" ? Marshmao : Called);
+                    foreach (var used in bot.Hand.Where(c => c.Id == Imperm).ToList())
+                    {
+                        bot.Hand.Remove(used);
+                        duel.AddCard(CardLocation.Grave, used, 0, 0, (int)CardPosition.FaceUpAttack, Imperm);
+                    }
+                    enemy.SpellZone[5] = Card(Mignon, CardLocation.SpellZone, 1);
+                }
+                else
+                    DrawHand(reply, state == "Ash" ? Ash : Cupsy);
+                if (state == "proper Link" || state == "sent Link" || mirror)
+                {
+                    var link = Card(Snatchy, CardLocation.Grave, 1);
+                    if (state != "sent Link")
+                    {
+                        using (var stream = new MemoryStream())
+                        {
+                            var writer = new BinaryWriter(stream);
+                            writer.Write((int)Query.Status);
+                            writer.Write(0x0008); // STATUS_PROC_COMPLETE
+                            stream.Position = 0;
+                            link.Update(new BinaryReader(stream), duel);
+                        }
+                    }
+                    enemy.Graveyard.Add(link);
+                    Check(link.IsCanRevive() == (state != "sent Link"), "Snatchy revival status in " + state);
+                }
+                if (state == "own grave")
+                    bot.Graveyard.Add(Card(Cupsy, CardLocation.Grave));
+                else if (state == "spell")
+                    enemy.Graveyard.Add(Card(Mignon, CardLocation.Grave, 1));
+                else if (state != "proper Link" && state != "sent Link")
+                    enemy.Graveyard.Add(Card(state == "17" ? Cooky : Cupsy, CardLocation.Grave, 1));
+                if (state == "Kristya" || state == "disabled Kristya")
+                    enemy.MonsterZone[1] = Card(Kristya, CardLocation.MonsterZone, 1, state == "disabled Kristya");
+                if (state == "Necrovalley")
+                    enemy.SpellZone[5] = Card(Necrovalley, CardLocation.SpellZone, 1);
+                if (state == "spent" || state == "negated" || state == "reset" || state == "other Way")
+                {
+                    ChainWithDescription(Card(Drones, CardLocation.SpellZone), 0);
+                    var prior = enemy.MonsterZone[0] = Card(state == "other Way" ? LollipoWay : CupsyWay,
+                        CardLocation.MonsterZone, 1);
+                    Chain(prior, 1);
+                    enemy.MonsterZone[0] = null;
+                    duel.AddCard(CardLocation.Extra, prior, 1, 0, (int)CardPosition.FaceDownDefence, 0);
+                    ai.OnMove(prior, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Extra);
+                    duel.SolvingChainIndex = 2;
+                    if (state == "negated")
+                        duel.NegatedChainIndexList.Add(2);
+                    ai.OnChainSolved(2);
+                    Finish();
+                    if (state == "reset")
+                    {
+                        duel.Turn++;
+                        duel.Player = 0;
+                        ai.OnNewTurn();
+                        duel.Turn++;
+                        duel.Player = 1;
+                        ai.OnNewTurn();
+                        ai.OnNewPhase();
+                    }
+                }
+                int id = state == "Cupsy" ? Cupsy : CupsyWay;
+                var source = Card(id, CardLocation.MonsterZone, 1);
+                duel.AddCard(CardLocation.MonsterZone, source, 1, state == "full Extra" ? 5 : 0,
+                    (int)CardPosition.FaceUpAttack, id);
+                if (state == "full Main" || state == "full Extra")
+                    for (int i = 0; i < 5; i++)
+                        if (enemy.MonsterZone[i] == null)
+                            enemy.MonsterZone[i] = Card(Token, CardLocation.MonsterZone, 1);
+                Chain(source, id == Cupsy ? 1 : 0);
+                var offers = bot.Hand.Where(c => c.Id == reply || c.Id == Ash).ToArray();
+                var descs = offers.Select(c => c.Id == Veiler ? Veiler * 16 : 0).ToArray();
+                int choice = ai.OnSelectChain(offers, descs, new bool[offers.Length]);
+                if (state == "Ash")
+                {
+                    Check(choice >= 0 && offers[choice].Id == Ash && !ai.HaveSelectedCards(),
+                        "Ash can still negate the Cupsy Way search");
+                    continue;
+                }
+                // Returning a Main Zone Way frees its slot. Necrovalley filters
+                // the revival on resolution, after the return cost has been paid.
+                bool dodge = mirror || state == "one" || state == "proper Link" || state == "full Main"
+                    || state == "disabled Kristya" || state == "Necrovalley" || state == "reset" || state == "other Way";
+                if (dodge)
+                {
+                    Check(choice < 0 && !ai.HaveSelectedCards(), "save " + reply + " against Cupsy Way in " + state);
+                    continue;
+                }
+                Check(choice == 0, "use " + reply + " when the targeted negate still applies in " + state);
+                var targets = enemy.GetFaceupMonsters().Where(c => c.HasType(CardType.Effect) && !c.IsDisabled())
+                    .OrderBy(c => c == source).ToArray();
+                Check(Select(HintMsg.Disable, 1, 1, targets).Single() == source && !ai.HaveSelectedCards(),
+                    "disable the activating monster in " + state);
+            }
+        }
+    }
+
     private static void CalledAfterHandCost()
     {
         const int Called = 24224830, Ash = 14558127, AltAsh = 14558128, MaxxC = 23434538;
@@ -2364,6 +2482,7 @@ internal static class YummyChecks
             SpentWay();
             RescueAshOnCupsy();
             SecondVeilerBeforeCalled();
+            CupsyWayReturnWindow();
             CalledAfterHandCost();
             CalledOnPaidHerald();
             ImpermBeforeHerald();
