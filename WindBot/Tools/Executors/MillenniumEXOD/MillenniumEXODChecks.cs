@@ -158,7 +158,7 @@ internal static class MillenniumEXODChecks
         {
             menu.ActivableIndexes.Add(menu.ActivableCards.Count);
             menu.ActivableCards.Add(card);
-            int desc = card.Id == Ankh || card.Location == CardLocation.Hand && card.IsSpell()
+            int desc = card.Id == Ankh || card.Id == Blaze || card.Location == CardLocation.Hand && card.IsSpell()
                 ? 0 : Desc(card.Id, card.Location == CardLocation.SpellZone && card.Id != Temple ? 1 : 0);
             menu.ActivableDescs.Add(desc);
         }
@@ -1169,6 +1169,83 @@ internal static class MillenniumEXODChecks
             "Use Blaze before attacking only when Armades can block the damage-step boost, disabled=" + disabled);
     }
 
+    // A previous-turn Set and a hand copy can both be legal Quick-Play
+    // activations. The grant's later wipe would also destroy an unused Set.
+    private static void ConcurrentBlazes(bool reverse, bool negate)
+    {
+        Start(3, Blaze, Blaze, Shield, Sengenjin, Fires);
+        bot.LifePoints = 3000;
+        var body = Move(bot.ExtraDeck[0], CardLocation.MonsterZone);
+        Move(InHand(Sengenjin), CardLocation.MonsterZone, 1);
+        Move(InHand(Shield), CardLocation.SpellZone);
+        Move(InHand(Fires), CardLocation.SpellZone, 1).Position = (int)CardPosition.FaceDownDefence;
+        var set = Move(InHand(Blaze), CardLocation.SpellZone, 3);
+        set.Position = (int)CardPosition.FaceDownDefence;
+        var held = InHand(Blaze);
+        var baronne = negate ? Make(84815190, CardLocation.MonsterZone, 0, 1) : null;
+        var offers = new[] { held, set };
+        if (reverse) Array.Reverse(offers);
+        Check(Picks(set, offers), "Use the older Set before the hand copy, reverse=" + reverse);
+        set.Position = (int)CardPosition.FaceUpAttack;
+        Link(set);
+        if (negate) Link(baronne, Desc(baronne.Id, 1));
+        Check(ai.OnSelectChain(new[] { held }, new[] { 0 }, new[] { false }) == -1 && !ai.HaveSelectedCards(),
+            "Do not chain a second Blaze onto the same pending grant");
+        if (negate)
+        {
+            duel.SolvingChainIndex = 2;
+            duel.NegatedChainIndexList.Add(1);
+            Move(set, CardLocation.Grave);
+            ai.OnChainSolved(2);
+            EndChain();
+            Check(Picks(held, held), "After Baronne negates the first activation the hand copy can recover");
+            return;
+        }
+        duel.SolvingChainIndex = 1;
+        Check(ai.OnSelectCard(new[] { body }, 1, 1, HintMsg.Faceup, false).Single() == body,
+            "The original Blaze still grants its effect to the offered boss");
+        Move(set, CardLocation.Grave);
+        EndChain();
+        Check(GrantedBlaze(body).Action == Command.Activate && bot.Hand.Contains(held),
+            "Use the granted ignition with the hand copy preserved");
+    }
+
+    private static void MirrorBlaze(bool twoBosses)
+    {
+        Start(3, Blaze, Blaze, Shield);
+        bot.LifePoints = 3000;
+        var body = Move(bot.ExtraDeck[0], CardLocation.MonsterZone);
+        var other = twoBosses ? Move(bot.ExtraDeck[0], CardLocation.MonsterZone, 1) : null;
+        var enemy = Make(Incarnate, CardLocation.MonsterZone, 0, 1);
+        Move(InHand(Shield), CardLocation.SpellZone);
+        var set = Move(InHand(Blaze), CardLocation.SpellZone, 3);
+        set.Position = (int)CardPosition.FaceDownDefence;
+        var held = InHand(Blaze);
+        Check(Picks(held, held), "A Set that is absent from the offer cannot block the hand copy");
+        Link(Move(held, CardLocation.SpellZone, 1));
+        Check(ai.OnSelectChain(new[] { set }, new[] { 0 }, new[] { false }) == -1,
+            "Wait for the first grant before committing another Blaze, two bosses=" + twoBosses);
+        duel.SolvingChainIndex = 1;
+        var choices = twoBosses ? new[] { enemy, body, other } : new[] { enemy, body };
+        var first = ai.OnSelectCard(choices, 1, 1, HintMsg.Faceup, false).Single();
+        Check(first.Controller == 0 && choices.Contains(first), "Grant Blaze to our Incarnate ahead of the mirror target");
+        Move(held, CardLocation.Grave);
+        EndChain();
+        if (!twoBosses)
+        {
+            Check(!Picks(set, set) && !ai.HaveSelectedCards(), "Decline Blaze when only the opposing fusion is unmarked");
+            return;
+        }
+
+        Check(Picks(set, set), "A second own Incarnate is eligible in the next window");
+        set.Position = (int)CardPosition.FaceUpAttack;
+        Link(set);
+        duel.SolvingChainIndex = 1;
+        var remainingBoss = first == body ? other : body;
+        Check(ai.OnSelectCard(new[] { enemy, remainingBoss }, 1, 1, HintMsg.Faceup, false).Single() == remainingBoss,
+            "Use the unmarked friendly copy rather than the opposing fusion");
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -1278,6 +1355,10 @@ internal static class MillenniumEXODChecks
         CombinedDamage(false, true);
         BattleLock(false);
         BattleLock(true);
+        ConcurrentBlazes(false, false);
+        ConcurrentBlazes(true, true);
+        MirrorBlaze(false);
+        MirrorBlaze(true);
         Console.WriteLine("Passed {0} MillenniumEXOD checks.", passed);
         return 0;
     }

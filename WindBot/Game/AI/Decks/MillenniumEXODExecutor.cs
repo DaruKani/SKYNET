@@ -73,6 +73,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Repos, CardId.Exodia, RepositionExodia);
             AddExecutor(ExecutorType.Repos, CardId.Golem, DefaultMonsterRepos);
             AddExecutor(ExecutorType.Repos, CardId.Sengenjin, DefaultMonsterRepos);
+            AddExecutor(ExecutorType.Activate, CardId.Blaze, ActivateSetBlaze);
             AddExecutor(ExecutorType.Activate, CardId.Blaze, ActivateBlaze);
             AddExecutor(ExecutorType.SpellSet, SetBlazeFuel);
             AddExecutor(ExecutorType.GoToBattlePhase, ReadyToBattle);
@@ -580,8 +581,11 @@ namespace WindBot.Game.AI.Decks
             }
             if (link.IsActivateCode(CardId.Blaze) && hint == HintMsg.Faceup)
             {
-                _blazeTarget = cards.OrderByDescending(c => c.Controller == 0).ThenByDescending(c => c.IsAttack())
-                    .ThenByDescending(c => !c.IsDisabled()).ThenByDescending(c => c.Attack).First();
+                _blazeTarget = cards.Where(c => c.Controller == 0 && !_piercing.Contains(c))
+                    .OrderByDescending(c => c.IsAttack() && !c.IsDisabled()).ThenByDescending(c => !c.IsDisabled())
+                    .ThenByDescending(c => c.Attack).FirstOrDefault();
+                if (_blazeTarget == null)
+                    return cancelable ? new List<ClientCard>() : base.OnSelectCard(cards, min, max, hint, cancelable);
                 return new[] { _blazeTarget };
             }
             if (link.IsActivateCode(CardId.Fires) && hint == HintMsg.AddToHand)
@@ -611,9 +615,20 @@ namespace WindBot.Game.AI.Decks
             return Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 && Duel.Turn > 1 && Bot.HasAttackingMonster();
         }
 
+        private bool ActivateSetBlaze()
+        {
+            // Prefer a legal Set copy before the granted effect wipes it out.
+            return Card.Location == CardLocation.SpellZone && ActivateBlaze();
+        }
+
         private bool ActivateBlaze()
         {
             if (!ReadyToBattle() || DefaultCheckWhetherSpellActivateWillBeNegated(Card)) return false;
+            // The grant is chosen at resolution, potentially on either side.
+            // Let the first copy resolve before checking for another unmarked
+            // Incarnate or retrying after a negate in a new window.
+            if (Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Blaze)))
+                return false;
             return Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Exodia) && c.IsAttack() && !_piercing.Contains(c)
                 && !DefaultCheckWhetherCardIsNegated(c)
                 && (Enemy.HasDefendingMonster() || WorthEquipping(c) && CanEquipBlaze(Card)));
