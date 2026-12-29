@@ -1381,7 +1381,11 @@ namespace WindBot.Game.AI.Decks
                 return false;
             if (DefaultCheckWhetherBotWillBeBanished(CardType.Spell, CardLocation.SpellZone))
                 return false;
-            var waters = Bot.GetSpells().Where(IsUmi).ToList();
+            // Sea Stealth II has not become Umi while its card activation is pending.
+            // Its later Battle Phase effect uses a different description.
+            var waters = Bot.GetSpells().Where(c => IsUmi(c) && !Duel.CurrentChainInfo.Any(pending =>
+                pending.ActivatePlayer == 0 && pending.RelatedCard == c && pending.IsActivateCode(CardId.SeaStealthII)
+                && pending.ActivateDescription == 0)).ToList();
             if (waters.Count == 0)
                 return false;
             // Chain to the trap activation, never its temporary banish. Reef resolves

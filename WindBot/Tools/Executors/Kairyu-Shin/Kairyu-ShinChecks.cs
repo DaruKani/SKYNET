@@ -1419,6 +1419,69 @@ internal sealed class KairyuShinChecks
             Check(choice == -1 && !_ai.HaveSelectedCards(), "hold Stealth against banishment" + label);
     }
 
+    private void PendingSeaII(int cycloneTarget)
+    {
+        // The observed Turn 5 activation offered Reef and Stealth's banish.
+        // Only Ocean was payable before Sea Stealth II acquired the Umi name.
+        _duel.Turn = 5;
+        Bot.LifePoints = 8000;
+        _duel.Fields[1].LifePoints = 3150;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        Place(Penguin, CardLocation.Hand);
+        Place(Penguin, CardLocation.Hand, 1);
+        Place(Tachyon, CardLocation.Grave);
+        var ocean = Place(Ocean, CardLocation.SpellZone, 5);
+        var trap = Place(Stealth, CardLocation.SpellZone);
+        Place(Imperm, CardLocation.SpellZone, 1).Position = (int)CardPosition.FaceDownDefence;
+        var reef = Place(Reef, CardLocation.SpellZone, 2);
+        reef.Position = (int)CardPosition.FaceDownDefence;
+        var giga = Place(Giga, CardLocation.MonsterZone, 1);
+        var dragon = Place(Dragon, CardLocation.MonsterZone, 2);
+        foreach (var monster in new[] { giga, dragon })
+        {
+            typeof(ClientCard).GetProperty("Attack").SetValue(monster, monster.Data.Attack + 200);
+            typeof(ClientCard).GetProperty("Level").SetValue(monster, 4);
+        }
+        var sea = Place(SeaII, CardLocation.Hand, 2);
+        Move(sea, CardLocation.SpellZone, 3);
+        Chain(sea);
+        if (cycloneTarget != 0)
+            ThreatenBackrow(Cyclone, cycloneTarget == Ocean ? ocean : sea, 0);
+        var offers = new[] { reef, trap };
+        var descs = new[] { 0, Stealth * 16 + 1 };
+        var forced = new[] { false, false };
+        int choice = _ai.OnSelectChain(offers, descs, forced, 0);
+        if (cycloneTarget == Ocean)
+        {
+            Check(choice == 0, "chain Reef when Cyclone threatens the already active Ocean");
+            reef.Position = (int)CardPosition.FaceUpAttack;
+            Chain(reef);
+            Check(Pick(HintMsg.ToGrave, ocean) == ocean, "pay with the only legal targeted Ocean");
+            return;
+        }
+        Check(choice == -1 && !_ai.HaveSelectedCards(), "wait for Sea Stealth II to resolve before paying Reef");
+        if (cycloneTarget == SeaII)
+        {
+            _duel.SolvingChainIndex = 2;
+            Move(sea, CardLocation.Removed);
+            Bot.Banished.Add(sea);
+            _ai.OnChainSolved(2);
+        }
+        End();
+        _duel.ChainTargets.Clear();
+        choice = _ai.OnSelectChain(offers, descs, forced, 0);
+        if (cycloneTarget == SeaII)
+        {
+            Check(choice == -1 && !_ai.HaveSelectedCards(), "keep the lone Ocean after Cyclone removes the pending copy");
+            return;
+        }
+        Check(choice == 0, "accept Reef on a fresh offer after Sea Stealth II resolves");
+        reef.Position = (int)CardPosition.FaceUpAttack;
+        Chain(reef);
+        Check(Pick(HintMsg.ToGrave, ocean, sea) == sea, "pay with resolved Sea Stealth II to retain Ocean's bonus");
+    }
+
     private void BreakDuringKraken(int targetId, bool spare = true, bool reverse = false, bool negated = false,
         int life = 5600, bool second = false, bool covered = false)
     {
@@ -1641,6 +1704,9 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().BackrowResponse(Ocean, Ocean);
         new KairyuShinChecks().BackrowResponse(Ocean, 0, reefOffered: true);
         new KairyuShinChecks().BackrowResponse(Ocean, 0, reefOffered: true, reverse: true);
+        new KairyuShinChecks().PendingSeaII(Ocean);
+        new KairyuShinChecks().PendingSeaII(0);
+        new KairyuShinChecks().PendingSeaII(SeaII);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }
