@@ -1730,6 +1730,70 @@ internal static class RaiseMoonChecks
         Finish();
     }
 
+    private static void RestrictedReturns()
+    {
+        const int hunter = 4130270, infiniteLight = 72883039, metaion = 74530899;
+        foreach (bool disabled in new[] { false, true })
+        {
+            // G.B. Hunter blocks all on-field returns. Both Xyz Summons are
+            // legal, but the server cannot offer JACKPOT's return until it lifts.
+            Start();
+            duel.Turn = 2;
+            var blocker = Monster(hunter, 0, 1);
+            if (disabled)
+                Disable(blocker);
+            Monster(BlueEyes, 1, 1);
+            enemy.SpellZone[0] = Card(City, CardLocation.SpellZone, 1);
+            Monster(Carol, 0);
+            Monster(Lapi, 1);
+            var main = Idle();
+            main.SpecialSummonableCards.Add(Extra(Jackpot));
+            Extra(Bets).ActionIndex[1] = 1;
+            main.SpecialSummonableCards.Add(Extra(Bets));
+            Planned("G.B. Hunter disabled=" + disabled, MainPhaseAction.MainAction.SpSummon, disabled ? 0 : 1);
+
+            foreach (int id in new[] { Sharna, Kulshe })
+            {
+                Open(id, Lapi);
+                duel.Turn = 2;
+                blocker = Monster(hunter, 0, 1);
+                if (disabled)
+                    Disable(blocker);
+                enemy.SpellZone[0] = Card(City, CardLocation.SpellZone, 1);
+                int reveal = ai.OnSelectChain(bot.Hand, new[] { Desc(id, 0), Desc(Lapi, 0) }, new[] { false, false }, 0);
+                Check("Drawn monster vs Hunter " + id + " disabled=" + disabled, reveal == (disabled ? 0 : 1));
+            }
+
+            // Infinite Light is a legal return even while it protects Metaion.
+            // Kulshe claims it, leaving no useful detach unless the trap is off.
+            Start();
+            NextTurn();
+            var jackpot = Monster(Jackpot, 0);
+            jackpot.RawOverlays.AddRange(new[] { Carol, Lapi });
+            var kulshe = Monster(Kulshe, 1);
+            var lord = Monster(metaion, 0, 1);
+            var light = enemy.SpellZone[0] = Card(infiniteLight, CardLocation.SpellZone, 1);
+            if (disabled)
+                Disable(light);
+            Check("Reserve Infinite Light for Kulshe " + disabled, FirstTrigger(kulshe, 1, jackpot, false) == kulshe);
+            Link(kulshe, 1);
+            duel.CurrentChainInfo[0].Targets.Add(Pick(HintMsg.ToDeck, light));
+            int next = ai.OnSelectChain(new[] { jackpot }, new[] { Desc(Jackpot, 1) }, new[] { false }, 0);
+            Check("Count only unreserved, returnable cards under Infinite Light " + disabled, next == (disabled ? 0 : -1));
+            if (disabled)
+            {
+                Link(jackpot, 1);
+                var costs = jackpot.RawOverlays.Select(c => Card(c, CardLocation.Overlay)).ToArray();
+                var paid = ai.OnSelectCard(costs, 1, 2, HintMsg.RemoveXyz, false);
+                Check("One material for the exposed Timelord", paid.Count == 1 && costs.Contains(paid[0]));
+                jackpot.RawOverlays.Remove(paid[0].Id);
+                duel.SolvingChainIndex = 2;
+                Check("Return Metaion while Infinite Light is disabled", Pick(HintMsg.ToDeck, light, lord) == lord);
+            }
+            Finish();
+        }
+    }
+
     private static void UnaffectedReturns()
     {
         const int falcon = 86221741, rising = 71222868, armor = 54082269, arrival = 11738489;
@@ -2735,6 +2799,7 @@ internal static class RaiseMoonChecks
         ProtectedReturns();
         TargetingWindows();
         UnaffectedReturns();
+        RestrictedReturns();
         StockBattleFinish();
         SaveBrightLights();
         CheckOphion();

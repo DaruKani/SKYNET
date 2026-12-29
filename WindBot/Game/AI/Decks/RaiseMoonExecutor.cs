@@ -74,6 +74,8 @@ namespace WindBot.Game.AI.Decks
             public const int CyberdarkEnd = 37542782; // Cyberdark End Dragon
             public const int FinalSigma = 42632209; // Geomathmech Final Sigma
             public const int Noir = 83827392; // Expurrely Noir
+            public const int GBHunter = 4130270; // G.B. Hunter
+            public const int InfiniteLight = 72883039; // Infinite Light
             public const int DisPater = 27572350; // Bystial Dis Pater
             public const int Baronne = 84815190; // Baronne de Fleur
             public const int Dragite = 9464441; // Adamancipator Risen - Dragite
@@ -277,7 +279,7 @@ namespace WindBot.Game.AI.Decks
             public int TwinklingUsed, ReturnZone, FinishScore, HostIndex;
             public int SpecialsAfterReturn, SetTwinkling, SpellAnswers;
             public int Untargetable, ProtectedFromEffects;
-            public bool LiveSweep, NoBattleDamage;
+            public bool LiveSweep, NoBattleDamage, FieldReturnsBlocked;
             public int[] ProtectedPower;
             public bool NegateAfterReturn;
             public bool DisPater, DisPaterAfterReturn, OwnBanished;
@@ -455,12 +457,31 @@ namespace WindBot.Game.AI.Decks
                 CardId.ArrivalCyberse, CardId.Howitzer, CardId.CyberdarkEnd);
         }
 
+        private bool FieldReturnsBlocked
+        {
+            get
+            {
+                return Enemy.MonsterZone.Concat(Bot.MonsterZone).Any(c => c != null && c.IsFaceup() &&
+                    c.IsCode(CardId.GBHunter) && !DefaultCheckWhetherCardIsNegated(c));
+            }
+        }
+
+        private bool CannotReturn(ClientCard card)
+        {
+            // These player restrictions also apply to non-targeting returns.
+            // Infinite Light remains removable even while it protects Timelords.
+            return FieldReturnsBlocked || ImmuneToReturn(card) ||
+                card.Location == CardLocation.MonsterZone && card.IsFaceup() && card.HasSetcode(0x4a) &&
+                Enemy.SpellZone.Concat(Bot.SpellZone).Any(c => c != null && c.IsFaceup() &&
+                    c.IsCode(CardId.InfiniteLight) && !DefaultCheckWhetherCardIsNegated(c));
+        }
+
         private bool CanReturnByTarget(ClientCard card)
         {
             // The generic avoidance list includes Bets in every zone.
             // Only its Extra Monster Zone grants the immunity.
-            return !card.IsFaceup() || !ImmuneToReturn(card) && !card.IsShouldNotBeMonsterTarget() &&
-                (card.IsCode(CardId.NoMoreBets) || !BlocksTargeting(card));
+            return !CannotReturn(card) && (!card.IsFaceup() || !card.IsShouldNotBeMonsterTarget() &&
+                (card.IsCode(CardId.NoMoreBets) || !BlocksTargeting(card)));
         }
 
         private bool LiveHypernova()
@@ -552,11 +573,12 @@ namespace WindBot.Game.AI.Decks
                 Negate = OtherJackpotNegate(threats),
                 DisPater = threats.Any(ReadyDisPater),
                 OwnBanished = Bot.Banished.Count != 0,
+                FieldReturnsBlocked = FieldReturnsBlocked,
                 JackpotUsed = (_drawUses & Bit(CardId.Jackpot)) != 0
             };
-            var protectedBodies = Enemy.GetFaceupMonsters().Where(c => !CanReturnByTarget(c)).ToList();
+            var protectedBodies = Enemy.GetMonsters().Where(c => !CanReturnByTarget(c)).ToList();
             state.Untargetable = protectedBodies.Count;
-            state.ProtectedFromEffects = protectedBodies.Count(ImmuneToReturn);
+            state.ProtectedFromEffects = protectedBodies.Count(CannotReturn);
             state.LiveSweep = LiveHypernova();
             state.NoBattleDamage = DamagePrevented;
             state.ProtectedPower = protectedBodies.Select(DefenderPower).ToArray();
@@ -678,7 +700,7 @@ namespace WindBot.Game.AI.Decks
                 if (state.ReturnZone == 1)
                     state.ReturnZone = 0;
             }
-            if (id == CardId.Kulshe && state.Backrow > 0)
+            if (id == CardId.Kulshe && !state.FieldReturnsBlocked && state.Backrow > 0)
             {
                 --state.Backrow;
                 if (state.ReturnZone == 2)
@@ -922,7 +944,8 @@ namespace WindBot.Game.AI.Decks
             if (id == CardId.Jackpot)
             {
                 attack = state.Monsters > 0 ? 0 : 1400;
-                if (live && !state.JackpotUsed && state.Monsters + state.Backrow > state.ProtectedFromEffects)
+                if (live && !state.JackpotUsed && !state.FieldReturnsBlocked &&
+                    state.Monsters + state.Backrow > state.ProtectedFromEffects)
                 {
                     int detach = state.Attack() + state.ProjectedAttack(attack) >= state.Life ||
                         (state.Battle && state.Monsters == 0 && state.Backrow == 2) ? 2 : 1;
@@ -1243,7 +1266,8 @@ namespace WindBot.Game.AI.Decks
                 return 5;
             if (step.Action == MoonAction.Stack)
             {
-                if (root.Monsters > 0 && step.Choice == CardId.Sharna || root.Backrow > 0 && step.Choice == CardId.Kulshe)
+                if (root.Monsters > root.Untargetable && step.Choice == CardId.Sharna ||
+                    !root.FieldReturnsBlocked && root.Backrow > 0 && step.Choice == CardId.Kulshe)
                     return 8;
                 if (root.Protected && !root.Trap && !root.Has(CardId.BrightLights) && step.Choice == CardId.BrightLights)
                     return 7;
@@ -2254,9 +2278,9 @@ namespace WindBot.Game.AI.Decks
             var names = new List<int>();
             if (HasBets || HasJackpot || DrawPenalty || Enemy.GetFieldCount() > 0)
             {
-                if (Enemy.GetSpellCount() > 0)
+                if (Enemy.GetSpells().Any(CanReturnByTarget))
                     names.Add(CardId.Kulshe);
-                if (Enemy.GetMonsterCount() > 0)
+                if (Enemy.GetMonsters().Any(CanReturnByTarget))
                     names.Add(CardId.Sharna);
                 if (HasBets && !Bot.HasInHandOrInSpellZone(CardId.BrightLights))
                     names.Add(CardId.BrightLights);
@@ -2282,8 +2306,8 @@ namespace WindBot.Game.AI.Decks
 
         private bool CityRemoval()
         {
-            return OwnTurn && OpenChain && CanDraw && (Bot.HasInHand(CardId.Sharna) && Enemy.GetMonsterCount() > 0 ||
-                Bot.HasInHand(CardId.Kulshe) && Enemy.GetSpellCount() > 0) && CityEffect();
+            return OwnTurn && OpenChain && CanDraw && (Bot.HasInHand(CardId.Sharna) && Enemy.GetMonsters().Any(CanReturnByTarget) ||
+                Bot.HasInHand(CardId.Kulshe) && Enemy.GetSpells().Any(CanReturnByTarget)) && CityEffect();
         }
 
         private static bool CanPlaySecondCity(bool spent, bool ready, bool caster, int freeSpells,
@@ -2345,8 +2369,8 @@ namespace WindBot.Game.AI.Decks
         {
             var hand = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Hand).ToList();
             ClientCard summon = hand.Where(CanDrawSummon)
-                .OrderByDescending(c => c.IsCode(CardId.Sharna) && Enemy.GetMonsterCount() > 0)
-                .ThenByDescending(c => c.IsCode(CardId.Kulshe) && Enemy.GetSpellCount() > 0)
+                .OrderByDescending(c => c.IsCode(CardId.Sharna) && Enemy.GetMonsters().Any(CanReturnByTarget))
+                .ThenByDescending(c => c.IsCode(CardId.Kulshe) && Enemy.GetSpells().Any(CanReturnByTarget))
                 .ThenByDescending(c => c.IsCode(CardId.Lapi))
                 .ThenByDescending(c => c.IsCode(CardId.Cielo))
                 .ThenByDescending(c => c.IsCode(CardId.Carol) && Bot.GetMonsterCount() > 0)
@@ -2879,7 +2903,7 @@ namespace WindBot.Game.AI.Decks
             // sole target wastes a material and its once-per-turn removal.
             var reserved = Duel.CurrentChainInfo.Where(link => link.ActivatePlayer == 0 &&
                 link.IsActivateCode(CardId.Sharna, CardId.Kulshe)).SelectMany(link => link.Targets);
-            return cards.Except(reserved).Where(c => !ImmuneToReturn(c));
+            return cards.Except(reserved).Where(c => !CannotReturn(c));
         }
 
         private static int ThreatValue(ClientCard c)
@@ -3019,7 +3043,8 @@ namespace WindBot.Game.AI.Decks
                 return DestroyTarget(cards);
             if ((source.IsCode(CardId.AriseHeart) && hint == HintMsg.Remove) ||
                 (source.IsCode(CardId.Sharna, CardId.Kulshe) && hint == HintMsg.ToDeck))
-                return cards.Where(c => c.Controller == 1 && c.IsOnField() && !ImmuneToReturn(c))
+                return cards.Where(c => c.Controller == 1 && c.IsOnField() &&
+                    (hint == HintMsg.Remove ? !ImmuneToReturn(c) : !CannotReturn(c)))
                     .OrderByDescending(ThreatValue).FirstOrDefault();
             if (source.IsCode(CardId.Gradielle) && hint == HintMsg.XyzMaterial)
                 return cards.Where(c => c.Controller == 1 && c.Location == CardLocation.Grave)
@@ -3128,7 +3153,7 @@ namespace WindBot.Game.AI.Decks
                 ((activating && source.IsCode(CardId.Ptolemy)) || (resolving && link.IsActivateCode(CardId.Jackpot))))
             {
                 var priority = Unreserved(cards).OrderByDescending(ThreatValue);
-                var selected = priority.Concat(cards.OrderBy(ImmuneToReturn).ThenByDescending(ThreatValue))
+                var selected = priority.Concat(cards.OrderBy(CannotReturn).ThenByDescending(ThreatValue))
                     .Distinct().Take(min).ToList();
                 return selected.Count == min ? selected : null;
             }
