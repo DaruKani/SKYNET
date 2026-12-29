@@ -93,7 +93,7 @@ namespace WindBot.Game.AI.Decks
             // on resolution. Gaze can still use Magician in the graveyard.
             AddExecutor(ExecutorType.Activate, CardId.Gaze, () => Ready() && !_darkLocked && !Field(CardId.Dragoon) &&
                 (Duel.Player == 1 || Duel.Turn > 1 && EnemyBoard() && !Backrow(CardId.Deception))
-                && !Enumerable.Range(1, Duel.CurrentChainInfo.Count).Any(LiveNibiru));
+                && !PendingNibiru());
             AddExecutor(ExecutorType.Activate, CardId.Magician, () => CanSearch() && Bot.HasInDeck(CardId.Gaze));
             AddExecutor(ExecutorType.SpSummon, CardId.Magician, SummonMagician);
             AddExecutor(ExecutorType.Activate, CardId.BlackWitch, () => Ready() &&
@@ -1846,6 +1846,11 @@ namespace WindBot.Game.AI.Decks
                 && link.IsActivateCode(_CardId.NibiruThePrimalBeing);
         }
 
+        private bool PendingNibiru()
+        {
+            return Duel.SolvingChainIndex == 0 && Enumerable.Range(1, Duel.CurrentChainInfo.Count).Any(LiveNibiru);
+        }
+
         private bool QueenRefund(ClientCard cost)
         {
             if (UsedGrave(cost.Id) || DefaultCheckWhetherCardIdIsNegated(cost.Id) || DefaultCheckWhetherBotWillBeBanished(cost))
@@ -2025,7 +2030,9 @@ namespace WindBot.Game.AI.Decks
 
         protected override bool SpoilsEffect()
         {
-            if (Card.Location != CardLocation.Grave && HoldFusion())
+            // Both Spoils modes put a monster into the pending tribute.
+            // Setting Spoils from the graveyard spends no material.
+            if (Card.Location != CardLocation.Grave && (PendingNibiru() || HoldFusion()))
                 return false;
             if (Duel.Player == 0 && Card.Location != CardLocation.Grave && !Respond() && !Duel.ChainTargets.Contains(Card)
                 && Field(CardId.Mu) && Bot.HasInExtra(CardId.Baronne) && !Field(CardId.Baronne)

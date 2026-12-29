@@ -1151,6 +1151,81 @@ internal static class WhiteForestAzaminaChecks
         }
     }
 
+    private static void SpoilsAfterNibiru()
+    {
+        // Elzette, Imperm, WANTED, Spoils and Azamina Elzette. Silvy finds Tales.
+        // Rciela pays Tales to find Rucia. Black Witch sends the reset Tales and is banished for Magician.
+        Start(Rciela, Magician);
+        DrawHand(Spoils, AzaminaElzette, Rucia);
+        var spoils = bot.Hand[0];
+        var illusion = bot.Hand[1];
+        var caster = bot.Hand[2];
+        bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == Rciela));
+        bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == Magician));
+        foreach (int id in new[] { InfiniteImpermanence, Elzette, Silvy, Wanted, Tales })
+            bot.Graveyard.Add(Card(id, CardLocation.Grave));
+        bot.Banished.Add(Card(BlackWitch, CardLocation.Removed));
+        Chain(bot.MonsterZone[0], 0);
+        Finish();
+        Chain(bot.MonsterZone[1], 0);
+        var nibiru = Card(27204311, CardLocation.Hand, 1);
+        Chain(nibiru, 0);
+        Check(!Accept(spoils, 0) && !ai.HaveSelectedCards(), "save both Spoils materials through Nibiru");
+        duel.SolvingChainIndex = 2;
+        for (int zone = 0; zone < 2; zone++)
+        {
+            var body = bot.MonsterZone[zone];
+            body.Location = CardLocation.Grave;
+            bot.Graveyard.Add(body);
+            bot.MonsterZone[zone] = null;
+        }
+        nibiru.Location = CardLocation.MonsterZone;
+        duel.Fields[1].MonsterZone[0] = nibiru;
+        bot.MonsterZone[0] = Card(27204312, CardLocation.MonsterZone);
+        ai.OnChainSolved(2);
+        duel.SolvingChainIndex = 1;
+        var gaze = Select(HintMsg.AddToHand, 1, 1, Card(Gaze, CardLocation.Deck)).Single();
+        gaze.Location = CardLocation.Hand;
+        bot.Hand.Add(gaze);
+        Finish();
+
+        // The Token alone cannot meet Spoils' race condition. Restore a legal body first.
+        Chain(illusion, 0);
+        duel.SolvingChainIndex = 1;
+        var summon = Select(HintMsg.SpSummon, 1, 1, illusion, caster).Single();
+        bot.Hand.Remove(summon);
+        summon.Location = CardLocation.MonsterZone;
+        summon.Sequence = 1;
+        bot.MonsterZone[1] = summon;
+        Finish();
+        Check(Accept(spoils, 0), "take the live Spoils offer after Azamina Elzette resolves");
+        bot.Hand.Remove(spoils);
+        spoils.Location = CardLocation.SpellZone;
+        Chain(bot.SpellZone[0] = spoils, 0);
+        Check(ai.OnSelectOption(new[] { Spoils * 16 + 2, Spoils * 16 + 3 }) == 1, "choose the Fusion mode");
+        duel.SolvingChainIndex = 1;
+        var ilia = bot.ExtraDeck.First(c => c.Id == Ilia);
+        Check(Select(HintMsg.SpSummon, 1, 1, bot.ExtraDeck.Single(c => c.Id == Mu), ilia).Single() == ilia,
+            "summon Ilia after the tribute");
+        var pair = Select(HintMsg.FusionMaterial, 2, 2, caster, illusion);
+        Check(pair.Contains(illusion) && pair.Contains(caster) && !ai.HaveSelectedCards(),
+            "preserve the Illusion and LIGHT Spellcaster for this Fusion");
+        Finish();
+
+        Start();
+        DrawHand(Elzette, Spoils);
+        Chain(bot.Hand[0], 0);
+        spoils = bot.Hand[1];
+        bot.Hand.Remove(spoils);
+        spoils.Location = CardLocation.Grave;
+        bot.Graveyard.Add(spoils);
+        Chain(Card(AshBlossomJoyousSpring, CardLocation.Grave, 1), -AshBlossomJoyousSpring * 16);
+        duel.SolvingChainIndex = 2;
+        ai.OnChainSolved(2);
+        Finish(true);
+        Check(Accept(spoils, 1), "reset Spoils after paying for a negated monster effect");
+    }
+
     private static void EarlyNibiru()
     {
         Start(Diabell);
@@ -1561,6 +1636,7 @@ internal static class WhiteForestAzaminaChecks
             SimultaneousTriggers();
             QueenIntoNibiru();
             GazeAfterNibiru();
+            SpoilsAfterNibiru();
             EarlyNibiru();
             DragoonPayment();
             TargetedWanted();
