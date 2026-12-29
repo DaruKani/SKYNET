@@ -241,7 +241,7 @@ namespace WindBot.Game.AI.Decks
         private Position _expected;
         private Use _used;
         private int _link, _summons, _specials, _forgottenThrough, _setAtActivation;
-        private ClientCard _forgottenSend;
+        private ClientCard _forgottenSend, _armySet;
         private bool _validated, _compatible, _disconnected;
         private readonly object _requestLock = new object();
         private CancellationTokenSource _request;
@@ -1913,7 +1913,13 @@ namespace WindBot.Game.AI.Decks
             if (id == Changshi && field) _used |= Use.Mill;
             if (id == Reverie && !field) _used |= grave ? Use.ReverieGrave : Use.ReverieHand;
             if (id == Samuel && field) _used |= Use.SamuelRevive;
-            if (id == Army) _used |= desc == Util.GetStringId(Army, 1) ? Use.SendArmy : Use.ArmySummon;
+            if (id == Army)
+            {
+                if (desc == Util.GetStringId(Army, 1) || (grave && chain.RelatedCard == _armySet))
+                    _used |= Use.SendArmy;
+                else if (desc == Util.GetStringId(Army, 0) || armySpecialSummonEffectCommittedThisTurn)
+                    _used |= Use.ArmySummon;
+            }
             if (id == Hubrow && desc != Util.GetStringId(Hubrow, 2)) _used |= Use.HubrowMill;
             if (id == Grace && grave) _used |= Use.GraceRevive;
             if (id == Great) _used |= desc == Util.GetStringId(Great, 2) ? Use.Bounce : Use.Find;
@@ -8202,27 +8208,33 @@ namespace WindBot.Game.AI.Decks
                 return false;
             }
 
-            if ((Card.Location == CardLocation.Hand || Card.Location == CardLocation.Grave)
-                && HasFaceupCall())
+            // Only the Set effect is a trigger. Some hosts omit its
+            // description in an effect-confirmation or chain window.
+            bool trigger = ActivateDescription == Util.GetStringId(Army, 1)
+                || (ActivateDescription <= 0 && (AI.SelectingEffectYn || CurrentTiming != -1));
+            if (trigger)
             {
-
-
-                if (!HasUnusedArmySpecialSummonAvailable())
+                if (Card.Location != Grave || (_used & Use.SendArmy) != 0
+                    || !HasOpenSpellZone() || !Bot.HasInGraveyard(Haunted)
+                    || Bot.HasInSpellZone((int)Floodgate.Necrovalley, true, true)
+                    || Enemy.HasInSpellZone((int)Floodgate.Necrovalley, true, true))
                     return false;
-
-                armySpecialSummonEffectCommittedThisTurn = true;
-                DebugRoute("ACCEPT Army Special Summon before considering Mezuki");
+                _armySet = Card;
                 return true;
             }
 
-            return Card.Location == CardLocation.Grave
-                && HasOpenSpellZone()
-                && Bot.HasInGraveyard(CardId.CallOfTheHaunted);
+            if ((ActivateDescription > 0 && ActivateDescription != Util.GetStringId(Army, 0))
+                || (Card.Location != Hand && Card.Location != Grave)
+                || !HasUnusedArmySpecialSummonAvailable())
+                return false;
+            armySpecialSummonEffectCommittedThisTurn = true;
+            DebugRoute("ACCEPT Army Special Summon before considering Mezuki");
+            return true;
         }
 
         private bool HasUnusedArmySpecialSummonAvailable()
         {
-            if (armySpecialSummonEffectCommittedThisTurn
+            if (armySpecialSummonEffectCommittedThisTurn || (_used & Use.ArmySummon) != 0
                 || !HasFaceupCall()
                 || !HasOpenMainMonsterZone())
             {
@@ -9675,6 +9687,12 @@ namespace WindBot.Game.AI.Decks
                 if (lord != null)
                     return new[] { lord };
             }
+            if (chain == null && _armySet != null && (current == null || current == _armySet)
+                && hint == HintMsg.Set && min == 1 && max == 1)
+            {
+                var call = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == Grave && c.IsCode(Haunted));
+                return call == null ? null : new[] { call };
+            }
             if (source == CardId.CallOfTheForgotten && hint == HintMsg.Set)
             {
                 var calls = cards.Where(c => c.Controller == 0 && c.IsCode(CardId.CallOfTheHaunted))
@@ -10271,11 +10289,6 @@ namespace WindBot.Game.AI.Decks
                         return SelectReverieReviveTarget(cards, min, max);
                     if (hint == HintMsg.XyzMaterial)
                         return SelectReverieOverlayReloadTarget(cards, min, max);
-                    break;
-
-                case CardId.ArmyOfTheHaunted:
-                    if (hint == HintMsg.Set)
-                        return SelectByIdPriority(cards, min, max, CardId.CallOfTheHaunted);
                     break;
 
                 case CardId.CallOfTheHaunted:
@@ -11541,6 +11554,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnChainEnd()
         {
             ResetAction();
+            _armySet = null;
             currentNegateCardList.Clear();
             selectedHublotXyzId = 0;
             selectedChangshiMillId = 0;
@@ -11589,6 +11603,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnNewTurn()
         {
             ResetAction();
+            _armySet = null;
             _expected = null;
             _used = Use.None;
             _summons = _specials = 0;

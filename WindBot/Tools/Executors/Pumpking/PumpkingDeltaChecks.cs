@@ -250,12 +250,12 @@ internal static class PumpkingDeltaChecks
         menu.ActivableDescs.Add(desc);
     }
 
-    private static void AddLink(ClientCard card, int offset = 0)
+    private static void AddLink(ClientCard card, int offset = 0, int? description = null)
     {
         duel.SolvingChainIndex = 0;
         ai.OnChaining(card, card.Controller);
         duel.CurrentChain.Add(card);
-        duel.CurrentChainInfo.Add(new ChainInfo(card, card.Controller, card.Id * 16 + offset));
+        duel.CurrentChainInfo.Add(new ChainInfo(card, card.Controller, description ?? card.Id * 16 + offset));
         duel.LastChainPlayer = card.Controller;
     }
 
@@ -636,6 +636,55 @@ internal static class PumpkingDeltaChecks
             Move(pumpkin, M);
             Solve(1);
         }
+    }
+
+    private static void ArmyEffects(int description, bool negated = false, bool opponent = false, bool full = false)
+    {
+        Start();
+        duel.Turn = opponent ? 3 : 4;
+        duel.Player = opponent ? 1 : 0;
+        ai.OnNewTurn();
+        Put(Ghost, M);
+        bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == Samuel));
+        Put(Samuel, M, 5);
+        Put(Call, S);
+        var target = Put(Call, G);
+        if (full)
+            for (int i = 1; i < 5; i++)
+                Put(i < 3 ? Fortification : CardId.InfiniteImpermanence, S, i).Position = (int)CardPosition.FaceDown;
+        var army = Put(Army, M, 1);
+        Move(army, G);
+        bool accept = description == 0
+            ? ai.OnSelectChain(new[] { army }, new[] { 0 }, new[] { false }, 0) == 0
+            : ai.OnSelectEffectYn(army, description);
+        if (full)
+        {
+            Check(!accept && !ai.HaveSelectedCards(), "hold Army's Set trigger with no free back row");
+            return;
+        }
+        Check(accept, "use Army's graveyard Set while another Call is face-up");
+        AddLink(army, description: description < 0 ? 221 : description);
+        Check(Select(HintMsg.Set, 1, 1, target).Single() == target && !ai.HaveSelectedCards(),
+            "target the offered graveyard Call once on " + (opponent ? "the opposing turn" : "our turn"));
+        if (negated)
+        {
+            AddLink(Put(84815190, M, 0, 1), 1); // Baronne de Fleur
+            Solve(2);
+        }
+        else
+        {
+            duel.SolvingChainIndex = 1;
+            target.Position = (int)CardPosition.FaceDown;
+            Move(target, S, 1);
+        }
+        Solve(1, negated);
+        if (opponent)
+            return;
+        var menu = Menu();
+        Offer(menu, army, 6, Army * 16);
+        var action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 6,
+            "Army can still summon itself after its " + (negated ? "negated" : "resolved") + " Set");
     }
 
     private const int Typhoon = 5318639, Cyclone = 8267140;
@@ -1657,6 +1706,12 @@ internal static class PumpkingDeltaChecks
         SamuelAfterAsh(Bloom, true);
         SamuelAfterAsh(CardId.MaxxC);
         SamuelAfterAsh(Great);
+        ArmyEffects(Army * 16 + 1);
+        ArmyEffects(Army * 16 + 1, negated: true);
+        ArmyEffects(-1);
+        ArmyEffects(0, negated: true);
+        ArmyEffects(Army * 16 + 1, opponent: true);
+        ArmyEffects(Army * 16 + 1, full: true);
         GreatSearch(false, Typhoon);
         GreatSearch(true, Cyclone);
         GreatSearch(false, 0);
