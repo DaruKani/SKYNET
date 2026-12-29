@@ -301,6 +301,58 @@ internal static class YummyChecks
         Check(Special(Gravity) == Gravity, "link away Sorrowcat to recover the spent Herald");
     }
 
+    private static void SorrowcatEntry()
+    {
+        const int Necrovalley = 47355498;
+        foreach (string state in new[] { "fresh Herald", "spent Herald", "no Surprise", "no planner", "occupied",
+            "Necrovalley", "spent Gravity", "banished Herald" })
+        {
+            Start(CupsyWay, Marshmao, Cooky);
+            duel.Turn = 3;
+            bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == CupsyWay));
+            bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == Snatchy));
+            bot.Graveyard.Add(Card(Snatchy, CardLocation.Grave));
+            bot.SpellZone[5] = Card(Mignon, CardLocation.SpellZone);
+            if (state != "no Surprise")
+                DrawHand(Surprise);
+            if (state == "banished Herald")
+            {
+                bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == Herald));
+                bot.Banished.Add(Card(Herald, CardLocation.Removed));
+            }
+            else if (state != "fresh Herald")
+                SpentSynchro(Herald);
+            if (state == "occupied")
+            {
+                bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == Elf));
+                bot.MonsterZone[5] = Card(Elf, CardLocation.MonsterZone);
+                bot.MonsterZone[5].Sequence = 5;
+            }
+            if (state == "Necrovalley")
+                duel.Fields[1].SpellZone[5] = Card(Necrovalley, CardLocation.SpellZone, 1);
+            if (state == "spent Gravity")
+            {
+                bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == Gravity));
+                bot.Graveyard.Add(Card(Gravity, CardLocation.Grave));
+            }
+            if (state == "no planner")
+                ((System.Threading.CancellationTokenSource)PlannerField("_lifetime")).Cancel();
+
+            int choice = state == "no Surprise" ? Special(Sorrowcat, Marcher) : Special(Marcher, Sorrowcat);
+            if (state == "fresh Herald")
+                Check(choice == Marcher, "keep Marcher when Herald is still in the Extra Deck");
+            else if (state == "spent Herald" || state == "no Surprise" || state == "no planner")
+            {
+                Check(choice == Sorrowcat, "enter the Gravity route with " + state);
+                Check(Select(HintMsg.SynchroMaterial, 1, 1, bot.MonsterZone[1], bot.MonsterZone[2]).Single().Id == Cooky,
+                    "reserve Marshmao for the recovered Herald");
+                Check(ai.OnSelectPlace(Sorrowcat, 1, Zones.z3 | Zones.z5) == Zones.z5, "leave Sorrowcat in Gravity's zone");
+            }
+            else
+                Check(choice != Sorrowcat, "do not enter a blocked Gravity route in " + state);
+        }
+    }
+
     private static void Interruptions()
     {
         Start(Snatchy);
@@ -1639,6 +1691,7 @@ internal static class YummyChecks
             Search();
             Routes();
             SorrowcatRecovery();
+            SorrowcatEntry();
             Interruptions();
             Recovery();
             ArenaDecisions();

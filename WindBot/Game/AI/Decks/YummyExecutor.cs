@@ -564,8 +564,9 @@ namespace WindBot.Game.AI.Decks
             // Sorrowcat returns a different Synchro before reviving itself.
             // A spent Herald can therefore be the target and the next summon.
             bool heraldAvailable = s.Extra.Contains(CardId.Herald);
-            int recycle = !s.CatReturned && !s.GraveLocked && !s.Suppressed.Contains(CardId.Sorrowcat)
-                && (heraldAvailable || s.Grave.Contains(CardId.Herald)) ? Available(s.Grave, SorrowcatTargets) : 0;
+            bool canReturnCat = !s.CatReturned && !s.GraveLocked && !s.Suppressed.Contains(CardId.Sorrowcat);
+            int recycle = canReturnCat && (heraldAvailable || s.Grave.Contains(CardId.Herald))
+                ? Available(s.Grave, SorrowcatTargets) : 0;
             bool catClimb = s.Has(CardId.Gravity) && !herald && ones.Count > 0
                 && ((s.Has(CardId.Sorrowcat) && heraldAvailable) || (s.Grave.Contains(CardId.Sorrowcat) && recycle != 0));
             if (!s.NoSpecial && !catClimb && links.Count > 0 && ones.Count > 0)
@@ -639,14 +640,17 @@ namespace WindBot.Game.AI.Decks
                     && ((elf && herald) || (!s.Search && links.Count > 0 && way.Id == CardId.LollipoWay))
                     && !(s.FlipTargets > 0 && links.Count > 0 && s.Extra.Contains(CardId.CookyWay)))
                     yield return SummonExtra(CardId.Masquerena, way, ones.OrderBy(c => c.Id == CardId.Marshmao ? 0 : 1).First());
+                // Only Sorrowcat can recover Herald from the GY. Save the
+                // second Level 1 to Synchro with Sorrowcat after Gravity.
+                bool cat = way.Id == CardId.CupsyWay && !herald && ones.Count >= 2 && canReturnCat && !s.NoGrave
+                    && s.Extra.Contains(CardId.Gravity) && s.Extra.Contains(CardId.Sorrowcat)
+                    && s.BlockedExtra != 96 && s.Field.All(c => c.Zone < 5)
+                    && (heraldAvailable ? s.Hand.Contains(CardId.Surprise)
+                        && (!s.Extra.Contains(CardId.Marcher) || RecycleWay(s)) : recycle == CardId.Herald);
+                if (cat)
+                    yield return SummonExtra(CardId.Sorrowcat, way, partner);
                 if (canClimb)
                 {
-                    bool cat = way.Id == CardId.CupsyWay && s.Extra.Contains(CardId.Gravity) && s.Extra.Contains(CardId.Sorrowcat)
-                        && s.Field.All(c => c.Zone < 5) && s.Hand.Contains(CardId.Surprise)
-                        && (!s.Extra.Contains(CardId.Marcher) || RecycleWay(s))
-                        && !s.NoGrave && !s.GraveLocked;
-                    if (cat)
-                        yield return SummonExtra(CardId.Sorrowcat, way, partner);
                     // Without another revival, linking first keeps Cupsy available for
                     // Lollipo Way. Marcher first would spend it to return a disabled Way.
                     bool reserveCupsy = elfFirst && !cat && !revive && s.CanLinkElf && !s.GraveLocked
@@ -1653,10 +1657,15 @@ namespace WindBot.Game.AI.Decks
         {
             // The Sorrowcat route recycles a Synchro and turns Gravity into
             // a spare Link-1. Fall back to Marcher if the EMZ is occupied.
-            return CanClimb() && Field(CardId.CupsyWay) && Bot.HasInExtra(CardId.Gravity) && !BanishMaterials()
-                && Bot.GetMonstersInExtraZone().Count == 0 && Hand(CardId.Surprise)
-                && (!Bot.HasInExtra(CardId.Marcher) || (Grave(CardId.Snatchy) && !Field(CardId.Mignon)))
-                && Materials(Body(CardId.CupsyWay), One(CardId.Cooky, CardId.Cupsy, CardId.Lollipo, CardId.Marshmao));
+            ClientCard way = Body(CardId.CupsyWay);
+            if (way == null || !way.IsTuner() || (way.Type == 0 && way.Data != null ? way.Data.Level : way.Level) != 2
+                || Ones().Count < 2 || !Bot.HasInExtra(CardId.Gravity) || BanishMaterials() || !SorrowcatRevivalOpen()
+                || Bot.GetMonstersExtraZoneCount() != 0 || Enemy.GetMonstersExtraZoneCount() == 2)
+                return false;
+            bool climb = Bot.HasInExtra(CardId.Herald)
+                ? Hand(CardId.Surprise) && (!Bot.HasInExtra(CardId.Marcher) || (Grave(CardId.Snatchy) && !Field(CardId.Mignon)))
+                : Grave(CardId.Herald);
+            return climb && Materials(way, One(CardId.Cooky, CardId.Cupsy, CardId.Lollipo, CardId.Marshmao));
         }
 
         private bool MakeGravity()
@@ -1666,10 +1675,15 @@ namespace WindBot.Game.AI.Decks
                 && Ones().Count > 0 && Materials(tuner);
         }
 
-        private bool CanReturnSorrowcat()
+        private bool SorrowcatRevivalOpen()
         {
             return !_catReturned && !Field(CardId.Herald) && !DefaultCheckWhetherCardIdIsNegated(CardId.Sorrowcat)
-                && !Enemy.HasInSpellZone(CardId.Necrovalley, true, true) && !SpecialSummonsBlocked()
+                && !Enemy.HasInSpellZone(CardId.Necrovalley, true, true) && !SpecialSummonsBlocked();
+        }
+
+        private bool CanReturnSorrowcat()
+        {
+            return SorrowcatRevivalOpen()
                 && (Grave(CardId.Herald) || (Bot.HasInExtra(CardId.Herald) && Bot.HasInGraveyard(SorrowcatTargets)));
         }
 
