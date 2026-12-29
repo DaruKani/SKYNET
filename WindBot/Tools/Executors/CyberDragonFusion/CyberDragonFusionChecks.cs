@@ -977,6 +977,107 @@ internal static class CyberDragonFusionChecks
             "Use the newly offered Core normal summon after Repair Plant");
     }
 
+    private static ClientCard PayCore()
+    {
+        ClientCard core = LeaveHand(Id.Core, CardLocation.Grave);
+        ClientCard warwolf = Make(69247929, CardLocation.MonsterZone); // Gene-Warped Warwolf
+        warwolf.Controller = 1;
+        UpdateStats(warwolf);
+        duel.Fields[1].MonsterZone[0] = warwolf;
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        menu.ActivableIndexes.Add(0);
+        menu.ActivableCards.Add(core);
+        menu.ActivableDescs.Add(Id.Core * 16 + 1);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate && !ai.HaveSelectedCards(),
+            "Activate graveyard Core on an empty field without committing a summon target");
+        duel.RemoveCard(CardLocation.Grave, core, 0, core.Sequence);
+        duel.AddCard(CardLocation.Removed, core, 0, 0, core.Position, core.RawId);
+        ai.OnMove(core, 0, (int)CardLocation.Grave, 0, (int)CardLocation.Removed);
+        return core;
+    }
+
+    private static ClientCard ResolveCore(int expected, string message, params int[] offered)
+    {
+        ClientCard core = PayCore();
+        BeginLink(core, Id.Core * 16 + 1);
+        duel.SolvingChainIndex = 1;
+        var cards = offered.Select(id => Make(id == Id.Luminous ? 66664204 : id, CardLocation.Deck)).ToArray();
+        ClientCard pick = ai.OnSelectCard(cards, 1, 1, HintMsg.SpSummon, false).Single();
+        Check(cards.Contains(pick) && pick.Id == expected && bot.Banished.Contains(core) && !ai.HaveSelectedCards(), message);
+        UpdateStats(pick);
+        duel.AddCard(CardLocation.MonsterZone, pick, 0, 0, pick.Position, pick.RawId);
+        ai.OnMove(pick, 0, (int)CardLocation.Deck, 0, (int)CardLocation.MonsterZone);
+        ai.OnChainSolved(1);
+        FinishChain();
+        return pick;
+    }
+
+    private static void CoreRecovery()
+    {
+        Start(4, Id.Core, Id.InfiniteImpermanence, Id.EffectVeiler);
+        NegateWithAsh(PayCore(), Id.Core * 16 + 1);
+        Check(bot.Banished.Single().Id == Id.Core && bot.GetMonsterCount() == 0 && !ai.HaveSelectedCards(),
+            "Ash leaves Core banished and no speculative summon queued");
+        duel.Turn = 6;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        BeginLink(Body(Id.Core, 0), Id.Core * 16);
+        duel.SolvingChainIndex = 1;
+        ClientCard realm = Make(Id.Realm, CardLocation.Deck);
+        Check(ai.OnSelectCard(new[] { Make(Id.Emergency, CardLocation.Deck), realm }, 1, 1, HintMsg.AddToHand, false).Single() == realm,
+            "The next mandatory field Core search still finds Realm");
+        ai.OnChainSolved(1);
+        FinishChain();
+
+        Start(4, Id.Core, Id.InfiniteImpermanence, Id.EffectVeiler);
+        ClientCard luminous = ResolveCore(Id.Luminous, "Choose Luminous over Nachster without a revival target",
+            Id.Nachster, Id.Dragon, Id.Luminous);
+        duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        Check(ai.OnSelectIdleCmd(duel.MainPhase).Action == Action.ToBattlePhase,
+            "Enter battle with the recovered attacker");
+        duel.Phase = DuelPhase.BattleStep;
+        ai.OnNewPhase();
+        duel.BattlePhase.CanMainPhaseTwo = true;
+        duel.BattlePhase.AttackableCards.Add(luminous);
+        Check(luminous.Attack == 2100 && ai.OnSelectBattleCmd(duel.BattlePhase).Action == BattlePhaseAction.BattleAction.Attack,
+            "Attack OldSchool's 2000 ATK Warwolf with Luminous");
+
+        Start(4, Id.Core, Id.InfiniteImpermanence, Id.EffectVeiler);
+        ResolveCore(Id.Luminous, "Keep Luminous when the summon list is reversed", Id.Luminous, Id.Dragon, Id.Nachster);
+        Start(4, Id.Core, Id.Luminous, Id.Luminous, Id.EffectVeiler);
+        LeaveHand(Id.Luminous, CardLocation.Removed);
+        LeaveHand(Id.Luminous, CardLocation.Removed);
+        ResolveCore(Id.Dragon, "Use Cyber Dragon when both Luminous copies are banished", Id.Nachster, Id.Dragon);
+    }
+
+    private static void CoreAfterNachster(bool nextTurn)
+    {
+        Start(4, Id.Core, Id.Nachster, Id.Dragon, Id.EffectVeiler);
+        ClientCard dragon = LeaveHand(Id.Dragon, CardLocation.Grave);
+        ClientCard spent = LeaveHand(Id.Nachster, CardLocation.MonsterZone);
+        BeginLink(spent, Id.Nachster * 16 + 1);
+        duel.SolvingChainIndex = 1;
+        duel.NegatedChainIndexList.Add(1);
+        ai.OnChainSolved(1);
+        FinishChain();
+        duel.RemoveCard(CardLocation.MonsterZone, spent, 0, spent.Sequence);
+        duel.AddCard(CardLocation.Grave, spent, 0, 0, spent.Position, spent.RawId);
+        ai.OnMove(spent, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Grave);
+        if (!nextTurn)
+        {
+            ResolveCore(Id.Luminous, "A negated Nachster revival is spent for the turn", Id.Nachster, Id.Luminous);
+            return;
+        }
+        duel.Turn = 6;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        ClientCard nachster = ResolveCore(Id.Nachster, "Restore Nachster priority with a live target next turn",
+            Id.Luminous, Id.Nachster, Id.Dragon);
+        Check(ai.OnSelectEffectYn(nachster, Id.Nachster * 16 + 1)
+            && ai.OnSelectCard(new[] { dragon }, 1, 1, HintMsg.SpSummon, false).Single() == dragon && !ai.HaveSelectedCards(),
+            "Target the offered 2100 ATK Machine for the revived line");
+    }
+
     private static void BudgetChecks()
     {
         Start(1, Id.Future, Id.Core);
@@ -1066,6 +1167,9 @@ internal static class CyberDragonFusionChecks
         RepairForCore(3);
         RepairColumn(false);
         RepairColumn(true);
+        CoreRecovery();
+        CoreAfterNachster(false);
+        CoreAfterNachster(true);
         BudgetChecks();
         Console.WriteLine("Passed {0} CyberDragonFusion checks.", checks);
         return 0;

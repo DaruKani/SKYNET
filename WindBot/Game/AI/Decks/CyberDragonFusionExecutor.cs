@@ -100,7 +100,7 @@ namespace WindBot.Game.AI.Decks
         private Plan choice;
         private Step expected;
         private int emergencyTarget, repairTarget, strikeSource;
-        private bool futureRail, earlyRampage, usedLuminousFusion;
+        private bool futureRail, earlyRampage, usedLuminousFusion, usedNachsterRevival;
 
         private void CheckList()
         {
@@ -992,7 +992,7 @@ namespace WindBot.Game.AI.Decks
             expected = null;
             futureMaterials.Clear();
             emergencyTarget = repairTarget = strikeSource = 0;
-            futureRail = earlyRampage = usedLuminousFusion = false;
+            futureRail = earlyRampage = usedLuminousFusion = usedNachsterRevival = false;
             machineOnly = extraMachineOnly = noDamage = futureLock = false;
             usedCore = usedHerz = usedChimera = normalSpent = false;
             bondDamagePending = false;
@@ -1049,6 +1049,8 @@ namespace WindBot.Game.AI.Decks
                 usedTraveler = true;
             if (link.IsActivateCode(CardId.Luminous) && link.ActivateDescription == Util.GetStringId(CardId.Luminous, 1))
                 usedLuminousFusion = true;
+            if (link.IsActivateCode(CardId.Nachster) && link.ActivateDescription == Util.GetStringId(CardId.Nachster, 1))
+                usedNachsterRevival = true;
             if (Duel.IsCurrentSolvingChainNegated())
             {
                 if (expected != null && expected.Kind == ExecutorType.Activate && expected.Id == link.ActivateId)
@@ -1529,6 +1531,17 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool CanReviveAfterCore()
+        {
+            // Reserve a second Main Monster Zone for Nachster's follow-up.
+            return !usedNachsterRevival && !DefaultCheckWhetherCardIdIsNegated(CardId.Nachster)
+                && Bot.MonsterZone.Take(5).Count(c => c == null) >= 2
+                && !Enemy.HasInSpellZone((int)Enums.Floodgate.Necrovalley, true, true)
+                && !Enemy.HasInSpellZone(_CardId.SkillDrain, true, true)
+                && Bot.GetGraveyardMonsters().Any(c => c.HasRace(CardRace.Machine) && c.IsCanRevive()
+                    && (c.Attack == 2100 || c.Defense == 2100));
+        }
+
         private bool NachsterEffect()
         {
             if (Card.Location == CardLocation.Hand)
@@ -1692,9 +1705,21 @@ namespace WindBot.Game.AI.Decks
             if (source == CardId.Emergency) return Prefer(cards, min, max,
                 emergencyTarget == 0 ? CardId.Core : emergencyTarget, CardId.Core, CardId.Luminous, CardId.Dragon);
             if (source == CardId.Camellia && hint == HintMsg.ToGrave) return Threat(cards, min, max);
-            if (source == CardId.Core) return Prefer(cards, min, max,
+            if (source == CardId.Core && hint == HintMsg.AddToHand) return Prefer(cards, min, max,
                 Monster(CardId.Rampage) && !earlyRampage ? (Monster(CardId.Genius) ? CardId.Repair : CardId.Cyberload) : CardId.Realm,
-                CardId.Emergency, CardId.Rev, CardId.Nachster, CardId.Luminous);
+                CardId.Emergency, CardId.Rev);
+            if (source == CardId.Core && hint == HintMsg.SpSummon && min == 1 && max == 1)
+            {
+                // Core may already be banished as cost by the time its link is recorded.
+                ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+                if (link == null || !link.HasLocation(CardLocation.Grave | CardLocation.Removed)
+                    || link.ActivateDescription != Util.GetStringId(CardId.Core, 1)
+                    && !(link.ActivateDescription == -1 && link.ActivateLocation == CardLocation.Grave)) return null;
+                var offered = cards.Where(c => c.Location == CardLocation.Deck).ToList();
+                return CanReviveAfterCore()
+                    ? Prefer(offered, min, max, CardId.Nachster, CardId.Luminous, CardId.Dragon)
+                    : Prefer(offered, min, max, CardId.Luminous, CardId.Dragon, CardId.Nachster);
+            }
             if (source == CardId.Future)
             {
                 if (hint == HintMsg.SpSummon)
