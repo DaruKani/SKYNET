@@ -741,6 +741,57 @@ internal static class SpringansChecks
             graveMachine ? "Add Regulus when Merrymaker is an equip" : "Summon Regulus directly without a graveyard equip");
     }
 
+    private static void RegulusFollowUp(string scenario)
+    {
+        // After the one-material Tally, Merrymaker may still be under Champion.
+        // Gung-Ho pays both materials before the Deck and option prompts.
+        Start(2, Id.Rockey, Id.SpringKitt, Id.Captain, Id.Rockey);
+        ClientCard champion = Body(Id.Champion, 0);
+        ClientCard gung = Body(Id.GungHo, 1);
+        if (scenario == "negated attach") ExtraGrave(Id.Merrymaker);
+        else champion.RawOverlays.Add(Id.Merrymaker);
+        if (scenario == "spent Kitt") ResolveSetup(Make(Id.SpringKitt, CardLocation.Grave), 1);
+        if (scenario == "one zone")
+        {
+            Body(Id.Fraktall, 2);
+            Body(Id.Kitt, 3);
+        }
+        if (scenario == "Necrovalley")
+            duel.AddCard(CardLocation.SpellZone, Id.Necrovalley, 1, 5, (int)CardPosition.FaceUpAttack);
+        if (scenario == "Captain") LeaveHand(Id.Captain, CardLocation.Grave);
+        if (scenario == "two Rockeys") LeaveHand(Id.Rockey, CardLocation.Grave);
+        ClientCard rockey = LeaveHand(Id.Rockey, CardLocation.Overlay);
+        ClientCard kitt = LeaveHand(Id.SpringKitt, CardLocation.Overlay);
+        gung.RawOverlays.AddRange(new[] { rockey.Id, kitt.Id });
+        BeginLink(gung, Id.GungHo * 16 + 1);
+        gung.RawOverlays.Clear();
+        foreach (ClientCard material in new[] { rockey, kitt })
+        {
+            duel.AddCard(CardLocation.Grave, material, 0, bot.Graveyard.Count, material.Position, material.Id);
+            ai.OnMove(material, 0, (int)CardLocation.Overlay, 0, (int)CardLocation.Grave);
+        }
+        if (scenario == "Crow") BanishRockey(rockey);
+        duel.SolvingChainIndex = 1;
+        ClientCard take = DeckCard(scenario == "other monster" ? Id.SpringKitt : Id.Regulus);
+        var choices = new[] { DeckCard(Id.Brothers), take };
+        Check(ai.OnSelectCard(choices, 1, 1, HintMsg.OperateCard, false).Single() == take,
+            "Use the actual Gung-Ho Deck selection, " + scenario);
+        bool direct = scenario == "revive Rockey" || scenario == "Crow" || scenario == "Necrovalley";
+        int[] options = scenario == "Crow" || scenario == "Captain" ? new[] { 1152, 1190 } : new[] { 1190, 1152 };
+        Check(options[ai.OnSelectOption(options)] == (direct ? 1152 : 1190),
+            (direct ? "Summon directly" : "Add to hand") + " after both detachments, " + scenario);
+        if (scenario != "revive Rockey") return;
+        duel.AddCard(CardLocation.MonsterZone, take, 0, 2, (int)CardPosition.FaceUpAttack, take.Id);
+        ai.OnMove(take, 0, (int)CardLocation.Deck, 0, (int)CardLocation.MonsterZone);
+        ai.OnChainSolved(1);
+        FinishChain();
+        Check(ChainOffer(kitt, 1), "Kitt can still revive the only Machine after Regulus arrives");
+        BeginLink(kitt, Id.SpringKitt * 16 + 1);
+        duel.SolvingChainIndex = 1;
+        Check(ai.OnSelectCard(new[] { rockey }, 1, 1, HintMsg.SpSummon, false).Single() == rockey
+            && bot.MonsterZone[2] == take, "Keep Regulus and revive Rockey separately");
+    }
+
     private static void HammerResponse(int count)
     {
         Start(2, Id.Hammer, Id.Nervall, Id.Kitt, Id.SpringKitt, Id.Fraktall);
@@ -974,6 +1025,20 @@ internal static class SpringansChecks
             "Keep the hand Springans Kitt when Tally can revive its graveyard copy");
     }
 
+    private static void BanishRockey(ClientCard rockey)
+    {
+        ClientCard crow = Make(24508238, CardLocation.Grave);
+        crow.Controller = 1;
+        duel.Fields[1].Graveyard.Add(crow);
+        BeginLink(crow, crow.Id * 16);
+        duel.CurrentChainInfo.Last().Targets.Add(rockey);
+        duel.SolvingChainIndex = 2;
+        bot.Graveyard.Remove(rockey);
+        duel.AddCard(CardLocation.Removed, rockey, 0, bot.Banished.Count, rockey.Position, rockey.Id);
+        ai.OnMove(rockey, 0, (int)CardLocation.Grave, 0, (int)CardLocation.Removed);
+        ai.OnChainSolved(2);
+    }
+
     private static void SpiritDragonLine(string scenario)
     {
         // Route 02 after Golgonda, the Rockey attach and Champion's search.
@@ -1029,19 +1094,7 @@ internal static class SpringansChecks
         champion.RawOverlays.Remove(Id.Rockey);
         duel.AddCard(CardLocation.Grave, rockey, 0, bot.Graveyard.Count, rockey.Position, rockey.Id);
         BeginLink(LeaveHand(Id.Tally, CardLocation.SpellZone), Id.Tally * 16);
-        if (scenario == "Crow")
-        {
-            ClientCard crow = Make(24508238, CardLocation.Grave);
-            crow.Controller = 1;
-            duel.Fields[1].Graveyard.Add(crow);
-            BeginLink(crow, crow.Id * 16);
-            duel.CurrentChainInfo.Last().Targets.Add(rockey);
-            duel.SolvingChainIndex = 2;
-            bot.Graveyard.Remove(rockey);
-            duel.AddCard(CardLocation.Removed, rockey, 0, bot.Banished.Count, rockey.Position, rockey.Id);
-            ai.OnMove(rockey, 0, (int)CardLocation.Grave, 0, (int)CardLocation.Removed);
-            ai.OnChainSolved(2);
-        }
+        if (scenario == "Crow") BanishRockey(rockey);
         duel.SolvingChainIndex = 1;
         ClientCard search = ai.OnSelectCard(new[] { DeckCard(Id.Brothers), DeckCard(Id.SpringKitt), DeckCard(Id.Rockey) },
             1, 1, HintMsg.AddToHand, false).Single();
@@ -1980,6 +2033,9 @@ internal static class SpringansChecks
         foreach (string scenario in new[] { "unknown hand", "no WATER", "Necrovalley", "disabled",
             "shared search", "spent negate", "no starter", "Golgonda", "Ratpier", "Spirit", "Dragite", "reset" })
             ProtectOpening(scenario);
+        foreach (string scenario in new[] { "negated attach", "Captain", "two Rockeys", "spent Kitt", "one zone",
+            "other monster", "revive Rockey", "Crow", "Necrovalley" })
+            RegulusFollowUp(scenario);
         Console.WriteLine("Passed {0} Springans checks.", checks);
         return 0;
     }

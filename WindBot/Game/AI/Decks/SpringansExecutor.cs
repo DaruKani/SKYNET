@@ -111,6 +111,7 @@ namespace WindBot.Game.AI.Decks
         private bool properHost, cheatedHost, payingTally;
         private ClientCard cheatedMerry;
         private ClientCard hammerForShuraig;
+        private ChainInfo gungHoRegulus;
 
         private void CheckList()
         {
@@ -960,6 +961,7 @@ namespace WindBot.Game.AI.Decks
             enemyChixiaoUsed = enemyDragiteUsed = false;
             summons = 0;
             hammerForShuraig = null;
+            gungHoRegulus = null;
             spent.Clear();
             hosts.Clear();
             expected = null;
@@ -1062,6 +1064,7 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnChainEnd();
             hammerForShuraig = null;
+            gungHoRegulus = null;
             payingTally = false;
             RetireMenu();
         }
@@ -1833,6 +1836,22 @@ namespace WindBot.Game.AI.Decks
             return base.OnSelectYesNo(desc);
         }
 
+        private bool RegulusNeedsDirectSummon()
+        {
+            if (GraveLocked()) return true;
+            // With Merrymaker still on the field, Twins can send Gung-Ho
+            // to the GY for the Ratpier line's Regulus equip.
+            if (Body(CardId.Merrymaker) != null) return false;
+            int machines = Bot.Graveyard.Count(c => c.IsMonster() && (c.HasRace(CardRace.Machine)
+                || c.Race == 0 && c.Data != null && (c.Data.Race & (int)CardRace.Machine) != 0));
+            if (machines == 0) return true;
+            // On a single detach, Merrymaker may still be under Champion.
+            // Leave room for Kitt to revive the only available Machine.
+            return machines == 1 && Grave(CardId.Rockey) && Grave(CardId.SpringKitt)
+                && !springUsed && !DefaultCheckWhetherCardIdIsNegated(CardId.SpringKitt)
+                && Bot.MonsterZone.Take(5).Count(c => c == null) >= 2;
+        }
+
         public override int OnSelectOption(IList<int> options)
         {
             ChainInfo link = RouteLink();
@@ -1843,7 +1862,8 @@ namespace WindBot.Game.AI.Decks
                     // A properly summoned Merrymaker is still on the field on
                     // the Fraktall line. There is no Machine in the GY yet.
                     int choice = !DefaultCheckWhetherBotCanSearch() || !Field(CardId.Champion)
-                        || Field(CardId.Merrymaker) && !Grave(CardId.Shuraig) ? 1152 : 1190;
+                        || Field(CardId.Merrymaker) && !Grave(CardId.Shuraig)
+                        || ReferenceEquals(link, gungHoRegulus) && RegulusNeedsDirectSummon() ? 1152 : 1190;
                     if (options.Contains(choice)) return options.IndexOf(choice);
                 }
                 if (link.IsActivateCode(CardId.Champion) && options.Contains(Util.GetStringId(CardId.Champion, 4)))
@@ -2004,8 +2024,12 @@ namespace WindBot.Game.AI.Decks
                     if (hint == HintMsg.Target) return Threat(cards, min, max) ?? Prefer(cards, min, max, CardId.Champion);
                     return Prefer(cards, min, max, CardId.SpringKitt, CardId.Rockey, CardId.Merrymaker, CardId.Brothers, CardId.Captain);
                 case CardId.GungHo:
-                    return hint == HintMsg.SpSummon ? Prefer(cards, min, max, CardId.Captain)
-                        : Prefer(cards, min, max, CardId.Regulus, CardId.SpringKitt, CardId.Rockey, CardId.Captain);
+                    if (hint == HintMsg.SpSummon) return Prefer(cards, min, max, CardId.Captain);
+                    var selected = Prefer(cards, min, max, CardId.Regulus, CardId.SpringKitt, CardId.Rockey, CardId.Captain);
+                    if (hint == HintMsg.OperateCard)
+                        gungHoRegulus = selected != null && selected.Count == 1 && selected[0].IsCode(CardId.Regulus)
+                            ? Duel.GetCurrentSolvingChainInfo() : null;
+                    return selected;
                 case CardId.SpringKitt:
                     if (!Field(CardId.GungHo) && !Field(CardId.Champion))
                         return Prefer(cards, min, max, CardId.Fraktall, CardId.Rockey, CardId.Brothers, CardId.Kitt);
