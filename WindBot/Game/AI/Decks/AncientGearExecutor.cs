@@ -398,7 +398,16 @@ namespace WindBot.Game.AI.Decks
             {
                 int target = Fuel(p);
                 if (target == 0) yield break;
-                int monster = p.Hand.Contains(CardId.Dark) && !p.Tanker && p.Free >= 2 && p.Deck.Contains(CardId.Tanker)
+                bool tankerFirst = target == CardId.Advance && p.Spells.Contains(CardId.Fortress) && p.Normal && p.Battle
+                    && p.Enemies == 1 && !p.Unknown && p.Cleared && p.Backrow == 0 && !p.Boost
+                    && p.Hand.Contains(CardId.Statue) && !p.Hand.Contains(CardId.Town) && !p.Statue && !p.StatueSpecial
+                    && p.Deck.Contains(CardId.Dark) && p.Deck.Count(c => c != CardId.Tanker && Gears.Contains(c)) >= 4
+                    && !p.Grave.Contains(CardId.Dark) && p.TownRevive && p.FieldToGrave && p.DeckToGrave
+                    && p.Extra.Contains(CardId.Giant) && (p.Hand.Contains(CardId.Fusion)
+                        ? !p.Hand.Contains(CardId.Golem) && !p.Grave.Contains(CardId.Golem)
+                        : !p.Dark && p.CanSearch && p.Deck.Contains(CardId.Fusion))
+                    && StatueDamageCloses(p.Piercing, p.EnemyLP, false);
+                int monster = (p.Hand.Contains(CardId.Dark) || tankerFirst) && !p.Tanker && p.Free >= 2 && p.Deck.Contains(CardId.Tanker)
                     ? CardId.Tanker : new[] { CardId.Dark, CardId.Golem, CardId.Wyvern, CardId.Statue }.FirstOrDefault(p.Deck.Contains);
                 if (monster == 0) yield break;
                 next.Catapult = true;
@@ -1431,7 +1440,9 @@ namespace WindBot.Game.AI.Decks
             if (ActivateDescription == Util.GetStringId(CardId.Tanker, 1))
             {
                 if (Field(CardId.Town)) return true;
-                if (TankerBoostCloses(Card))
+                if (TankerBoostCloses(Card) || LiveBattle() && Enemy.GetMonsterCount() == 1 && Enemy.GetSpellCount() == 0
+                    && !Field(CardId.Advance) && Field(CardId.Fortress) && Grave(CardId.Dark) && TownCanRevive()
+                    && Bot.GetFaceupMonsters().Any(ActiveGiant))
                 {
                     finishingSource = Card;
                     return true;
@@ -1466,13 +1477,14 @@ namespace WindBot.Game.AI.Decks
                 && damage + Attack(CardId.Tanker) + Attack(CardId.Dark) + (spentBoost ? 0 : 1200) >= life;
         }
 
-        private bool StatueCanFinish()
+        private bool StatueCanFinish(bool tankerFirst = false)
         {
-            // With two defenders, Statue can still special summon after Giant.
-            // Check the direct attacks and any necessary Tanker boost first.
+            // With one defender, Tanker must bring out Statue before Giant.
+            // With two, Statue can special summon itself afterwards.
+            if (tankerFirst ? Enemy.GetMonsterCount() != 1 || Enemy.GetSpellCount() != 0 || boostUsed
+                : Enemy.GetMonsterCount() < 2 || Enemy.GetSpellCount() > 1) return false;
             if (!LiveBattle() || !_normalUsed || statueSpecial || statueUsed || tankerUsed || !Live(CardId.Tanker)
                 || !Bot.HasInExtra(CardId.Giant) || !Bot.HasInSpellZone(CardId.Fortress, true, true)
-                || Enemy.GetMonsterCount() < 2 || Enemy.GetSpellCount() > 1
                 || Enemy.SpellZone.Any(c => c != null && c.IsFaceup()) || !TownCanRevive()
                 || DefaultCheckWhetherCardIdIsNegated(CardId.Statue) || DefaultCheckWhetherCardIdIsNegated(CardId.Tanker)
                 || DefaultCheckWhetherCardIdIsNegated(CardId.Fusion) || DefaultCheckWhetherCardIdIsNegated(CardId.Dark)
@@ -1498,18 +1510,32 @@ namespace WindBot.Game.AI.Decks
             return GiantDamage(Attack(CardId.Giant), Attack(CardId.Ballista)) + zero < Enemy.LifePoints;
         }
 
+        private bool CatapultCanFuse()
+        {
+            return Bot.GetMonsterCount() == 0 && !Field(CardId.Town) && Bot.DeckTrackingActive
+                && Bot.HasInDeck(CardId.Dark) && !Hand(CardId.Dark)
+                && Gears.Where(id => id != CardId.Tanker).Sum(id => Bot.GetCardCountInDeck(id)) >= 4
+                && (Hand(CardId.Fusion) || !darkUsed && Searchable(CardId.Fusion));
+        }
+
+        private bool CatapultForTanker()
+        {
+            // Tanker summons the held Statue. After Fusion, destroying Fortress
+            // both boosts Tanker and lets Fortress revive the spent Dark.
+            return Hand(CardId.Statue) && CatapultCanFuse() && !Hand(CardId.Town) && !Grave(CardId.Dark)
+                && Bot.HasInDeck(CardId.Tanker) && (!Hand(CardId.Fusion) || !Hand(CardId.Golem) && !Grave(CardId.Golem))
+                && !DefaultCheckWhetherBotWillBeBanished(CardType.Spell, CardLocation.SpellZone) && StatueCanFinish(true);
+        }
+
         private bool CatapultForStatue()
         {
             MainPhase menu = Duel.MainPhase;
             return !disconnected.IsCancellationRequested && CurrentTiming == -1 && Duel.CurrentChain.Count == 0
                 && !AI.SelectingEffectYn && menu != null && menu.ActivableCards.Contains(Card)
                 && !catapultUsed && Ready() && !DefaultCheckWhetherSpellActivateWillBeNegated(Card)
-                && Field(CardId.Advance) && !Field(CardId.Town) && Bot.GetMonsterCount() == 0
-                && Bot.HasInDeck(CardId.Dark) && !Hand(CardId.Dark) && Bot.DeckTrackingActive
-                && Gears.Where(id => id != CardId.Tanker).Sum(id => Bot.GetCardCountInDeck(id)) >= 4
-                && (Hand(CardId.Fusion) || !darkUsed && Searchable(CardId.Fusion)) && StatueCanFinish()
+                && Field(CardId.Advance) && CatapultCanFuse()
                 && (menu.SpecialSummonableCards.Any(c => c.Id == CardId.Statue && c.Location == CardLocation.Hand)
-                    || CatapultBeforeSchedule(menu));
+                    ? StatueCanFinish() || CatapultForTanker() : StatueCanFinish() && CatapultBeforeSchedule(menu));
         }
 
         private bool CatapultEffect()
@@ -1773,7 +1799,7 @@ namespace WindBot.Game.AI.Decks
             }
             if ((source == CardId.Statue || source == CardId.Catapult) && hint == HintMsg.SpSummon
                 && (Hand(CardId.Dark) && !tankerUsed && !DefaultCheckWhetherCardIdIsNegated(CardId.Tanker)
-                    || source == CardId.Statue && StatueRevival())
+                    || source == CardId.Statue && StatueRevival() || source == CardId.Catapult && CatapultForTanker())
                 && Bot.MonsterZone.Take(5).Count(c => c == null) >= 2)
                 return Prefer(cards, min, max, CardId.Tanker, CardId.Dark);
             if (source == CardId.Statue || source == CardId.Catapult || source == CardId.Tanker || source == CardId.Town

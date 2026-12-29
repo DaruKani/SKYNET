@@ -337,6 +337,155 @@ internal static class AncientGearChecks
             "Discard spent Catapult over the last Statue with " + condition);
     }
 
+    private static void FieldToGrave(ClientCard card)
+    {
+        CardLocation from = card.Location;
+        if (from == CardLocation.MonsterZone) bot.MonsterZone[card.Sequence] = null;
+        else bot.SpellZone[card.Sequence] = null;
+        duel.AddCard(CardLocation.Grave, card, 0, bot.Graveyard.Count, (int)CardPosition.FaceUpAttack, card.RawId);
+        ai.OnMove(card, 0, (int)from, 0, (int)CardLocation.Grave);
+    }
+
+    private static void TankerBeforeGiant(string condition, bool recruit)
+    {
+        bool held = condition == "Fusion held" || condition == "Golem competing";
+        int extra = held ? Id.Fusion : condition == "Called By" || condition == "spent Tanker"
+            || condition == "spent boost" ? Id.Tanker : condition == "spent Statue" ? Id.Statue : Id.Catapult;
+        Start(2, Id.Wyvern, Id.Advance, Id.Fortress, Id.Statue, Id.Catapult, extra);
+        Opponent(20001443, 0); // Mo Ye at 1700. Giant deals 2800, Tanker and the revived Dark add 5500.
+        if (condition == "exact") duel.Fields[1].LifePoints = 8300;
+        if (condition == "short") duel.Fields[1].LifePoints = 8301;
+        if (condition == "backrow") duel.AddCard(CardLocation.SpellZone, 0, 1, 0, (int)CardPosition.FaceDownDefence);
+        if (condition == "Necrovalley") duel.AddCard(CardLocation.SpellZone, 47355498, 1, 5, (int)CardPosition.FaceUpAttack);
+        if (condition == "Macro Cosmos") duel.AddCard(CardLocation.SpellZone, 30241314, 1, 0, (int)CardPosition.FaceUpAttack);
+        if (condition == "Called By") BanishTanker();
+        if (condition == "spent Tanker" || condition == "spent boost")
+        {
+            ClientCard prior = LeaveHand(Id.Tanker, CardLocation.MonsterZone);
+            BeginLink(prior, Id.Tanker * 16 + (condition == "spent boost" ? 1 : 0));
+            duel.SolvingChainIndex = 1;
+            ai.OnChainSolved(1);
+            FinishChain();
+            FieldToGrave(prior);
+        }
+        if (condition == "spent Statue")
+        {
+            ClientCard prior = LeaveHand(Id.Statue, CardLocation.MonsterZone);
+            TributeStatue(prior);
+            NegateWithAsh(prior, Id.Statue * 16);
+        }
+        if (condition != "normal available") SpentWyvern();
+        if (condition == "Golem competing")
+            duel.AddCard(CardLocation.Grave, Id.Golem, 0, bot.Graveyard.Count, (int)CardPosition.FaceUpAttack);
+        if (condition == "no Dark")
+        {
+            var remaining = new[] { Id.Golem, Id.Tanker, Id.Wyvern, Id.Box, Id.Statue, Id.Fusion };
+            bot.SetInitialDeck(remaining.Select(id => NamedCard.Get(id)));
+            while (bot.Deck.Count > remaining.Length) bot.Deck.RemoveAt(bot.Deck.Count - 1);
+        }
+        ClientCard fortress = LeaveHand(Id.Fortress, CardLocation.SpellZone);
+        if (condition == "disabled Fortress") Disable(fortress);
+        ClientCard advance = LeaveHand(Id.Advance, CardLocation.SpellZone, 1);
+        ClientCard statue = bot.Hand.Single(c => c.Id == Id.Statue);
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        menu.SpecialSummonableCards.Add(statue);
+        OfferHandEffect(menu, Id.Catapult, Id.Catapult * 16);
+        if (recruit || condition == "defender gone")
+            Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Lead with Catapult into Mo Ye with " + condition);
+        ClientCard catapult = LeaveHand(Id.Catapult, CardLocation.SpellZone, 2);
+        BeginLink(catapult, Id.Catapult * 16);
+        Check(ai.OnSelectCard(new[] { fortress, advance }, 1, 1, HintMsg.Destroy, false).Single() == advance,
+            "Leave Fortress for Tanker with " + condition);
+        duel.SolvingChainIndex = 1;
+        if (condition == "Macro Cosmos")
+        {
+            bot.SpellZone[advance.Sequence] = null;
+            duel.AddCard(CardLocation.Removed, advance, 0, 0, (int)CardPosition.FaceUpAttack, advance.RawId);
+            ai.OnMove(advance, 0, (int)CardLocation.SpellZone, 0, (int)CardLocation.Removed);
+        }
+        else FieldToGrave(advance);
+        if (condition == "defender gone") duel.Fields[1].MonsterZone[0] = null;
+        ClientCard tanker = DeckCard(Id.Tanker);
+        ClientCard dark = DeckCard(condition == "no Dark" ? Id.Golem : Id.Dark);
+        var options = condition == "exact" ? new[] { tanker, dark } : new[] { dark, tanker };
+        if (condition == "no Tanker offer") options = new[] { dark };
+        Check(ai.OnSelectCard(options, 1, 1, HintMsg.SpSummon, false).Single() == (recruit ? tanker : dark),
+            "Recheck the Catapult summon against one defender with " + condition);
+        if (!recruit) return;
+        duel.AddCard(CardLocation.MonsterZone, tanker, 0, 0, (int)CardPosition.FaceUpAttack, tanker.RawId);
+        ai.OnMove(tanker, 0, (int)CardLocation.Deck, 0, (int)CardLocation.MonsterZone);
+        ai.OnChainSolved(1);
+        FieldToGrave(catapult);
+        FinishChain();
+        Check(ai.OnSelectChain(new[] { tanker }, new[] { Id.Tanker * 16 }, new[] { false }) == 0,
+            "Accept Tanker before Giant");
+        BeginLink(tanker, Id.Tanker * 16);
+        duel.SolvingChainIndex = 1;
+        ClientCard wyvern = bot.Graveyard.Single(c => c.Id == Id.Wyvern);
+        Check(ai.OnSelectCard(new[] { wyvern, statue }, 1, 1, HintMsg.SpSummon, false).Single() == statue,
+            "Keep the spent Wyvern in the graveyard and summon the held Statue");
+        LeaveHand(Id.Statue, CardLocation.MonsterZone, 1);
+        ai.OnChainSolved(1);
+        FinishChain();
+        Check(ai.OnSelectIdleCmd(Ignition(statue, 0)).Action == Action.Activate, "Activate Statue beside Tanker");
+        TributeStatue(statue);
+        BeginLink(statue, Id.Statue * 16);
+        duel.SolvingChainIndex = 1;
+        Check(ai.OnSelectCard(new[] { DeckCard(Id.Golem), dark }, 1, 1, HintMsg.SpSummon, false).Single() == dark,
+            "Recruit Dark while preserving Tanker");
+        duel.AddCard(CardLocation.MonsterZone, dark, 0, 1, (int)CardPosition.FaceUpAttack, dark.RawId);
+        ai.OnMove(dark, 0, (int)CardLocation.Deck, 0, (int)CardLocation.MonsterZone);
+        UpdateValue(dark, Query.Alias, Id.Golem);
+        ai.OnChainSolved(1);
+        FinishChain();
+        if (held) return;
+        BeginLink(dark, Id.Dark * 16);
+        duel.SolvingChainIndex = 1;
+        ClientCard fusion = DeckCard(Id.Fusion);
+        var additions = ai.OnSelectCard(new[] { DeckCard(Id.Tanker), fusion, DeckCard(Id.Advance) },
+            1, 2, HintMsg.AddToHand, false);
+        Check(additions.Contains(fusion), "Dark searches Fusion beside Tanker");
+        foreach (ClientCard card in additions)
+            duel.AddCard(CardLocation.Hand, card, 0, bot.Hand.Count, card.Position, card.RawId);
+        Check(ai.OnSelectCard(bot.Hand.ToArray(), 1, 1, HintMsg.Discard, false).Single().Id == Id.Catapult,
+            "Discard spent Catapult for the one-defender finish");
+        LeaveHand(Id.Catapult, CardLocation.Grave, bot.Graveyard.Count);
+        ai.OnChainSolved(1);
+        FinishChain();
+        BeginLink(LeaveHand(Id.Fusion, CardLocation.SpellZone, 1));
+        duel.SolvingChainIndex = 1;
+        ClientCard giant = bot.ExtraDeck.First(c => c.Id == Id.Giant);
+        Check(ai.OnSelectCard(new[] { bot.ExtraDeck.First(c => c.Id == Id.Megaton), giant }, 1, 1,
+            HintMsg.SpSummon, false).Single() == giant, "Giant clears Mo Ye before the direct attacks");
+        Check(ai.OnSelectCard(new[] { tanker, dark }, 1, 1, HintMsg.FusionMaterial, false).Single() == dark,
+            "Spend Dark as the field Golem");
+        var rest = ai.OnSelectCard(new[] { tanker, DeckCard(Id.Box), DeckCard(Id.Statue), DeckCard(Id.Wyvern) },
+            3, 3, HintMsg.FusionMaterial, false);
+        Check(rest.Count == 3 && !rest.Contains(tanker), "Preserve the live Tanker through Fusion");
+        FieldToGrave(dark);
+        bot.ExtraDeck.Remove(giant);
+        duel.AddCard(CardLocation.MonsterZone, giant, 0, 1, (int)CardPosition.FaceUpAttack, giant.RawId);
+        ai.OnChainSolved(1);
+        FieldToGrave(fusion);
+        FinishChain();
+        Check(ai.OnSelectIdleCmd(Ignition(tanker, 1)).Action == Action.Activate, "Use Tanker before battle to revive Dark");
+        bool linked = condition == "exact";
+        if (linked) BeginLink(tanker, Id.Tanker * 16 + 1);
+        Check(ai.OnSelectCard(new[] { tanker, giant, fortress }, 1, 1, HintMsg.Destroy, false).Single() == fortress,
+            "Destroy Fortress with the live Tanker after Fusion");
+        if (!linked) BeginLink(tanker, Id.Tanker * 16 + 1);
+        duel.SolvingChainIndex = 1;
+        FieldToGrave(fortress);
+        UpdateValue(tanker, Query.Attack, 1900);
+        ai.OnChainSolved(1);
+        FinishChain();
+        Check(ai.OnSelectEffectYn(fortress, Id.Fortress * 16), "Tanker and Giant alone still need the Fortress revival");
+        BeginLink(fortress, Id.Fortress * 16);
+        duel.SolvingChainIndex = 1;
+        Check(ai.OnSelectCard(new[] { statue, wyvern, dark }, 1, 1, HintMsg.SpSummon, false).Single() == dark,
+            "Revive the actual Dark spent for Giant");
+    }
+
     private static void GolemSearch(bool spent)
     {
         Start(2, Id.AshBlossomJoyousSpring, Id.AshBlossomJoyousSpring);
@@ -2011,6 +2160,12 @@ internal static class AncientGearChecks
             CatapultAfterDraw(condition, false, true);
         foreach (string condition in new[] { "open", "linked", "Ballista short" })
             CatapultAfterDraw(condition, true, true);
+        foreach (string condition in new[] { "short", "backrow", "Necrovalley", "Macro Cosmos", "Called By", "spent Tanker",
+            "spent boost", "spent Statue", "normal available", "Golem competing", "disabled Fortress", "no Dark",
+            "no Tanker offer", "defender gone" })
+            TankerBeforeGiant(condition, false);
+        foreach (string condition in new[] { "open", "exact", "Fusion held" })
+            TankerBeforeGiant(condition, true);
         FusionChecks();
         foreach (string condition in new[] { "restricted offer", "repeated", "reversed", "together", "two Dark Golems" })
             GiantMaterials(condition);
