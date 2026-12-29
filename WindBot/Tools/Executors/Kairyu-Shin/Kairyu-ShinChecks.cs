@@ -608,6 +608,41 @@ internal sealed class KairyuShinChecks
             + ", grave " + grave + ", full backrow " + full + ", hand Ocean " + handOcean);
     }
 
+    private void SeaIIBlocker(int id, int life, bool expected, bool covered = false,
+        bool valley = false, bool graveKraken = false, bool effectPrompt = false)
+    {
+        _duel.Turn = 4;
+        _duel.Player = 1;
+        _duel.Phase = DuelPhase.BattleStart;
+        Bot.LifePoints = life;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        if (valley) OpposingField(Valley.Active);
+        Opponent(89631139, 0);
+        var sea = Place(SeaII, CardLocation.SpellZone);
+        if (covered) Place(43797906, CardLocation.MonsterZone, 1).Position = (int)CardPosition.FaceUpDefence;
+        var hand = id == 0 ? null : Place(id, CardLocation.Hand);
+        var kraken = graveKraken ? Place(Kraken, CardLocation.Grave) : null;
+        bool accept = effectPrompt ? _ai.OnSelectEffectYn(sea, SeaII * 16)
+            : _ai.OnSelectChain(new[] { sea }, new[] { SeaII * 16 }, new[] { false }, 8) == 0;
+        string label = " at " + life + " LP vs 3000 ATK, hand " + id + ", covered " + covered
+            + ", grave Kraken " + graveKraken + ", Valley " + valley;
+        Check(accept == expected && !_ai.HaveSelectedCards(), "evaluate the Sea Stealth II blocker" + label);
+        if (!expected) return;
+        Chain(sea, SeaII * 16);
+        _duel.SolvingChainIndex = 1;
+        // The script checks Necrovalley when selecting at resolution, after the trigger offer.
+        var offered = graveKraken && !valley ? new[] { hand, kraken } : new[] { hand };
+        var blocker = Pick(HintMsg.SpSummon, offered);
+        Check(blocker == (graveKraken && !valley ? kraken : hand), "choose the live blocker" + label);
+        if (blocker.Location == CardLocation.Grave) Bot.Graveyard.Remove(blocker);
+        Move(blocker, CardLocation.MonsterZone);
+        blocker.Position = (int)CardPosition.FaceUpDefence;
+        End();
+        Check(Bot.MonsterZone[0] == blocker && !Bot.Hand.Contains(blocker) && !_ai.HaveSelectedCards(),
+            "finish the revival without a queued second summon" + label);
+    }
+
     private void KrakenRevival()
     {
         _duel.Player = 1;
@@ -1525,6 +1560,16 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().StealthRecovery(Valley.Set, SeaII, full: true);
         new KairyuShinChecks().StealthRecovery(Valley.Set, Ocean, full: true);
         new KairyuShinChecks().ChooseSupport(true, valley: true);
+        new KairyuShinChecks().SeaIIBlocker(Dragon, 3001, false);
+        new KairyuShinChecks().SeaIIBlocker(Jelly, 3000, false, covered: true);
+        new KairyuShinChecks().SeaIIBlocker(Dragon, 3000, true, graveKraken: true);
+        new KairyuShinChecks().SeaIIBlocker(Kraken, 8000, true, effectPrompt: true);
+        new KairyuShinChecks().SeaIIBlocker(Whale, 8000, true);
+        new KairyuShinChecks().SeaIIBlocker(Dragon, 3000, true);
+        new KairyuShinChecks().SeaIIBlocker(Jelly, 3000, true, effectPrompt: true);
+        new KairyuShinChecks().SeaIIBlocker(Giga, 2500, true);
+        new KairyuShinChecks().SeaIIBlocker(Giga, 2500, true, valley: true, graveKraken: true);
+        new KairyuShinChecks().SeaIIBlocker(0, 2500, false, valley: true, graveKraken: true);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }

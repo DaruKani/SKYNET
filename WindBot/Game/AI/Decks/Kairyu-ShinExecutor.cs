@@ -1245,9 +1245,14 @@ namespace WindBot.Game.AI.Decks
                 return !Field(CardId.SeaStealthII);
             if (Duel.Phase != DuelPhase.BattleStart)
                 return false;
-            return Bot.Graveyard.Any(c => c.IsCode(CardId.Kairyu, CardId.Whale, CardId.Jellyfish, CardId.Kraken, CardId.Gagagigo))
-                || Hand(CardId.Whale) || Field(CardId.StealthAttack)
-                || (Duel.Player == 1 && (Hand(CardId.Kraken) || Bot.UnderAttack));
+            if (!NecrovalleyActive() && Bot.Graveyard.Any(c => SonarTargets.Contains(c.Id)))
+                return true;
+            if (!Bot.Hand.Any(c => SonarTargets.Contains(c.Id)))
+                return false;
+            // This trigger precedes the attack declaration. Spend a hand monster
+            // for one turn of defense if the current blockers leave lethal damage.
+            return Hand(CardId.Whale) || Field(CardId.StealthAttack)
+                || (Duel.Player == 1 && (Hand(CardId.Kraken) || Bot.UnderAttack || LethalAtBattleStart()));
         }
 
         private ClientCard PendingKraken(out ClientCard rescue)
@@ -1403,22 +1408,25 @@ namespace WindBot.Game.AI.Decks
             if (Duel.Player != 1 || CurrentTiming == -1 || Bot.LifePoints <= 0)
                 return false;
             if ((CurrentTiming & battleStart) != 0 && Duel.Phase == DuelPhase.BattleStart)
-            {
-                // Upper estimate for ordinary combat. Charge the weakest attacks
-                // to blockers, leaving the strongest hits available for direct
-                // damage. A defense-position blocker absorbs one whole attack.
-                var hits = Enemy.GetFaceupMonsters().Where(c => c.IsAttack() && c.Attack > 0)
-                    .Select(c => c.Attack).OrderBy(a => a).ToList();
-                var blocks = Bot.GetMonsters().Select(c => c.IsAttack() ? Math.Max(0, c.Attack) : int.MaxValue)
-                    .OrderBy(a => a).Take(hits.Count).Reverse().ToList();
-                int damage = hits.Sum();
-                for (int i = 0; i < blocks.Count; ++i)
-                    damage -= Math.Min(hits[i], blocks[i]);
-                return damage >= Bot.LifePoints;
-            }
+                return LethalAtBattleStart();
             ClientCard attacker = Enemy.BattlingMonster;
             return (CurrentTiming & attackDeclaration) != 0 && Bot.UnderAttack && Bot.BattlingMonster == null
                 && Bot.GetMonsterCount() == 0 && attacker != null && attacker.GetAttackPower() >= Bot.LifePoints;
+        }
+
+        private bool LethalAtBattleStart()
+        {
+            // Upper estimate for ordinary combat. Charge the weakest attacks
+            // to blockers, leaving the strongest hits available for direct
+            // damage. A defense-position blocker absorbs one whole attack.
+            var hits = Enemy.GetFaceupMonsters().Where(c => c.IsAttack() && c.Attack > 0)
+                .Select(c => c.Attack).OrderBy(a => a).ToList();
+            var blocks = Bot.GetMonsters().Select(c => c.IsAttack() ? Math.Max(0, c.Attack) : int.MaxValue)
+                .OrderBy(a => a).Take(hits.Count).Reverse().ToList();
+            int damage = hits.Sum();
+            for (int i = 0; i < blocks.Count; ++i)
+                damage -= Math.Min(hits[i], blocks[i]);
+            return Bot.LifePoints > 0 && damage >= Bot.LifePoints;
         }
 
         private bool UseKraken()
