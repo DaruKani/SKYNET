@@ -1627,6 +1627,135 @@ internal static class SacredBeastFiendsmithChecks
         }
     }
 
+    private static void QixingColumn()
+    {
+        // Alternate opposing turn. Both traps were set before this turn.
+        // With Qixing's Spell/Trap banish spent, it can survive as the
+        // Impermanence target even though Blackout targets Chixiao.
+        foreach (bool spent in new[] { true, false })
+        foreach (bool reversed in new[] { false, true })
+        {
+            var f = DefensiveResponse(3);
+            var hamon = f.Add(C.Hamon, CardLocation.MonsterZone);
+            var martyr = f.Add(C.Martyr, CardLocation.MonsterZone, 1);
+            var summoner = f.Add(C.Summoner, CardLocation.Grave);
+            var called = f.Add(C.CalledByTheGrave, CardLocation.SpellZone);
+            var imperm = f.Add(C.InfiniteImpermanence, CardLocation.SpellZone, 1);
+            var trap = f.Add(C.Assault, CardLocation.SpellZone, 2);
+            called.Position = imperm.Position = trap.Position = (int)CardPosition.FaceDownDefence;
+            var uria = spent ? null : f.Hand(C.Uria);
+            var chixiao = OpposingMonster(f, 69248256, 0);
+            var qixing = OpposingMonster(f, Qixing, 1);
+            var moYe = OpposingMonster(f, MoYe, 2);
+            var copy = OpposingGrave(f, MoYe);
+            f.Link(moYe, MoYe * 16, false);
+            var answers = new[] { trap, imperm, called };
+            if (reversed) Array.Reverse(answers);
+            Check(f.AI.OnSelectChain(answers, answers.Select(c => c == trap ? C.Assault * 16 : 0).ToArray(),
+                new bool[3]) == Array.IndexOf(answers, called), "Keep the mirrored trap set while answering Mo Ye");
+            called.Position = (int)CardPosition.FaceUpAttack;
+            f.Link(called, 0, false);
+            Check(f.AI.OnSelectCard(new[] { copy }, 1, 1, HintMsg.Remove, false).Single() == copy,
+                "Target the public copy before Qixing can respond");
+            f.Duel.CurrentChainInfo.Last().Targets.Add(copy);
+            if (spent)
+            {
+                f.Link(qixing, Qixing * 16 + 2, true);
+                f.Move(called, CardLocation.Removed);
+                f.Bot.LifePoints -= 1200;
+                f.AI.OnChainSolved(3);
+            }
+            // Removing the Quick-Play Spell does not negate its effect.
+            f.Duel.SolvingChainIndex = 2;
+            f.Move(copy, CardLocation.Removed);
+            if (!spent) f.Move(called, CardLocation.Grave);
+            f.End(false, 2);
+            typeof(ClientCard).GetProperty("Disabled").SetValue(moYe, 1, null);
+            f.Duel.Phase = DuelPhase.BattleStart;
+            f.AI.OnNewPhase();
+            var blackout = OpenBlackout(f, hamon, martyr, chixiao);
+            answers = answers.Where(c => c != called).ToArray();
+            Check(f.AI.OnSelectChain(answers, answers.Select(c => c == trap ? C.Assault * 16 : 0).ToArray(),
+                new bool[2]) == Array.IndexOf(answers, imperm), "Use set Impermanence opposite Blackout");
+            imperm.Position = (int)CardPosition.FaceUpAttack;
+            f.Link(imperm, 0, false);
+            var targets = reversed ? new[] { qixing, chixiao } : new[] { chixiao, qixing };
+            Check(f.AI.OnSelectCard(targets, 1, 1, HintMsg.Disable, false).Single() == qixing,
+                "Target surviving Qixing, excluding the disabled Mo Ye");
+            f.Duel.CurrentChainInfo.Last().Targets.Add(qixing);
+            f.Duel.ChainTargets.Add(qixing);
+            f.Duel.LastChainTargets.Clear();
+            f.Duel.LastChainTargets.Add(qixing);
+            if (spent)
+            {
+                Check(f.AI.OnSelectChain(new[] { trap }, new[] { C.Assault * 16 }, new[] { false }) == -1 &&
+                    !f.AI.HaveSelectedCards(), "Keep Assault set behind live column protection for Hamon and Martyr");
+                continue;
+            }
+            // A live third link will remove Impermanence before the column
+            // effect can apply. Uria allows Assault to disable Blackout now.
+            f.Link(qixing, Qixing * 16 + 2, false);
+            ChainAssault(f, trap);
+            var bodies = reversed ? new[] { uria, summoner } : new[] { summoner, uria };
+            Check(f.AI.OnSelectCard(bodies, 1, 1, HintMsg.SpSummon, false).Single() == uria,
+                "Summon Uria with Hamon when Qixing will remove Impermanence");
+            f.Move(uria, CardLocation.MonsterZone, 2);
+            uria.Position = (int)CardPosition.FaceUpDefence;
+            f.Summoned(uria);
+            var options = new[] { qixing, chixiao, blackout };
+            if (reversed) Array.Reverse(options);
+            Check(f.AI.OnSelectYesNo(C.Assault * 16 + 2) &&
+                f.AI.OnSelectCard(options, 1, 1, HintMsg.Disable, false).Single() == blackout &&
+                !f.AI.HaveSelectedCards(), "Disable Blackout directly before losing the column");
+        }
+    }
+
+    private static void AssaultAfterHamon()
+    {
+        foreach (bool endangered in new[] { true, false })
+        {
+            var f = DefensiveResponse(3);
+            var hamon = f.Add(C.Hamon, CardLocation.MonsterZone);
+            var martyr = f.Add(C.Martyr, CardLocation.MonsterZone, 1);
+            var summoner = f.Add(C.Summoner, CardLocation.Grave);
+            var trap = f.Add(C.Assault, CardLocation.SpellZone, 2);
+            trap.Position = (int)CardPosition.FaceDownDefence;
+            var chixiao = OpposingMonster(f, 69248256, 0);
+            var qixing = OpposingMonster(f, Qixing, 1);
+            // Qixing can no longer banish another summoned defender.
+            var engraver = f.Add(C.FiendsmithEngraver, CardLocation.MonsterZone, 2);
+            f.Summoned(engraver);
+            f.Link(qixing, Qixing * 16 + 1, true);
+            f.Move(engraver, CardLocation.Removed);
+            f.Bot.LifePoints -= 1200;
+            f.End(false);
+            f.Duel.Phase = DuelPhase.BattleStart;
+            f.AI.OnNewPhase();
+            var blackout = OpenBlackout(f, hamon, endangered ? trap : martyr, chixiao);
+            if (endangered)
+            {
+                ChainAssault(f, trap);
+                Check(f.AI.OnSelectCard(new[] { summoner }, 1, 1, HintMsg.SpSummon, false).Single() == summoner,
+                    "Spend endangered Assault on its only available defender");
+                continue;
+            }
+            Check(f.AI.OnSelectChain(new[] { trap }, new[] { C.Assault * 16 }, new[] { false }) == -1 &&
+                !f.AI.HaveSelectedCards(), "Wait until Blackout destroys both Hamon and Martyr");
+            f.Duel.SolvingChainIndex = 1;
+            foreach (var card in new[] { hamon, martyr, chixiao, blackout }) f.Move(card, CardLocation.Grave);
+            f.End(false);
+            Check(f.AI.OnSelectEffectYn(hamon, C.Hamon * 16 + 2), "Take Hamon's protection before the revival");
+            f.Link(hamon, C.Hamon * 16 + 2, true);
+            f.End(false);
+            Check(f.AI.OnSelectChain(new[] { trap }, new[] { C.Assault * 16 }, new[] { false }) == 0,
+                "Release the hold when Hamon becomes available");
+            trap.Position = (int)CardPosition.FaceUpAttack;
+            f.Link(trap, C.Assault * 16, true);
+            Check(f.AI.OnSelectCard(new[] { summoner, martyr, hamon }, 1, 1, HintMsg.SpSummon, false).Single() == hamon &&
+                !f.AI.HaveSelectedCards(), "Revive Hamon over Summoner and Martyr after Blackout");
+        }
+    }
+
     private static void BlackoutDisable()
     {
         foreach (bool reversed in new[] { false, true })
@@ -2085,7 +2214,8 @@ internal static class SacredBeastFiendsmithChecks
               BlackoutColumn, BlackoutRequiem, BlackoutImmunity, EngraverPayment,
               BlackoutRaviel, BaronneAssault, OtherDetach, StopBaronneRevival, BaronneRevivalControls,
               ReserveAssault, AssaultAfterBlackout, MirroredAssault, MoYeToken, MoYeTokenControls,
-              QixingAfterBlackout, QixingControls, UriaBeforeQixing, UriaBeforeQixingControls
+              QixingAfterBlackout, QixingControls, UriaBeforeQixing, UriaBeforeQixingControls,
+              QixingColumn, AssaultAfterHamon
         })
         {
             try { test(); }

@@ -1887,8 +1887,10 @@ namespace WindBot.Game.AI.Decks
             // on-summon placement or a Level 10 unless we need that body now.
             if (Card.Location != CardLocation.SpellZone || !Card.IsFacedown() || Enemy.BattlingMonster != null ||
                 !Hand(CardId.Summoner) && !Grave(CardId.Summoner) || Hand(CardId.Martyr) || Grave(CardId.Martyr) ||
-                Beasts.Any(id => Field(id) || Hand(id) || Grave(id))) return false;
+                Beasts.Any(id => Hand(id) || Grave(id))) return false;
 
+            var beasts = Bot.GetFaceupMonsters().Where(c => Beasts.Contains(c.Id)).ToList();
+            if (beasts.Count > 1 || beasts.Any(c => c.Id != CardId.Hamon)) return false;
             var blackout = PendingBlackout();
             if (blackout != null && Duel.CurrentChainInfo.Count == 2)
             {
@@ -1907,9 +1909,15 @@ namespace WindBot.Game.AI.Decks
             if (Duel.Player != 1 || DefaultOnBecomeTarget() ||
                 Duel.CurrentChainInfo.Any(link => link.IsActivateCode(_CardId.HeavyStorm)) ||
                 Bot.Graveyard.Any(c => c.Id == CardId.Summoner && DefaultOnBecomeTarget(c))) return false;
-            // At Battle Start let Blackout put Martyr in the grave first.
-            return Duel.Phase < DuelPhase.BattleStart || Duel.Phase == DuelPhase.BattleStart &&
-                Bot.GetFaceupMonsters().Any(c => c.Id == CardId.Martyr && BlackoutThreatens(blackout, c));
+            bool losingMartyr = Bot.GetFaceupMonsters().Any(c => c.Id == CardId.Martyr && BlackoutThreatens(blackout, c));
+            // If Blackout will send both monsters to the grave, wait for
+            // Hamon's damage protection and revive it instead of Summoner.
+            if (beasts.Count == 1)
+                return Duel.Phase <= DuelPhase.BattleStart && losingMartyr && BlackoutThreatens(blackout, beasts[0]) &&
+                    !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone) &&
+                    !Enemy.HasInSpellZone((int)Enums.Floodgate.Necrovalley, true, true) &&
+                    !Bot.HasInSpellZone((int)Enums.Floodgate.Necrovalley, true, true);
+            return Duel.Phase < DuelPhase.BattleStart || Duel.Phase == DuelPhase.BattleStart && losingMartyr;
         }
 
         private bool CombinedAssault()
