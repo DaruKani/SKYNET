@@ -852,6 +852,20 @@ namespace WindBot.Game.AI.Decks
             }
         }
 
+        private static bool KeepSajiAfterEchidna(Position p)
+        {
+            // Echidna's resolved search locks the Extra Deck to Reptiles.
+            // Keep Saji for King if Prayers can recruit the other Level 4.
+            return p.Spent(Use.ReptileExtra) && p.Has(Echidna) && p.Life > 800
+                && !p.Spent(Use.Pray | Use.FindRitual | Use.FindMonster)
+                && p.Rules.Search && !p.Rules.Maxx && !p.Rules.Drain && !p.Rules.Winda
+                && !p.Rules.Negated.Contains(Saji) && !p.Rules.Negated.Contains(Aramasa)
+                && !p.Rules.Negated.Contains(King) && !p.Rules.Negated.Contains(Prayers)
+                && (p.CanActivate(Prayers) || p.Deck.Contains(Prayers) && p.Backrow > 0)
+                && p.Deck.Contains(Aramasa) && p.Extra.Contains(King) && p.CanSpecial(King, CardLocation.Extra)
+                && p.Field.Count(b => b.Zone < 5 && b.Code != Saji && b.Code != Echidna) <= 3;
+        }
+
         private static IEnumerable<Step> MitsurugiPlays(Position p)
         {
             if (!p.Spent(Use.Reveal) && p.Hand.Contains(Habakiri) && !p.Rules.Negated.Contains(Habakiri))
@@ -860,13 +874,16 @@ namespace WindBot.Game.AI.Decks
                 {
                     if (!p.Deck.Contains(id) || !p.CanSpecial(id, CardLocation.Deck))
                         continue;
-                    yield return new Step(Habakiri, CardLocation.Hand)
-                    {
-                        Target = id, TargetFrom = CardLocation.Deck,
-                        Tributes = new[] { new Material { From = CardLocation.MonsterZone, Id = id, Zone = p.EmptyMain() } }
-                    };
+                    bool keepSaji = id == Saji && KeepSajiAfterEchidna(p);
+                    if (!keepSaji)
+                        yield return new Step(Habakiri, CardLocation.Hand)
+                        {
+                            Target = id, TargetFrom = CardLocation.Deck,
+                            Tributes = new[] { new Material { From = CardLocation.MonsterZone, Id = id, Zone = p.EmptyMain() } }
+                        };
                     foreach (Body b in p.Field.Where(b => b.Code == Token || b.Code == King && b.Exhausted
-                        && !p.Extra.Contains(Masquerena) || b.Code == Saji && p.Spent(Use.FindRitual)))
+                        && !p.Extra.Contains(Masquerena) || b.Code == Saji && p.Spent(Use.FindRitual)
+                        || keepSaji && b.FaceUp && b.Code == Echidna))
                         yield return new Step(Habakiri, CardLocation.Hand)
                         {
                             Target = id, TargetFrom = CardLocation.Deck, Tributes = new[] { Tribute(b) }
@@ -2766,7 +2783,12 @@ namespace WindBot.Game.AI.Decks
                     if (hint == HintMsg.SpSummon)
                         return Prefer(cards, min, max, CardId.Saji, CardId.Aramasa, CardId.Kusanagi);
                     if (hint == HintMsg.Release)
+                    {
+                        if ((_used & Use.ReptileExtra) != 0 && cards.Any(c => c.Controller == 0 && c.IsCode(Saji))
+                            && cards.Any(c => c.Controller == 0 && c.IsCode(Echidna)) && KeepSajiAfterEchidna(Capture(null)))
+                            return Prefer(cards, min, max, Echidna, Saji);
                         return Prefer(cards, min, max, CardId.Saji, CardId.Token, CardId.King, CardId.Aramasa, CardId.Kusanagi);
+                    }
                     if (hint == HintMsg.AddToHand)
                         return Prefer(cards, min, max, !Hand(CardId.Ritual) ? CardId.Ritual : !Hand(CardId.Murakumo) ? CardId.Murakumo : CardId.Purification,
                             CardId.Prayers, CardId.Ritual, CardId.Purification, CardId.Futsu);

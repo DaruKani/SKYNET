@@ -1087,6 +1087,97 @@ internal class OgdoadicChecks
         Assert(f.Accept(snake), "take the live Night Sword revival after Daybreak");
     }
 
+    // Continue the Nibiru branch after Echidna reduces Nibiru to 0 ATK.
+    private static void EchidnaRecovery(int life, bool negated = false, bool reset = false,
+        bool restricted = false, bool direct = false)
+    {
+        const int Echidna = 8602351;
+        var f = new OgdoadicChecks();
+        f.Bot.LifePoints = life;
+        f.duel.LastSummonPlayer = 0;
+        f.ai.OnSummoning();
+        var nibiru = f.Add(27204311, L.MonsterZone, 1);
+        typeof(ClientCard).GetProperty("Attack").SetValue(nibiru, 0);
+        var link = f.Bot.ExtraDeck.First(c => c.Id == Echidna);
+        f.Move(link, L.MonsterZone, 5);
+        string label = " at " + life + " LP, negated " + negated + ", reset " + reset
+            + ", restricted " + restricted + ", direct " + direct;
+        var haba = negated ? f.Add(Habakiri, L.Hand) : null;
+        Assert(f.Accept(link, 1), "search with Echidna after Nibiru" + label);
+        f.Chain(link, 1);
+        if (negated)
+        {
+            f.Chain(Card(14558127, L.Grave, 1));
+            f.Solve(2);
+            f.Solve(1, true);
+        }
+        else
+        {
+            f.duel.SolvingChainIndex = 1;
+            Assert(f.DeckPick(HintMsg.AddToHand, Aron, Saji, Habakiri) == Habakiri,
+                "find Habakiri from the zero ATK search" + label);
+            haba = f.Add(Habakiri, L.Hand);
+            f.Solve(1);
+        }
+        if (reset)
+        {
+            f.duel.Turn = 3;
+            f.ai.OnNewTurn();
+            f.ai.OnNewPhase();
+        }
+        Assert(f.CanProject(Masquerena, L.Extra) == (negated || reset) && f.CanProject(King, L.Extra),
+            "only a resolved Echidna search restricts the Extra Deck this turn" + label);
+        if (direct)
+            Assert(f.Accept(haba), "accept offered Habakiri" + label);
+        else
+        {
+            var menu = f.Menu();
+            Offer(menu, haba, 4, Habakiri * 16);
+            var action = f.ai.OnSelectIdleCmd(menu);
+            Assert(action.Action == A.Activate && action.Index == 4, "activate Habakiri after Echidna" + label);
+        }
+        f.Chain(haba);
+        f.duel.SolvingChainIndex = 1;
+        Assert(f.DeckPick(HintMsg.SpSummon, Kusanagi, Aramasa, Saji) == Saji, "recruit Saji" + label);
+        var saji = f.Add(Saji, L.MonsterZone);
+        var costs = restricted ? new[] { saji } : direct ? new[] { link, saji } : new[] { saji, link };
+        bool keepSaji = !negated && !reset && !restricted && life > 800;
+        var tribute = f.ai.OnSelectCard(costs, 1, 1, HintMsg.Release, false).Single();
+        Assert(tribute == (keepSaji ? link : saji), "release spent Echidna only for a live Prayers pair" + label);
+        f.Move(tribute, L.Grave);
+        f.Solve(1);
+        if (!keepSaji || direct) return;
+
+        Assert(f.Accept(saji), "Saji searches while remaining on the field");
+        f.Chain(saji);
+        f.duel.SolvingChainIndex = 1;
+        Assert(f.DeckPick(HintMsg.AddToHand, Ritual, Purification, Prayers) == Prayers, "Saji finds Prayers after Nibiru");
+        var prayer = f.Add(Prayers, L.Hand);
+        f.Solve(1);
+        var recovery = f.Menu();
+        Offer(recovery, prayer, 3);
+        var next = f.ai.OnSelectIdleCmd(recovery);
+        Assert(next.Action == A.Activate && next.Index == 3 && f.ai.OnSelectYesNo(Prayers * 16 + 1),
+            "activate both modes of Prayers for the second Level 4");
+        Assert(f.Pick(HintMsg.Release, saji, haba) == Habakiri, "tribute revealed Habakiri and retain Saji");
+        f.Move(haba, L.Grave);
+        f.Move(prayer, L.SpellZone);
+        f.Chain(prayer);
+        f.duel.SolvingChainIndex = 1;
+        Assert(f.ai.OnSelectYesNo(Prayers * 16 + 2)
+            && f.DeckPick(HintMsg.AddToHand, Murakumo, Futsu, Aramasa) == Aramasa, "find Aramasa for King");
+        var aramasa = f.Add(Aramasa, L.Hand);
+        Assert(f.ai.OnSelectYesNo(Prayers * 16 + 3), "take survivable Prayers damage");
+        f.Bot.LifePoints -= 800;
+        Assert(f.ai.OnSelectYesNo(Prayers * 16 + 4) && f.Pick(HintMsg.SpSummon, aramasa) == Aramasa,
+            "summon the searched Aramasa after damage");
+        f.Move(aramasa, L.MonsterZone, 1);
+        f.Solve(1);
+        Assert(f.Bot.GetFaceupMonsters().Contains(saji) && f.Bot.GetFaceupMonsters().Contains(aramasa)
+            && f.CanProject(King, L.Extra) && !f.CanProject(Masquerena, L.Extra),
+            "Saji and Aramasa survive for the Reptile rank four after Echidna leaves");
+    }
+
     private static void BattleOrder()
     {
         var f = new OgdoadicChecks();
@@ -1972,6 +2063,12 @@ internal class OgdoadicChecks
             SerpentPayment(true, true, false);
             SerpentPayment(true, true, true);
             DrawnKeurse();
+            EchidnaRecovery(8000);
+            EchidnaRecovery(8000, negated: true);
+            EchidnaRecovery(8000, reset: true);
+            EchidnaRecovery(8000, restricted: true);
+            EchidnaRecovery(800, direct: true);
+            EchidnaRecovery(8000, direct: true);
             RainBeforeSerpent(false);
             RainBeforeSerpent(true);
             Console.WriteLine("Passed " + checkedCount + " synthetic checks.");
