@@ -2203,7 +2203,9 @@ internal class OgdoadicChecks
         var ip = f.Bot.ExtraDeck.First(c => c.Id == Masquerena);
         f.Move(ip, L.MonsterZone, 5);
         var futsu = f.Add(Futsu, L.MonsterZone);
-        var released = f.duel.Fields[1].SpellZone[0] = Card(38776201, L.SpellZone, 1);
+        // Cyber Emergency has no later grave search. Released alone
+        // does not justify spending the partner either.
+        var spell = f.duel.Fields[1].SpellZone[0] = Card(purification ? 60600126 : 38776201, L.SpellZone, 1);
         string label = ", Purification " + purification + ", reversed " + reverse;
         if (purification)
         {
@@ -2211,30 +2213,30 @@ internal class OgdoadicChecks
             var trap = f.Bot.SpellZone[0] = f.Add(Purification, L.SpellZone);
             trap.Position = (int)CardPosition.FaceDownDefence;
             f.Add(0, L.Hand, 1);
-            f.Chain(released);
+            f.Chain(spell);
             var offers = reverse ? new[] { ip, boss, trap } : new[] { trap, boss, ip };
             int choice = f.ai.OnSelectChain(offers,
                 offers.Select(c => c == trap ? 0 : c.Id * 16 + (c == boss ? 1 : 0)).ToArray(), new bool[3]);
-            Assert(choice == Array.IndexOf(offers, trap), "negate Released with the set trap" + label);
+            Assert(choice == Array.IndexOf(offers, trap), "negate Cyber Emergency with the set trap" + label);
             trap.Position = (int)CardPosition.FaceUpAttack;
             Assert(f.Pick(0, reverse ? new[] { boss, futsu } : new[] { futsu, boss }) == Murakumo,
                 "tribute Murakumo for Purification" + label);
-            f.Move(boss, L.Grave);
             f.Chain(trap);
+            f.Move(boss, L.Grave);
             Assert(f.ai.OnSelectChain(new[] { ip }, new[] { Masquerena * 16 }, new[] { false }) == -1
-                && !f.ai.HaveSelectedCards(), "keep I:P and Futsu above Purification answering Released" + label);
+                && !f.ai.HaveSelectedCards(), "hold I:P above Purification against Cyber Emergency" + label);
             f.Solve(2);
             f.Solve(1, true);
             f.Move(trap, L.Grave);
         }
         else
         {
-            f.Chain(released);
+            f.Chain(spell);
             Assert(!f.Accept(ip) && !f.ai.HaveSelectedCards(), "hold I:P against Released alone" + label);
             f.Solve(1);
         }
-        f.duel.RemoveCard(L.SpellZone, released, 1, 0);
-        f.duel.AddCard(L.Grave, released, 1, 0, released.Position, released.Id);
+        f.duel.RemoveCard(L.SpellZone, spell, 1, 0);
+        f.duel.AddCard(L.Grave, spell, 1, 0, spell.Position, spell.Id);
         if (reverse)
         {
             var thunderclap = f.duel.Fields[1].SpellZone[0] = Card(1259915, L.SpellZone, 1);
@@ -2251,6 +2253,93 @@ internal class OgdoadicChecks
             "link into S:P on resolution" + label);
         var materials = f.ai.OnSelectCard(reverse ? new[] { ip, futsu } : new[] { futsu, ip }, 2, 2, HintMsg.LinkMaterial, false);
         Assert(materials.Contains(ip) && materials.Contains(futsu), "use I:P and Futsu as the two effect monsters" + label);
+    }
+
+    private static void ReleasedAfterTribute(string state, bool reverse)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Player = 1;
+        f.duel.Turn = 2;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        var ip = f.Bot.ExtraDeck.First(c => c.Id == Masquerena);
+        var bao = f.Bot.ExtraDeck.First(c => c.Id == Bao);
+        var knight = f.Bot.ExtraDeck.First(c => c.Id == Knight);
+        f.Move(ip, L.MonsterZone, 5);
+        f.Move(bao, L.MonsterZone, 3);
+        f.Add(Zohah, L.Hand);
+        f.Add(Lily, L.Hand);
+        var prayers = f.Bot.SpellZone[2] = f.Add(Prayers, L.SpellZone);
+        prayers.Sequence = 2;
+        prayers.Position = (int)CardPosition.FaceDownDefence;
+        var futsu = f.Add(Futsu, L.MonsterZone);
+        var boss = f.Add(Murakumo, state == "old grave" || state == "spent" ? L.Grave : L.MonsterZone);
+        typeof(ClientCard).GetProperty("ProcCompleted").SetValue(boss, 1);
+        if (state == "spent")
+        {
+            f.Chain(boss, 2);
+            f.duel.SolvingChainIndex = 1;
+            f.Move(boss, L.MonsterZone, 1);
+            f.Solve(1);
+        }
+        if (state == "Droll") f.Resolve(94145021);
+        if (state == "no Knight")
+            foreach (var copy in f.Bot.ExtraDeck.Where(c => c.Id == Knight).ToArray())
+                f.Move(copy, L.Removed);
+        var released = f.duel.Fields[1].SpellZone[0] = Card(38776201, L.SpellZone, 1);
+        var trap = f.Bot.SpellZone[0] = f.Add(Purification, L.SpellZone);
+        trap.Position = (int)CardPosition.FaceDownDefence;
+        f.Add(0, L.Hand, 1);
+        f.Chain(released);
+        string label = ", " + state + ", reversed " + reverse;
+        var offers = new List<ClientCard> { ip, trap };
+        if (boss.Location == L.MonsterZone) offers.Add(boss);
+        if (reverse) offers.Reverse();
+        int answer = f.ai.OnSelectChain(offers, offers.Select(c => c == trap ? 0 : c.Id * 16 + (c == boss ? 1 : 0)).ToArray(),
+            new bool[offers.Count]);
+        Assert(answer == offers.IndexOf(trap), "Purification first against Released" + label);
+        trap.Position = (int)CardPosition.FaceUpAttack;
+        var costs = boss.Location == L.Grave ? new[] { futsu } : reverse ? new[] { futsu, boss } : new[] { boss, futsu };
+        int cost = f.Pick(0, costs);
+        Assert(cost == (state == "old grave" ? Futsu : Murakumo), "use an offered tribute" + label);
+        // MSG_CHAINING precedes MSG_MOVE for the paid tribute.
+        f.Chain(trap, -trap.Id * 16);
+        f.Move(cost == Futsu ? futsu : boss, L.Grave);
+        int response = f.ai.OnSelectChain(new[] { ip }, new[] { Masquerena * 16 }, new[] { false });
+        if (state != "live")
+        {
+            Assert(response == -1 && !f.ai.HaveSelectedCards(), "no simultaneous search and removal" + label);
+            return;
+        }
+        Assert(response == 0, "I:P joins Purification after Murakumo was tributed" + label);
+        f.Chain(ip);
+        f.duel.SolvingChainIndex = 3;
+        var unicorn = f.Bot.ExtraDeck.First(c => c.Id == Unicorn);
+        Assert(f.Pick(HintMsg.SpSummon, unicorn, knight) == Knight, "choose S:P over Unicorn" + label);
+        Assert(f.Pick(HintMsg.LinkMaterial, bao, futsu, ip) == Masquerena
+            && f.Pick(HintMsg.LinkMaterial, bao, futsu) == Futsu, "use I:P and Futsu, keep A Bao" + label);
+        f.Move(ip, L.Grave);
+        f.Move(futsu, L.Grave);
+        f.Move(knight, L.MonsterZone, 5);
+        f.Solve(3);
+        f.duel.SolvingChainIndex = 2;
+        f.duel.RemoveCard(L.SpellZone, released, 1, 0);
+        f.duel.AddCard(L.Grave, released, 1, 0, released.Position, released.Id);
+        f.Solve(2);
+        f.Solve(1, true);
+        f.Move(trap, L.Grave);
+        var triggers = reverse ? new[] { boss, knight } : new[] { knight, boss };
+        int first = f.ai.OnSelectChain(triggers, triggers.Select(c => c.Id * 16 + (c == boss ? 2 : 0)).ToArray(), new bool[2]);
+        Assert(first == Array.IndexOf(triggers, boss), "start the next chain with Murakumo" + label);
+        f.Chain(boss, 2);
+        Assert(f.Accept(knight), "S:P can follow the tribute trigger" + label);
+        f.Chain(knight);
+        Assert(f.Pick(HintMsg.Remove, knight, bao, boss, futsu, ip, trap, prayers, released) == released.Id,
+            "remove Released from the opposing graveyard" + label);
+        f.Solve(2);
+        f.duel.SolvingChainIndex = 1;
+        Assert(f.DeckPick(HintMsg.AddToHand, Ritual, Prayers, Habakiri) == Ritual && f.ai.OnSelectYesNo(Murakumo * 16 + 4),
+            "resolve the offered Ritual search and Murakumo revival" + label);
     }
 
     private static void RavielResponse(bool discard, bool reverse)
@@ -2606,6 +2695,12 @@ internal class OgdoadicChecks
             MasquerenaTiming(true, true);
             MasquerenaTiming(false, false);
             MasquerenaTiming(false, true);
+            ReleasedAfterTribute("old grave", false);
+            ReleasedAfterTribute("spent", true);
+            ReleasedAfterTribute("Droll", false);
+            ReleasedAfterTribute("no Knight", true);
+            ReleasedAfterTribute("live", false);
+            ReleasedAfterTribute("live", true);
             ProtectedKnightDamage(8000, false, false, Futsu);
             ProtectedKnightDamage(8001, true, false, Futsu);
             ProtectedKnightDamage(7400, false, false, Hamon);

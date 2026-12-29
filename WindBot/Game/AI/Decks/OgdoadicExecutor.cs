@@ -59,6 +59,7 @@ namespace WindBot.Game.AI.Decks
             public const int PrimalToken = 27204312; // Primal Being Token
             public const int Raviel = 96345184; // Infinity of the Sacred Beasts - Raviel, Lord of Phantasms
             public const int Hamon = 50251045; // Calamity of the Sacred Beasts - Hamon, Lord of Striking Thunder
+            public const int Released = 38776201; // Sacred Beasts Released
         }
 
         private int _offered;
@@ -342,6 +343,7 @@ namespace WindBot.Game.AI.Decks
         private readonly HashSet<ClientCard> _masquerenaLinks = new HashSet<ClientCard>();
         private readonly HashSet<ClientCard> _spentHamon = new HashSet<ClientCard>();
         private ClientCard _firstWipeTarget;
+        private ClientCard _purificationTribute;
         private int _ritualOption, _tokenCount;
         private readonly HashSet<ClientCard> _banishOnLeave = new HashSet<ClientCard>();
         private static readonly SemaphoreSlim SearchSlots = new SemaphoreSlim(2, 2);
@@ -2285,6 +2287,10 @@ namespace WindBot.Game.AI.Decks
                 Logger.DebugWriteLine("[Ogdoadic] Observed payment " + card.Id + " to " + (CardLocation)currentLocation);
             }
             ChainInfo link = RouteLink();
+            if (Duel.SolvingChainIndex == 0 && link != null && link.IsActivateCode(Purification)
+                && link.ActivateLocation == CardLocation.SpellZone && card.IsCode(Murakumo)
+                && previousLocation == (int)CardLocation.MonsterZone && currentLocation == (int)CardLocation.Grave)
+                _purificationTribute = card;
             if (link == null || Duel.SolvingChainIndex == 0 || currentLocation != (int)CardLocation.MonsterZone)
                 return;
             // I:P is a required material for the Link Summon it performs.
@@ -2307,6 +2313,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnChainEnd()
         {
             ResetAction();
+            _purificationTribute = null;
             _prayersTribute = false;
             base.OnChainEnd();
         }
@@ -2314,6 +2321,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnNewTurn()
         {
             ResetAction();
+            _purificationTribute = null;
             _expected = null;
             _normalUsed = _prayersTribute = false;
             _charged = _summons = _specials = 0;
@@ -2609,14 +2617,24 @@ namespace WindBot.Game.AI.Decks
 
         private bool UseMasquerena()
         {
-            if (Duel.Player != 1 || !(Bot.HasInExtra(Knight) && Bot.GetFaceupMonsters().Any(c => c != Card && c.HasType(CardType.Effect))
-                || Bot.HasInExtra(Unicorn) && Bot.Hand.Count > 0 && Bot.GetMonsterCount() >= 2))
+            bool knight = Bot.HasInExtra(Knight) && Bot.GetFaceupMonsters().Any(c => c != Card && c.HasType(CardType.Effect));
+            if (Duel.Player != 1 || !(knight || Bot.HasInExtra(Unicorn) && Bot.Hand.Count > 0 && Bot.GetMonsterCount() >= 2))
                 return false;
             if (KnightWipeAt(Duel.CurrentChainInfo.Count - 1) != null || Duel.ChainTargets.Contains(Card))
                 return true;
 
-            // The Link's summon trigger starts a new chain. Do not spend a
-            // partner just for a departing Spell, even above our own negate.
+            // After Purification tributes Murakumo, S:P can join its search
+            // on the next chain and remove Released before its grave search.
+            var links = Duel.CurrentChainInfo;
+            if (_purificationTribute != null && _purificationTribute.Location == CardLocation.Grave
+                && links.Count == 2 && links[0].ActivatePlayer == 1 && links[0].IsActivateCode(Released)
+                && links[0].ActivateLocation == CardLocation.SpellZone && knight && (_used & Use.NoDirect) == 0
+                && !CannotBanish() && !GraveLocked() && CanSearch() && !Used(Murakumo, CardLocation.Grave)
+                && !DefaultCheckWhetherCardIdIsNegated(Murakumo) && !DefaultCheckWhetherCardIdIsNegated(Knight)
+                && Bot.HasInDeck(Ritual, Prayers, Purification, Futsu, Habakiri, Saji, Aramasa, Kusanagi))
+                return true;
+
+            // Otherwise keep the partner when only a departing Spell is present.
             return Enemy.GetMonsterCount() > 0 || Enemy.GetSpells().Any(c => !Duel.CurrentChain.Contains(c)
                 || !c.IsSpell() || c.HasType(CardType.Continuous | CardType.Field | CardType.Equip | CardType.Pendulum));
         }
