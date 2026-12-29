@@ -2208,6 +2208,68 @@ internal static class MillenniumEXODChecks
         }
     }
 
+    // After a search resolves, the core can offer a Quick-Play Spell with
+    // no chain link before the next idle menu includes Normal Spells.
+    private static void BlazeAfterSearch(int timing, string scenario)
+    {
+        Start(1, Heart, Blaze, Fires);
+        var blaze = Move(InHand(Blaze), CardLocation.SpellZone);
+        blaze.Position = (int)CardPosition.FaceDownDefence;
+        Move(InHand(Fires), CardLocation.SpellZone, 1).Position = (int)CardPosition.FaceDownDefence;
+        Move(bot.ExtraDeck[0], CardLocation.MonsterZone);
+        NextOwnTurn();
+        bot.LifePoints = 7000;
+        if (scenario == "Fragrance") Make(58921041, CardLocation.SpellZone, 0, 1);
+        var heart = InHand(Heart);
+        Check(Picks(heart, blaze, heart), "Choose Heart from the original idle menu before the search");
+        Link(heart, Desc(Heart, 0));
+        Move(heart, CardLocation.Grave);
+        var ankh = FromDeck(Ankh);
+        if (scenario == "Ash")
+            AshFirstLink();
+        else
+        {
+            duel.SolvingChainIndex = 1;
+            TakeFromDeck(ankh, CardLocation.Hand);
+            EndChain();
+        }
+        if (scenario == "targeted")
+        {
+            Link(Make(5318639, CardLocation.SpellZone, 0, 1));
+            Target(blaze);
+        }
+
+        bool wait = scenario == "both" || scenario == "only Blaze";
+        Check(ai.OnSelectChain(new[] { blaze }, new[] { 0 }, new[] { false }, timing) == (wait ? -1 : 0)
+            && !ai.HaveSelectedCards(), "Recheck the fast window after the search, " + scenario + ", timing=" + timing);
+        if (!wait) return;
+        if (scenario == "only Blaze")
+            Check(Picks(blaze, blaze), "Accept Blaze from the new idle menu when Ankh is not offered");
+        else
+            Check(Picks(ankh, blaze, ankh), "Use the actual Ankh offer after passing the fast window");
+    }
+
+    private static void BlazeAfterLock()
+    {
+        Start(1, Ankh, Ankh, Fires, Blaze);
+        var blaze = Move(InHand(Blaze), CardLocation.SpellZone);
+        blaze.Position = (int)CardPosition.FaceDownDefence;
+        Move(InHand(Fires), CardLocation.SpellZone, 1).Position = (int)CardPosition.FaceDownDefence;
+        NextOwnTurn();
+        bot.LifePoints = 7000;
+        var ankh = Move(InHand(Ankh), CardLocation.SpellZone, 2);
+        Link(ankh);
+        duel.SolvingChainIndex = 1;
+        Move(bot.ExtraDeck[0], CardLocation.MonsterZone);
+        duel.RemoveCard(CardLocation.SpellZone, ankh, 0, 2);
+        remaining.Add(ankh.Data);
+        bot.SetInitialDeck(remaining);
+        duel.AddCard(CardLocation.Deck, 0, 0, 0, (int)CardPosition.FaceDownDefence);
+        EndChain();
+        Check(ai.OnSelectChain(new[] { blaze }, new[] { 0 }, new[] { false }, 0) == 0,
+            "The remaining hand Ankh cannot justify delaying Blaze after the summon lock");
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -2409,6 +2471,15 @@ internal static class MillenniumEXODChecks
         foreach (string scenario in new[] { "Almiraj", "alone", "in hand", "fresh", "no boss", "Decree",
             "disabled Decree", "column", "spent Fires", "disabled Phantom", "spent Phantom", "new turn", "Phoenix" })
             HeartAgainstPhantom(scenario);
+        foreach (int timing in new[] { 0, 0x200000 })
+        {
+            BlazeAfterSearch(timing, "both");
+            BlazeAfterSearch(timing, "only Blaze");
+        }
+        BlazeAfterSearch(0, "Ash");
+        BlazeAfterSearch(0, "Fragrance");
+        BlazeAfterSearch(0, "targeted");
+        BlazeAfterLock();
         Console.WriteLine("Passed {0} MillenniumEXOD checks.", passed);
         return 0;
     }

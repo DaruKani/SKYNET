@@ -775,6 +775,12 @@ namespace WindBot.Game.AI.Decks
                 && (link.IsActivateCode(CardId.Ankh) || link.IsActivateCode(CardId.Heart)
                     && link.ActivateDescription == Util.GetStringId(CardId.Heart, 0))))
                 return false;
+            // A fast window can follow the search before the next idle menu.
+            // Its timing mask can be zero. At idle (-1) the real offers decide.
+            if (CurrentTiming != -1 && Duel.CurrentChainInfo.Count == 0 && !_ankhLock
+                && Bot.HasInHand(CardId.Ankh) && !FragranceActive()
+                && !DefaultCheckAllAvailableSpellColumnNegated() && CanPayTowardAnkh(0))
+                return false;
             return Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Exodia) && c.IsAttack() && !_piercing.Contains(c)
                 && !DefaultCheckWhetherCardIsNegated(c)
                 && (Enemy.HasDefendingMonster() || WorthEquipping(c) && CanEquipBlaze(Card)));
