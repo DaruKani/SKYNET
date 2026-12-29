@@ -1176,6 +1176,51 @@ internal static class CyberDragonFusionChecks
         FinishChain();
     }
 
+    private static void LuminousMaterials(int sets)
+    {
+        Start(2, Id.Luminous, Id.Dragon, Id.Herz, Id.AshBlossomJoyousSpring,
+            sets == 3 ? Id.Luminous : Id.InfiniteImpermanence, Id.EffectVeiler);
+        for (int i = 0; i < sets; ++i)
+            duel.AddCard(CardLocation.SpellZone, 0, 1, i, (int)CardPosition.FaceDownDefence);
+        if (sets == 2)
+            LeaveHand(Id.InfiniteImpermanence, CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+        ClientCard luminous = LeaveHand(Id.Luminous, CardLocation.MonsterZone);
+        ClientCard dragon = bot.Hand.Single(c => c.Id == Id.Dragon);
+        ClientCard herz = bot.Hand.Single(c => c.Id == Id.Herz);
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        menu.ActivableIndexes.Add(0);
+        menu.ActivableCards.Add(luminous);
+        menu.ActivableDescs.Add(Id.Luminous * 16 + 1);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Use Luminous's Fusion effect with " + sets + " opposing sets");
+        BeginLink(luminous, Id.Luminous * 16 + 1);
+        duel.SolvingChainIndex = 1;
+        var fusions = bot.ExtraDeck.Where(c => c.IsCode(Id.Dawn, Id.Eternity, Id.Rampage)).Reverse().ToArray();
+        ClientCard fusion = ai.OnSelectCard(fusions, 1, 1, HintMsg.SpSummon, false).Single();
+        Check(fusions.Contains(fusion) && fusion.Id == Id.Rampage, "Choose an offered Rampage over Dawn and Eternity");
+
+        // The script fixes Luminous as material. Each forward offer supplies one more card.
+        var materials = bot.Hand.Where(c => c.IsCode(Id.Dragon, Id.Herz, Id.Luminous)).ToArray();
+        if (sets != 0) Array.Reverse(materials);
+        Check(ai.OnSelectCard(materials, 1, 1, HintMsg.FusionMaterial, false).Single() == dragon,
+            "Contribute the required Cyber Dragon regardless of offer order");
+        var rest = materials.Where(c => c != dragon).ToArray();
+        var extra = ai.OnSelectCard(rest, 0, 1, HintMsg.FusionMaterial, true);
+        if (sets == 3)
+        {
+            Check(extra.Count == 1 && rest.Contains(extra[0]), "Use a third material to reach a third opposing set");
+            var last = rest.Where(c => c != extra[0]).ToArray();
+            Check(ai.OnSelectCard(last, 0, 1, HintMsg.FusionMaterial, true).Count == 0,
+                "A fourth material would not clear another opposing card");
+        }
+        else
+            Check(rest.Single() == herz && extra.Count == 0,
+                "Keep Herz when two materials cover " + sets + " opposing sets");
+        ai.OnChainSolved(1);
+        FinishChain();
+        Check(!ai.HaveSelectedCards() && ai.OnSelectCard(new[] { herz, dragon }, 1, 1, HintMsg.FusionMaterial, false).Single() == herz,
+            "The completed Fusion leaves no material preference for an unrelated prompt");
+    }
+
     private static void BudgetChecks()
     {
         Start(1, Id.Future, Id.Core);
@@ -1271,6 +1316,9 @@ internal static class CyberDragonFusionChecks
         RampageTargets(true);
         RampageTargets(false);
         RampageLimits();
+        LuminousMaterials(0);
+        LuminousMaterials(2);
+        LuminousMaterials(3);
         BudgetChecks();
         Console.WriteLine("Passed {0} CyberDragonFusion checks.", checks);
         return 0;

@@ -94,7 +94,8 @@ namespace WindBot.Game.AI.Decks
         private bool usedWurm, usedTraveler, usedChimera, normalSpent;
         private int summonCount;
         private ClientCard kaijuTarget;
-        private ChainInfo dawnCostLink;
+        private ChainInfo dawnCostLink, luminousRampageLink;
+        private int luminousMaterials;
         private ClientCard firstDawnCost;
         private MainPhase prepared;
         private Plan choice;
@@ -981,8 +982,9 @@ namespace WindBot.Game.AI.Decks
             choice = null;
             observedOffers = null;
             kaijuTarget = null;
-            dawnCostLink = null;
+            dawnCostLink = luminousRampageLink = null;
             firstDawnCost = null;
+            luminousMaterials = 0;
         }
 
         public override void OnNewTurn()
@@ -1516,8 +1518,13 @@ namespace WindBot.Game.AI.Decks
             // while either trigger prompt must have an opposing card to destroy.
             if (!AI.SelectingEffectYn && CurrentTiming == -1 && Duel.CurrentChain.Count == 0
                 && Duel.MainPhase != null && Duel.MainPhase.ActivableCards.Contains(Card)) return true;
+            return RampageTargets().Any();
+        }
+
+        private IEnumerable<ClientCard> RampageTargets()
+        {
             return Enemy.GetSpells().Concat(Enemy.GetFaceupMonsters().Where(c => c.HasType(CardType.Trap)))
-                .Any(c => c.IsFacedown() || !c.IsShouldNotBeTarget() && !c.IsShouldNotBeMonsterTarget());
+                .Where(c => c.IsFacedown() || !c.IsShouldNotBeTarget() && !c.IsShouldNotBeMonsterTarget());
         }
 
         private bool NovaEffect()
@@ -1796,7 +1803,22 @@ namespace WindBot.Game.AI.Decks
             if (source == CardId.Bond || source == CardId.Luminous || source == CardId.Nova)
             {
                 if (hint == HintMsg.SpSummon)
-                    return Prefer(cards, min, max, source == CardId.Bond ? CardId.Rampage : source == CardId.Nova ? CardId.Eternity : RampageStarter() ? CardId.Rampage : CardId.Dawn, CardId.Rampage);
+                {
+                    var fusion = Prefer(cards, min, max, source == CardId.Bond ? CardId.Rampage
+                        : source == CardId.Nova ? CardId.Eternity : RampageStarter() ? CardId.Rampage : CardId.Dawn,
+                        CardId.Rampage);
+                    ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+                    if (source == CardId.Luminous && link != null && link.ActivateLocation == CardLocation.MonsterZone
+                        && link.ActivateDescription == Util.GetStringId(CardId.Luminous, 1)
+                        && fusion != null && fusion.Count == 1 && fusion[0].Location == CardLocation.Extra
+                        && fusion[0].Id == CardId.Rampage)
+                    {
+                        luminousRampageLink = link;
+                        // Luminous is already included by SelectFusionMaterial.
+                        luminousMaterials = 1;
+                    }
+                    return fusion;
+                }
                 if (hint == HintMsg.FusionMaterial)
                 {
                     if (source == CardId.Bond && TributeRoute() && Monster(CardId.Chimera))
@@ -1814,7 +1836,13 @@ namespace WindBot.Game.AI.Decks
                         if (pair == null && cancelable) return new List<ClientCard>();
                         return pair;
                     }
-                    return Prefer(cards, min, max, source == CardId.Bond ? CardId.Core : CardId.Nachster, CardId.Dragon, CardId.Herz, CardId.Core, CardId.Luminous, CardId.Wurm);
+                    bool luminousRampage = luminousRampageLink != null && luminousRampageLink == Duel.GetCurrentSolvingChainInfo();
+                    if (luminousRampage && min == 0 && cancelable && (luminousMaterials >= RampageTargets().Count()
+                        || DefaultCheckWhetherCardIdIsNegated(CardId.Rampage))) return new List<ClientCard>();
+                    var materials = Prefer(cards, min, max, source == CardId.Bond ? CardId.Core : CardId.Nachster,
+                        CardId.Dragon, CardId.Herz, CardId.Core, CardId.Luminous, CardId.Wurm);
+                    if (luminousRampage && materials != null) luminousMaterials += materials.Count;
+                    return materials;
                 }
             }
             if (hint == HintMsg.Disable || hint == HintMsg.Destroy) return Threat(cards, min, max);
