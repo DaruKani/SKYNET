@@ -1387,8 +1387,9 @@ internal static class WhiteForestChecks
     {
         Start();
         var spent = new List<int> { Vengeance, InfiniteImpermanence, MaxxC, Silvy, InfiniteImpermanence, Woes };
+        int partner = scenario == "Elzette pair" || scenario == "tuner Elzette" ? Elzette : Astellar;
         if (scenario != "no pair")
-            spent.Add(Astellar);
+            spent.Add(partner);
         if (scenario == "no Tales")
             spent.AddRange(new[] { Tales, Tales, Tales });
         if (scenario == "held Tales")
@@ -1415,7 +1416,18 @@ internal static class WhiteForestChecks
         old.IsSpecialSummoned = true;
         if (scenario != "no pair")
         {
-            bot.MonsterZone[2] = Card(Astellar, CardLocation.MonsterZone, 0, scenario == "disabled");
+            bot.MonsterZone[2] = Card(partner, CardLocation.MonsterZone, 0, scenario == "disabled");
+            if (scenario == "tuner Elzette")
+            {
+                using (var stream = new MemoryStream())
+                {
+                    var writer = new BinaryWriter(stream);
+                    writer.Write((int)Query.Type);
+                    writer.Write(bot.MonsterZone[2].Data.Type | (int)CardType.Tuner);
+                    stream.Position = 0;
+                    bot.MonsterZone[2].Update(new BinaryReader(stream), duel);
+                }
+            }
             bot.MonsterZone[2].Sequence = 2;
         }
         var imperm = bot.SpellZone[1] = Card(InfiniteImpermanence, CardLocation.SpellZone);
@@ -1440,7 +1452,7 @@ internal static class WhiteForestChecks
             Chain(Card(Fuwalos, CardLocation.Grave, 1), 0);
             Finish(scenario == "negated Fuwalos");
         }
-        if (scenario == "earlier Silvera" || scenario == "second Silvera")
+        if (scenario == "earlier Silvera" || scenario == "second Silvera" || partner == Elzette)
         {
             bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == Silvera));
             var previous = WoesSummon(Silvera, 4, CardLocation.Extra);
@@ -1756,10 +1768,10 @@ internal static class WhiteForestChecks
     private static void WoesFollowUp()
     {
         foreach (string control in new[] { "no pair", "disabled", "Droll", "Rai-Oh", "Skill Drain", "no Tales",
-            "held Tales", "spent Silvy", "own turn", "no Silvera", "no offer", "no flip" })
+            "held Tales", "spent Silvy", "tuner Elzette", "own turn", "no Silvera", "no offer", "no flip" })
             ResolveWoesRecruit(control);
 
-        foreach (string scenario in new[] { "live", "negated Droll", "earlier Silvera", "second Silvera",
+        foreach (string scenario in new[] { "live", "negated Droll", "earlier Silvera", "second Silvera", "Elzette pair",
             "negated flip", "hand only", "active Fuwalos", "expired Fuwalos", "negated Fuwalos",
             "missed move", "no Silvera offer", "removed" })
         {
@@ -1767,13 +1779,13 @@ internal static class WhiteForestChecks
             if (recruit.Location == CardLocation.Hand)
                 bot.Hand.Remove(recruit);
             var old = bot.MonsterZone[1];
-            var astellar = bot.MonsterZone[2];
+            var partner = bot.MonsterZone[2];
             var fresh = WoesSummon(Silvy, scenario == "negated Droll" ? 0 : 3,
                 recruit.Location, scenario != "missed move");
             Check(ai.OnSelectYesNo(Woes * 16 + 2), "take the optional Woes Synchro");
-            // A prior Silvera also enables Queen using the same Astellar.
+            // A prior Silvera also enables Queen using the same level two.
             var extra = bot.ExtraDeck.Where(c => c.Id == Rciela || c.Id == Silvera
-                && scenario != "no Silvera offer" || c.Id == Diabell && scenario == "second Silvera").ToArray();
+                && scenario != "no Silvera offer" || c.Id == Diabell && bot.MonsterZone[4] != null).ToArray();
             if (scenario == "second Silvera")
                 Array.Reverse(extra);
             var pick = Select(HintMsg.SpSummon, 1, 1, extra).Single();
@@ -1783,11 +1795,11 @@ internal static class WhiteForestChecks
             Check(Select(HintMsg.SynchroMaterial, 1, 1, tuners).Single() == old,
                 "spend the original Silvy and preserve the recruit, " + scenario);
             old.OpParam1 = old.Level;
-            astellar.OpParam1 = astellar.Level;
-            Check(ai.OnSelectSum(new[] { astellar }, new[] { old }, 6, 1, 1,
-                HintMsg.SynchroMaterial, true).Single() == astellar, "complete the level-six pair with Astellar");
+            partner.OpParam1 = partner.Level;
+            Check(ai.OnSelectSum(new[] { partner }, new[] { old }, 6, 1, 1,
+                HintMsg.SynchroMaterial, true).Single() == partner, "complete the original level-six pair");
             WoesToGrave(old);
-            WoesToGrave(astellar);
+            WoesToGrave(partner);
             bot.ExtraDeck.Remove(pick);
             var boss = WoesSummon(pick.Id, 1, CardLocation.Extra);
             ai.OnChainSolved(3);

@@ -1334,7 +1334,7 @@ namespace WindBot.Game.AI.Decks
         {
             return Util.GetSynchroMaterials(bodies, 6, 1, 1, false, false,
                 c => c.Id == CardId.Silvy && c.Level == 4 && !DefaultCheckWhetherCardIsNegated(c),
-                c => c.Id == CardId.Astellar && c.Level == 2 && !DefaultCheckWhetherCardIsNegated(c)).FirstOrDefault();
+                c => c.IsCode(CardId.Astellar, CardId.Elzette) && c.Level == 2 && !DefaultCheckWhetherCardIsNegated(c)).FirstOrDefault();
         }
 
         private Choice Search(MainPhase main)
