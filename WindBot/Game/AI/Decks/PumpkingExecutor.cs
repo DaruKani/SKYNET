@@ -1773,11 +1773,13 @@ namespace WindBot.Game.AI.Decks
                 }
                 else if (!tactical())
                     return false;
-                // Preserve the accepted offer through its prompts. Stare pays
-                // up front, while Uni discards only when its effect resolves.
-                if (offered.Effect == Use.StareHand || offered.Effect == Use.UniDiscard)
+                // Reverie's cost can arrive before OnChaining. Choose from
+                // that prompt, while Uni discards only on resolution.
+                if (offered.Effect == Use.StareHand || offered.Effect == Use.UniDiscard
+                    || offered.Effect == Use.ReverieHand)
                 {
-                    offered.Pay = offered.Effect == Use.StareHand ? Stare : Bloom;
+                    if (offered.Effect != Use.ReverieHand)
+                        offered.Pay = offered.Effect == Use.StareHand ? Stare : Bloom;
                     offered.PayFrom = Hand;
                     _pending = new Decision { First = offered };
                     _link = 0;
@@ -6006,6 +6008,7 @@ namespace WindBot.Game.AI.Decks
                 .Where(c => c != null)
                 .OrderBy(c => GetReverieDiscardScore(c, cards))
                 .ThenByDescending(c => cards.Count(x => x != null && x.IsCode(c.Id)))
+                .ThenBy(c => c.IsCode(Belle) ? 0 : c.IsCode(CardId.InfiniteImpermanence) ? 2 : 1)
                 .ThenBy(c => c.Id)
                 .ToList();
 
@@ -9731,6 +9734,10 @@ namespace WindBot.Game.AI.Decks
             int source = chain == null
                 ? (current != null && current.Controller == 0 ? current.Id : 0)
                 : (chain.ActivatePlayer == 0 ? chain.ActivateId : 0);
+            if (chain == null && (source == Reverie || current == null && Pending()?.Effect == Use.ReverieHand)
+                && (hint == HintMsg.Discard || hint == HintMsg.ToGrave) && min == 1 && max == 1
+                && cards.All(c => c.Controller == 0 && c.Location == Hand))
+                return SelectReverieDiscard(cards, min, max);
             if (source == Stare && hint == HintMsg.Disable && min == 1 && max == 1)
                 return SelectSnakehairTarget(cards);
             // Both the negate cost and the optional destruction can put Eldlich back in the GY.

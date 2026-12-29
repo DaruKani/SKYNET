@@ -1667,7 +1667,52 @@ internal static class PumpkingDeltaChecks
         var mill = Select(HintMsg.ToGrave, 1, 1, reverse ? offers.Reverse().ToArray() : offers).Single();
         Check(mill.Id == expected && mill.Location == D,
             "Changshi with " + third.Name + " expects deck " + expected + " and chose " + mill.Id);
-        Put(mill.Id, G);
+        var army = Put(mill.Id, G);
+        Solve(1);
+        if (control || hubrow)
+            return;
+        menu = Menu();
+        OfferRanks(menu, reverse);
+        Offer(menu, army, 2, Army * 16);
+        Offer(menu, third, 6, Reverie * 16);
+        action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 6,
+            "use Reverie while Army stays available for Samuel");
+        if (!reverse)
+            AddLink(third);
+        var payments = bot.Hand.Where(c => c != third).ToArray();
+        var discard = Select(HintMsg.Discard, 1, 1, reverse ? payments.Reverse().ToArray() : payments).Single();
+        Check(discard.Id == CardId.GhostBelle, "preserve the only Impermanence and Maxx C by paying Ghost Belle");
+        Move(discard, G);
+        if (reverse)
+            AddLink(third);
+        duel.SolvingChainIndex = 1;
+        Move(third, M, 2);
+        Solve(1);
+    }
+
+    private static void ReverieDiscardControl(bool duplicate)
+    {
+        Start();
+        var reverie = Put(Reverie, H);
+        var other = Put(duplicate ? CardId.GhostBelle : CardId.MaxxC, H);
+        var first = Put(CardId.InfiniteImpermanence, H);
+        var menu = Menu();
+        if (duplicate)
+            Put(CardId.InfiniteImpermanence, H);
+        Offer(menu, reverie, 6, Reverie * 16);
+        Check(ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.Activate,
+            "accept Reverie before the cost prompt");
+        if (duplicate)
+            AddLink(reverie);
+        var payments = bot.Hand.Where(c => c != reverie).ToArray();
+        var discard = Select(HintMsg.ToGrave, 1, 1, duplicate ? payments : new[] { first, other }).Single();
+        Check(duplicate ? discard.Id == CardId.InfiniteImpermanence : discard == other,
+            duplicate ? "spend a duplicate Impermanence before Ghost Belle" : "retain the only Impermanence without Belle");
+        Move(discard, G);
+        if (!duplicate)
+            AddLink(reverie);
+        Move(reverie, M);
         Solve(1);
     }
 
@@ -1787,6 +1832,8 @@ internal static class PumpkingDeltaChecks
             ChangshiOpening(false, true);
             ChangshiOpening(true, false, true);
             ChangshiOpening(false, false, true);
+            ReverieDiscardControl(true);
+            ReverieDiscardControl(false);
             GraceOpening(true);
             GraceOpening(false, offerLegion: false);
             GraceOpening(false, ashSearch: true);
