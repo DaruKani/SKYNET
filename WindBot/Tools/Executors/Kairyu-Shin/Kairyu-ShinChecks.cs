@@ -243,6 +243,80 @@ internal sealed class KairyuShinChecks
         End();
     }
 
+    private void InterruptedTachyon()
+    {
+        var ocean = Place(Ocean, CardLocation.Hand);
+        var penguin = Place(Penguin, CardLocation.Hand, 1);
+        var tachyon = Place(Tachyon, CardLocation.Hand, 2);
+        var giga = Place(Giga, CardLocation.Hand, 3);
+        var imperm = Place(Imperm, CardLocation.Hand, 4);
+        var menu = Menu();
+        menu.SummonableCards.Add(penguin);
+        menu.SpecialSummonableCards.Add(penguin);
+        Offer(menu, ocean, 0);
+        Offer(menu, tachyon, 1);
+        var action = _ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 0,
+            "establish Ocean before choosing between Tachyon and Penguin");
+        Move(ocean, CardLocation.SpellZone, 5);
+        Chain(ocean);
+        End();
+        typeof(ClientCard).GetProperty("Level").SetValue(penguin, 1);
+        typeof(ClientCard).GetProperty("Level").SetValue(giga, 4);
+        giga.ActionIndex[0] = 1;
+        menu = Menu();
+        menu.SummonableCards.Add(penguin);
+        menu.SummonableCards.Add(giga);
+        menu.SpecialSummonableCards.Add(penguin);
+        Offer(menu, tachyon, 0);
+        action = _ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 0,
+            "use Seventh Tachyon before committing Penguin");
+        Move(tachyon, CardLocation.SpellZone);
+        Chain(tachyon);
+        Check(Pick(HintMsg.Confirm, Bot.ExtraDeck.Where(c => c.Id != Brionac).ToArray()).Id == DarkArk,
+            "reveal C101 for Dragon before Ash");
+        NegateFirstLink(Card(Ash, CardLocation.Grave, 1));
+        Move(tachyon, CardLocation.Grave);
+        menu = Menu();
+        menu.SummonableCards.Add(penguin);
+        menu.SummonableCards.Add(giga);
+        menu.SpecialSummonableCards.Add(penguin);
+        action = _ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.SpSummon && action.Index == 0
+            && Bot.Hand.SequenceEqual(new[] { penguin, giga, imperm }) && !_ai.HaveSelectedCards(),
+            "Ash skips Tachyon's add and top-deck, leaving Penguin and its discard available");
+        Move(penguin, CardLocation.MonsterZone, 2);
+        penguin.Position = (int)CardPosition.FaceUpDefence;
+        _duel.SummoningCards.Add(penguin);
+        _ai.OnSpSummoned();
+        _duel.SummoningCards.Clear();
+        menu = Menu();
+        menu.SummonableCards.Add(giga);
+        Offer(menu, penguin, 0, Penguin * 16 + 1);
+        action = _ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 0,
+            "recover through Penguin instead of Normal Summoning Giga");
+        Chain(penguin, Penguin * 16 + 1);
+        Check(Pick(HintMsg.Discard, giga, imperm) == giga, "pay Giga only for Penguin after Tachyon fails");
+        Move(giga, CardLocation.Grave);
+        Check(Pick(HintMsg.Confirm, Bot.ExtraDeck.Single(c => c.Id == Brionac)).Id == Brionac,
+            "reveal Brionac after the discard");
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.AddToHand, Card(Dragon), Card(Dragon), Card(Dragon)).Id == Dragon,
+            "obtain Dragon through the resolving Penguin");
+        var dragon = Place(Dragon, CardLocation.Hand);
+        typeof(ClientCard).GetProperty("Level").SetValue(dragon, 4);
+        Check(_ai.OnSelectYesNo(Penguin * 16 + 2), "turn Penguin face down after the successful search");
+        penguin.Position = (int)CardPosition.FaceDownDefence;
+        End();
+        menu = Menu();
+        menu.SummonableCards.Add(dragon);
+        action = _ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Summon && Bot.Graveyard.Contains(giga)
+            && Bot.Hand.Contains(imperm), "Normal Summon reduced Dragon with Impermanence retained");
+    }
+
     private void SearchLock(bool negated)
     {
         Place(Ocean, CardLocation.SpellZone, 5);
@@ -1588,6 +1662,7 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().DefensiveChoices();
         new KairyuShinChecks().InterruptedPenguin();
         new KairyuShinChecks().PreserveBackupSearch();
+        new KairyuShinChecks().InterruptedTachyon();
         new KairyuShinChecks().SearchLock(true);
         new KairyuShinChecks().SearchLock(false);
         new KairyuShinChecks().ResourceLimits();

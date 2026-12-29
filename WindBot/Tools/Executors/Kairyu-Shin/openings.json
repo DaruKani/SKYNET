@@ -208,5 +208,36 @@
     ],
     "board": ["Electric Jellyfish", "Ocean Dragon Lord - Kairyu-Shin"],
     "spells": ["A Legendary Ocean", "Sea Stealth Attack"]
+  },
+  {
+    "name": "First Penguin discards Giga before the search and supplies the tribute before Ocean",
+    "hand": ["A Legendary Ocean", "First Penguin", "Fish Sonar", "Giga Gagagigo", "Ash Blossom & Joyous Spring"],
+    "moves": [
+      ["First Penguin", "MonsterZone"],
+      ["Giga Gagagigo", "Grave"],
+      ["Ocean Dragon Lord - Kairyu-Shin", "Hand"],
+      ["First Penguin", "Grave"],
+      ["Ocean Dragon Lord - Kairyu-Shin", "MonsterZone"],
+      ["A Legendary Ocean", "SpellZone"],
+      ["Sea Stealth Attack", "Hand"],
+      ["Sea Stealth Attack", "SpellZone"]
+    ],
+    "board": ["Ocean Dragon Lord - Kairyu-Shin"],
+    "spells": ["A Legendary Ocean", "Sea Stealth Attack"]
+  },
+  {
+    "name": "Seventh Tachyon returns Giga after adding Kairyu-Shin with First Penguin in hand",
+    "hand": ["A Legendary Ocean", "First Penguin", "Seventh Tachyon", "Giga Gagagigo", "Infinite Impermanence"],
+    "moves": [
+      ["A Legendary Ocean", "SpellZone"],
+      ["Seventh Tachyon", "SpellZone"],
+      ["Ocean Dragon Lord - Kairyu-Shin", "Hand"],
+      ["Giga Gagagigo", "Deck"],
+      ["Ocean Dragon Lord - Kairyu-Shin", "MonsterZone"],
+      ["Sea Stealth Attack", "Hand"],
+      ["Sea Stealth Attack", "SpellZone"]
+    ],
+    "board": ["Ocean Dragon Lord - Kairyu-Shin"],
+    "spells": ["A Legendary Ocean", "Sea Stealth Attack", "Infinite Impermanence"]
   }
 ]
