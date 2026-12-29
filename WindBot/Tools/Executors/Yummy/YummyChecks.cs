@@ -999,6 +999,52 @@ internal static class YummyChecks
         }
     }
 
+    private static void CalledAfterHandCost()
+    {
+        const int Called = 24224830, Ash = 14558127, AltAsh = 14558128, MaxxC = 23434538;
+        foreach (string state in new[] { "banished", "ordinary", "other Ash", "alternate art", "Maxx C" })
+        {
+            Start(Cupsy);
+            duel.Turn = 2;
+            ai.OnNewPhase();
+            DrawHand(Called, 10045474);
+            var called = bot.Hand[0];
+            var enemy = duel.Fields[1];
+            var marcher = Card(Marcher, CardLocation.Grave, 1);
+            enemy.Graveyard.Add(marcher);
+            bool redirect = state != "ordinary" && state != "Maxx C";
+            if (redirect)
+                enemy.MonsterZone[0] = Card(Herald, CardLocation.MonsterZone, 1);
+            Chain(bot.MonsterZone[0], 1);
+            int id = state == "Maxx C" ? MaxxC : Ash;
+            var answer = Card(id, CardLocation.Hand, 1);
+            ChainWithDescription(answer, id == Ash ? 0 : MaxxC * 16);
+            var destination = redirect ? CardLocation.Removed : CardLocation.Grave;
+            duel.AddCard(destination, answer, 1, 0, (int)CardPosition.FaceUpAttack, id);
+            ai.OnMove(answer, 1, (int)CardLocation.Hand, 1, (int)destination);
+            var target = answer;
+            if (state == "other Ash" || state == "alternate art")
+            {
+                target = Card(state == "alternate art" ? AltAsh : Ash, CardLocation.Grave, 1);
+                enemy.Graveyard.Add(target);
+            }
+            // Marcher makes Called legal even if Herald redirected the only Ash.
+            int pick = ai.OnSelectChain(new[] { called }, new[] { 0 }, new[] { false });
+            if (state == "banished")
+            {
+                Check(pick < 0 && !ai.HaveSelectedCards(), "save Called when Ash was banished and only Marcher remains");
+                continue;
+            }
+            Check(pick == 0, "use Called with a matching graveyard name after " + state);
+            bot.Hand.Remove(called);
+            duel.AddCard(CardLocation.SpellZone, called, 0, 0, (int)CardPosition.FaceUpAttack, Called);
+            ChainWithDescription(called, 0);
+            var offers = state == "alternate art" ? new[] { target, marcher } : new[] { marcher, target };
+            Check(Select(HintMsg.Remove, 1, 1, offers).Single() == target && !ai.HaveSelectedCards(),
+                "Called targets the offered matching name after " + state);
+        }
+    }
+
     private static void ClearVisibleLock()
     {
         foreach (int threat in new[] { 7894706, 42009836, 59509952, 47084486, 15291624, 71564252 })
@@ -1986,6 +2032,7 @@ internal static class YummyChecks
             SpentWay();
             RescueAshOnCupsy();
             SecondVeilerBeforeCalled();
+            CalledAfterHandCost();
             ClearVisibleLock();
             SearchBudget();
             ConserveUnderDrawTax();

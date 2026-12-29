@@ -92,6 +92,8 @@ namespace WindBot.Game.AI.Decks
             int disable = Executors.IndexOf(Executors.First(e => e.CardId == CardId.InfiniteImpermanence));
             Executors.Insert(disable, new CardExecutor(ExecutorType.Activate, CardId.EffectVeiler, CoverStarterBeforeCalled));
             Executors.Insert(disable + 1, new CardExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, CoverStarterBeforeCalled));
+            int called = Executors.IndexOf(Executors.First(e => e.CardId == CardId.CalledByTheGrave));
+            Executors[called] = new CardExecutor(ExecutorType.Activate, CardId.CalledByTheGrave, CalledByTheGrave);
             AddExecutor(ExecutorType.Activate, CardId.Fuwalos, DefaultMaxxC);
             AddExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, ClearSummonThreat);
             AddExecutor(ExecutorType.Activate, CardId.Nibiru, () => Ready() && Duel.Player == 1
@@ -256,6 +258,17 @@ namespace WindBot.Game.AI.Decks
             if (currentControler == 0 && currentLocation == (int)CardLocation.MonsterZone
                 && link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Surprise))
                 _noDirectAttack = card;
+        }
+
+        private bool CalledByTheGrave()
+        {
+            // Herald can banish a discarded Ash. Check the name and the ID
+            // the inherited selector will request before it queues a target.
+            ChainInfo link = Duel.CurrentChainInfo.LastOrDefault();
+            return Respond() && link != null && link.ActivatePlayer == 1
+                && Enemy.Graveyard.Any(c => c.Controller == 1 && c.Location == CardLocation.Grave && c.IsMonster()
+                    && c.OriginalCodeRule == link.ActivateOriginalCodeRule && c.IsCode(link.ActivateId))
+                && DefaultCalledByTheGrave();
         }
 
         private bool CoverStarterBeforeCalled()
