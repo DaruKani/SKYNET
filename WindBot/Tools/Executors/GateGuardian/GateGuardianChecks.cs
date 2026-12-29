@@ -2661,6 +2661,146 @@ internal static class GateGuardianChecks
         Resolve();
     }
 
+    // al12 and ty12 both lost Wall before the normal summon. Prisma pays
+    // a name at activation, so negating its effect still leaves a material
+    // for Combined if the separately offered Burial can supply the last one.
+    private static void PrismaAfterWall(int held, string state, bool reverse)
+    {
+        Start(2, Prisma, Tank, held, Foolish, state == "dark" ? DarkElement : DarkGuardian);
+        int[] missing = new[] { Sanga, Kazejin, Suijin }.Where(id => id != held).ToArray();
+        Move(Offer(Ghoul), Zone.Grave);
+        if (state != "no Wall lost") Move(Offer(Wall), Zone.Grave);
+        if (state == "live Wall") Move(Offer(Wall), Zone.SpellZone, 5);
+        if (state == "second Wall") Move(Offer(Wall), Zone.Hand);
+        if (state == "no Burial") Move(Hand(Foolish), Zone.Grave);
+        if (state == "Deployment") Move(Offer(Deployment), Zone.Hand);
+        if (state == "no reserve") Move(Hand(held), Zone.Removed);
+        if (state == "duplicate") Move(Offer(held), Zone.Hand);
+        if (state == "two names") Move(Offer(missing[0]), Zone.Grave);
+        if (state == "field pair")
+        {
+            Move(Offer(missing[0]), Zone.SpellZone);
+            Move(Offer(missing[1]), Zone.SpellZone, 1);
+        }
+        if (state == "complete")
+        {
+            Move(Offer(missing[0]), Zone.Grave);
+            Move(Offer(missing[1]), Zone.Grave);
+        }
+        if (state == "unavailable")
+        {
+            Move(Offer(missing[0]), Zone.Removed).Position = (int)CardPosition.FaceDownDefence;
+            Move(Offer(missing[0]), Zone.Removed).Position = (int)CardPosition.FaceDownDefence;
+        }
+        if (state == "Macro") Opponent(30241314, Zone.SpellZone, 1);
+        if (state == "Skill Drain") Opponent(82732705, Zone.SpellZone, 1);
+        if (state == "locked") Opponent(30459350, Zone.SpellZone, 1);
+        if (state == "Necrovalley") Opponent(47355498, Zone.SpellZone, 5);
+        if (state != "no monster") Opponent(state == "Qixing" ? Qixing : 44146295, Zone.MonsterZone);
+        ClientCard set = state == "clear" ? null : Opponent(0, Zone.SpellZone);
+        Menu();
+        foreach (int id in reverse ? new[] { Prisma, Tank } : new[] { Tank, Prisma })
+        {
+            ClientCard card = Hand(id);
+            card.ActionIndex[(int)Action.Summon] = duel.MainPhase.SummonableCards.Count;
+            duel.MainPhase.SummonableCards.Add(card);
+        }
+        duel.MainPhase.MonsterSetableCards.Add(Hand(Prisma));
+        if (state != "no Burial") Activate(Hand(Foolish));
+        if (state == "Deployment") Activate(Hand(Deployment));
+        if (state == "field pair") Special(Extra(WindWater), Extra(Combined));
+        if (state == "complete") Special(Extra(Combined));
+        if (state == "second Wall")
+        {
+            Activate(Hand(Wall));
+            Choose(Action.Activate, 1, "Use a fresh offered Wall before choosing the normal summon");
+            return;
+        }
+        if (state != "King" && state != "open" && state != "Ash" && state != "removed")
+        {
+            Choose(Action.Summon, reverse ? 1 : 0, "Keep Tank when the paid Prisma route is unsuitable (" + state + ")");
+            return;
+        }
+        Choose(Action.Summon, reverse ? 0 : 1, "After Wall is lost, normal summon Prisma ahead of Tank (" + state + ")");
+        ClientCard prisma = Move(Hand(Prisma), Zone.MonsterZone);
+        if (state == "removed")
+        {
+            // The Fallen & The Virtuous can remove a monster at summon,
+            // before any ignition cost has been paid.
+            set.SetId(30271097);
+            set.Position = (int)CardPosition.FaceUpAttack;
+            Update(set, Query.Type, set.Data.Type);
+            Link(set);
+            Opponent(87746184, Zone.Grave);
+            duel.CurrentChainInfo.Last().Targets.Add(prisma);
+            duel.SolvingChainIndex = 1;
+            Move(prisma, Zone.Grave);
+            Resolve();
+            Move(set, Zone.Grave);
+            Menu();
+            Activate(Hand(Foolish));
+            Choose(Action.Activate, 0, "After immediate removal use Burial without assuming a Prisma payment");
+            Check(missing.All(id => bot.GetCardCountInDeck(id) == 2), "No Prisma cost paid before ignition");
+            return;
+        }
+        Menu();
+        Activate(Hand(Foolish));
+        Activate(prisma, Prisma * 16);
+        Choose(Action.Activate, 1, "Pay Prisma before deciding the last name for Burial");
+        Link(prisma, Prisma * 16);
+        Check(Pick(HintMsg.Confirm, Extra(WaterThunder), Extra(Combined), Extra(ThunderWind)) == Extra(Combined),
+            "Reveal Combined at activation");
+        ClientCard[] offered = { Offer(held), Offer(missing[0]), Offer(missing[1]) };
+        if (reverse) Array.Reverse(offered);
+        ClientCard cost = Pick(HintMsg.ToGrave, offered);
+        Check(missing.Contains(cost.Id), "Pay a name distinct from the held piece");
+        Move(cost, Zone.Grave);
+        if (state == "King")
+        {
+            set.SetId(19271881); // Brightest, Blazing, Branded King
+            set.Position = (int)CardPosition.FaceUpAttack;
+            Update(set, Query.Type, set.Data.Type);
+            Link(set, 19271881 * 16);
+            duel.SolvingChainIndex = 2;
+            duel.NegatedChainIndexList.Add(1);
+            Update(prisma, Query.Status, 1);
+            ai.OnChainSolved(2);
+        }
+        else Update(prisma, Query.Alias, cost.Id);
+        Resolve();
+        if (state == "King") Move(set, Zone.Grave);
+        Menu();
+        Activate(Hand(Foolish));
+        Choose(Action.Activate, 0, "Follow the actual paid name with Burial");
+        ClientCard burial = Move(Hand(Foolish), Zone.SpellZone);
+        Link(burial);
+        if (state == "Ash")
+        {
+            Link(Opponent(Ash, Zone.Grave));
+            duel.SolvingChainIndex = 2;
+            duel.NegatedChainIndexList.Add(1);
+            ai.OnChainSolved(2);
+            Resolve();
+            Move(burial, Zone.Grave);
+            Menu();
+            Choose(Action.ToBattlePhase, 0, "No Combined without a third name after Ash stops Burial");
+            return;
+        }
+        duel.SolvingChainIndex = 1;
+        ClientCard third = Offer(missing.Single(id => id != cost.Id));
+        Check(Pick(HintMsg.ToGrave, Offer(held), Offer(cost.Id), third) == third,
+            "Burial supplies the last distinct name even when Prisma was negated");
+        Move(third, Zone.Grave);
+        Resolve();
+        Move(burial, Zone.Grave);
+        Menu();
+        Special(Extra(Combined));
+        Special(Hand(DarkGuardian));
+        Choose(Action.SpSummon, 0, "Use the two graveyard cards and held name for Combined");
+        ClientCard[] materials = { cost, third, Hand(held) };
+        Materials(HintMsg.FusionMaterial, materials, state == "King" ? materials : new[] { prisma, third, cost, Hand(held) });
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -2886,6 +3026,15 @@ internal static class GateGuardianChecks
                 PreserveRecoveryTarget(Kazejin, state, false);
                 PreserveRecoveryTarget(Kazejin, state, true);
             }
+            foreach (string state in new[] { "no Wall lost", "live Wall", "second Wall", "clear", "no monster",
+                "Qixing", "no Burial", "Deployment", "no reserve", "duplicate", "two names", "field pair", "complete",
+                "unavailable", "dark", "Macro", "Skill Drain", "locked", "Necrovalley", "King", "open", "Ash", "removed" })
+            {
+                PrismaAfterWall(Sanga, state, false);
+                PrismaAfterWall(Sanga, state, true);
+            }
+            PrismaAfterWall(Kazejin, "King", true);
+            PrismaAfterWall(Suijin, "King", false);
             Console.WriteLine("Passed {0} GateGuardian checks.", checks);
             return 0;
         }

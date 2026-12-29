@@ -105,6 +105,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Wall, () => Card.Location == CardLocation.SpellZone
                 && Card.IsFaceup() && Live() && Bot.LifePoints > QixingDamage(false));
             AddExecutor(ExecutorType.Activate, CardId.Wall, PlayWall);
+            AddExecutor(ExecutorType.Summon, CardId.Prisma, PrismaAfterLostWall);
             AddExecutor(ExecutorType.Summon, CardId.Tank, () => Bot.MonsterZone.Take(5).Any(c => c == null));
             AddExecutor(ExecutorType.Activate, CardId.Tank, Live);
             AddExecutor(ExecutorType.MonsterSet, CardId.Prisma, SetStrandedPrisma);
@@ -381,6 +382,29 @@ namespace WindBot.Game.AI.Decks
             // piece. Combined can then leave both field names for another Fusion.
             int reserve = Observe().Reserve;
             return Pieces.Count(id => (reserve & NameBit(id)) != 0) >= 2 && WallOffered();
+        }
+
+        private bool PrismaAfterLostWall()
+        {
+            // Without Wall, Tank cannot destroy a monster. Prisma pays a
+            // missing name before the opponent can negate its effect, leaving
+            // Foolish Burial able to complete Combined even after a negate.
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || Enemy.GetMonsterCount() == 0
+                || !EnemyHasSetBackrow() || !Bot.HasInGraveyard(CardId.Wall) || Bot.HasInHandOrInSpellZone(CardId.Wall)
+                || Bot.GetMonsterCount() != 0 || Duel.MainPhase.SpecialSummonableCards.Count != 0
+                || !Duel.MainPhase.SummonableCards.Any(c => c.Controller == 0 && c.IsCode(CardId.Tank))
+                || Duel.MainPhase.ActivableCards.Any(c => c.Controller == 0 && c.IsCode(CardId.Deployment))
+                || !Duel.MainPhase.ActivableCards.Any(c => c.Controller == 0 && c.IsCode(CardId.Foolish)
+                    && !DefaultSpellWillBeNegated(c))) return false;
+            if (!Bot.HasInExtra(CardId.Combined) || !CanBanish() || QixingActive() || CanFinish() || CanSendDarkGuardian()
+                || DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck)
+                || DefaultCheckWhetherCardIdIsNegated(CardId.Combined)
+                || Bot.HasInSpellZone(_CardId.SkillDrain, true, true) || Enemy.HasInSpellZone(_CardId.SkillDrain, true, true)
+                || Bot.HasInSpellZone(CardId.Necrovalley, true, true) || Enemy.HasInSpellZone(CardId.Necrovalley, true, true))
+                return false;
+            Materials state = Observe();
+            return state.Field == 0 && Bot.Hand.Count(c => c.IsCode(Pieces)) == 1
+                && Pieces.Count(id => (state.Reserve & NameBit(id)) == 0 && Bot.HasInDeck(id)) == 2;
         }
 
         private bool SetStrandedPrisma()
