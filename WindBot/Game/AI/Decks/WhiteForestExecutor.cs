@@ -1982,6 +1982,14 @@ namespace WindBot.Game.AI.Decks
                 return true;
             if (!CanFlip() || AlreadyAnswered())
                 return false;
+            // Rciela and Astellar can trigger together after Queen pays.
+            // Wait for the level two before Woes recruits the level four.
+            if (_pure && Duel.LastChainPlayer == 0 && !HasLevel(2, false) && HasLevel(6, true)
+                && SilveraEnabled() && Bot.HasInExtra(CardId.Silvera)
+                && Duel.CurrentChainInfo.Where((link, index) => link.ActivatePlayer == 0
+                    && link.ActivateLocation == CardLocation.Grave && link.IsActivateCode(CardId.Astellar)
+                    && !Duel.NegatedChainIndexList.Contains(index + 1)).Any())
+                return false;
             // Do not spend Woes above our pending flip. Let Queen recruit
             // Silvera and let Astellar revive from the payment first.
             if (_pure && Duel.LastChainPlayer == 0 && SilveraEnabled()
@@ -2167,6 +2175,14 @@ namespace WindBot.Game.AI.Decks
                 return 0;
             if (source == CardId.Diabellze && c.Id == CardId.Tales && CanReset(c))
                 return 0;
+            // A second payment for Rciela must not trade the live Woes
+            // for a reset that cannot answer this turn's Synchro materials.
+            if (_pure && source == CardId.Rciela && Duel.Player == 1 && c.Id == CardId.Woes
+                && c.Location == CardLocation.SpellZone && c.IsFacedown() && !c.IsDisabled()
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Woes) && !DefaultOnBecomeTarget(c)
+                && !PendingBackrowWipe() && (Grave(CardId.Astellar) || HasLevel(2, false))
+                && Bot.HasInExtra(CardId.Silvera) && SilveraEnabled())
+                return 7;
             // Paying a live set Woes resets it too late to chain this turn.
             // Keep it behind other renewable payments for Queen.
             if (_pure && source == CardId.Diabell && Duel.Player == 1 && c.Id == CardId.Woes

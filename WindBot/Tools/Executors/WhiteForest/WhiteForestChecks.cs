@@ -1669,6 +1669,59 @@ internal static class WhiteForestChecks
         }
     }
 
+    private static void RetainWoesForAstellar()
+    {
+        foreach (bool reversed in new[] { false, true })
+        {
+            Start(Diabell, Baronne, Rciela);
+            DrawHand(Woes, InfiniteImpermanence, EffectVeiler, CalledByTheGrave);
+            duel.Turn = 2;
+            duel.Player = 1;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            var woes = bot.SpellZone[0] = bot.Hand[0];
+            bot.Hand.Remove(woes);
+            woes.Location = CardLocation.SpellZone;
+            woes.Position = (int)CardPosition.FaceDownDefence;
+            var imperm = bot.Hand[0];
+            var astellar = Card(Astellar, CardLocation.Grave);
+            bot.Graveyard.Add(astellar);
+            var threat = duel.Fields[1].MonsterZone[0] = Card(19434243, CardLocation.MonsterZone, 1);
+            Chain(threat, 1);
+            Chain(bot.MonsterZone[2], 0);
+            var payments = new[] { bot.Hand[2], woes, imperm };
+            if (reversed)
+                Array.Reverse(payments);
+            Check(Select(HintMsg.ToGrave, 1, 1, payments).Single() == imperm,
+                "keep live Woes over a redundant Impermanence for Rciela");
+            bot.Hand.Remove(imperm);
+            imperm.Location = CardLocation.Grave;
+            bot.Graveyard.Add(imperm);
+            ai.OnMove(imperm, 0, (int)CardLocation.Hand, 0, (int)CardLocation.Grave);
+            Chain(astellar, 1);
+            Check(!Accept(woes, -Woes * 16), "wait for Astellar before recruiting a tuner");
+            if (reversed)
+            {
+                Chain(Card(5318639, CardLocation.SpellZone, 1), -5318639 * 16);
+                Target(woes);
+                Check(Accept(woes, -Woes * 16), "targeted Woes cannot wait for revival");
+                continue;
+            }
+            duel.SolvingChainIndex = 3;
+            bot.Graveyard.Remove(astellar);
+            WoesSummon(Astellar, 3, CardLocation.Grave);
+            ai.OnChainSolved(3);
+            duel.SolvingChainIndex = 2;
+            ai.OnChainSolved(2);
+            Finish();
+            Check(Accept(woes, -Woes * 16), "take the live Woes offer after Astellar arrives");
+            Chain(woes, -Woes * 16);
+            duel.SolvingChainIndex = 1;
+            Check(Select(HintMsg.SpSummon, 1, 1, ForestDeckOffer(Astellar, Rucia, Silvy, Elzette)).Single().Id == Rucia,
+                "supply the missing level four for Silvera");
+        }
+    }
+
     private static void ResetMorrianAfterRemoval()
     {
         foreach (int spell in new[] { 18144506, 19613556, 60600126 })
@@ -2152,6 +2205,7 @@ internal static class WhiteForestChecks
             WaitForFirstSilvera();
             SecureTunerBeforePayment();
             SearchVeilerWithRciela();
+            RetainWoesForAstellar();
             ResetMorrianAfterRemoval();
             WaitForBaronneOnWipe();
             WoesUnderRemoval();
