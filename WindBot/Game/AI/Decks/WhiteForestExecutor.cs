@@ -73,6 +73,8 @@ namespace WindBot.Game.AI.Decks
         private ClientCard _silvyBeforeWoes;
         private WoesRecovery _woesRecovery;
         private ClientCard _talesSilvy;
+        private ChainInfo _rcielaSearch;
+        private ClientCard _rcielaTales;
 
         public WhiteForestExecutor(GameAI ai, Duel duel) : this(ai, duel, true)
         {
@@ -145,6 +147,8 @@ namespace WindBot.Game.AI.Decks
             base.OnNewTurn();
             Retire(false);
             _silvyBeforeWoes = null;
+            _rcielaSearch = null;
+            _rcielaTales = null;
             _normalSpent = _darkLock = _witchTuner = _vengeanceUsed = false;
             _summons = 0;
             _answeredBody = null;
@@ -188,6 +192,25 @@ namespace WindBot.Game.AI.Decks
             {
                 if (card == _talesSilvy)
                     _talesSilvy = null;
+                // Rciela sends one Spell/Trap while building its link. A
+                // previous Tales in the graveyard has no pending reset.
+                if (card == _rcielaTales)
+                {
+                    _rcielaTales = null;
+                    _rcielaSearch = null;
+                }
+                if (card.Id == CardId.Tales && previousControler == 0 && currentControler == 0
+                    && (previousLocation == (int)CardLocation.Hand || previousLocation == (int)CardLocation.SpellZone)
+                    && currentLocation == (int)CardLocation.Grave && Duel.SolvingChainIndex == 0)
+                {
+                    ChainInfo link = RouteLink();
+                    if (link != null && link.ActivateLocation == CardLocation.MonsterZone
+                        && link.IsActivateCode(CardId.Rciela) && link.ActivateDescription == Util.GetStringId(CardId.Rciela, 0))
+                    {
+                        _rcielaSearch = link;
+                        _rcielaTales = card;
+                    }
+                }
                 if (_woesRecovery != null)
                 {
                     if (card == _woesRecovery.Recruit || card == _woesRecovery.Silvera
@@ -2290,6 +2313,8 @@ namespace WindBot.Game.AI.Decks
         public override void OnChainEnd()
         {
             base.OnChainEnd();
+            _rcielaSearch = null;
+            _rcielaTales = null;
             _talesSilvy = _woesRecovery != null && LiveSummon(_woesRecovery.Recruit) && LiveSummon(_woesRecovery.Silvera)
                 && !_woesRecovery.Pair.Any(c => Bot.MonsterZone.Contains(c)) ? _woesRecovery.Recruit : null;
             _woesRecovery = null;
@@ -2440,7 +2465,9 @@ namespace WindBot.Game.AI.Decks
                 // Phase instead of searching a second copy of the payment.
                 if (_pure && source == CardId.Rciela && Duel.Player == 1
                     && (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2)
-                    && Grave(CardId.Tales) && !UsedGrave(CardId.Tales) && Bot.GetSpellCountWithoutField() < 5
+                    && _rcielaSearch != null && Duel.GetCurrentSolvingChainInfo() == _rcielaSearch
+                    && !Duel.IsCurrentSolvingChainNegated() && Bot.Graveyard.Contains(_rcielaTales)
+                    && !UsedGrave(CardId.Tales) && Bot.GetSpellCountWithoutField() < 5
                     && !DefaultCheckWhetherCardIdIsNegated(CardId.Tales)
                     && !DefaultCheckWhetherCardIdIsNegated(CardId.EffectVeiler)
                     && min == 1 && max == 1)

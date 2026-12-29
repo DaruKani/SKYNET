@@ -1666,6 +1666,83 @@ internal static class WhiteForestChecks
         }
     }
 
+    private static void RcielaPaymentWindow()
+    {
+        foreach (string state in new[] { "old", "absent", "fresh", "set", "removed", "negated", "higher link" })
+        {
+            Start(Diabell, Vengeance, Diabellze, Rciela);
+            bool payTales = state != "old" && state != "absent";
+            bool previous = state == "old" || state == "removed";
+            DrawHand(previous ? new[] { Tales, payTales ? Tales : InfiniteImpermanence }
+                : new[] { payTales ? Tales : InfiniteImpermanence });
+            if (previous)
+            {
+                var old = bot.Hand[0];
+                bot.Hand.Remove(old);
+                bot.SpellZone[0] = old;
+                old.Location = CardLocation.SpellZone;
+                ai.OnMove(old, 0, (int)CardLocation.Hand, 0, (int)CardLocation.SpellZone);
+                Chain(old, 0);
+                Finish();
+                WoesToGrave(old);
+            }
+            duel.Player = 1;
+            duel.Turn = 2;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            bot.Graveyard.Add(Card(AzaminaElzette, CardLocation.Grave));
+            var cost = bot.Hand.Single();
+            if (state == "set")
+            {
+                bot.Hand.Remove(cost);
+                bot.SpellZone[0] = cost;
+                cost.Location = CardLocation.SpellZone;
+                cost.Position = (int)CardPosition.FaceDownDefence;
+            }
+            Chain(bot.MonsterZone[3], 0);
+            Check(Select(HintMsg.ToGrave, 1, 1, cost).Single() == cost, "use the offered Rciela cost");
+            if (state == "set")
+                WoesToGrave(cost);
+            else
+            {
+                bot.Hand.Remove(cost);
+                cost.Location = CardLocation.Grave;
+                bot.Graveyard.Add(cost);
+                ai.OnMove(cost, 0, (int)CardLocation.Hand, 0, (int)CardLocation.Grave);
+            }
+            if (state == "negated")
+            {
+                Chain(Card(AshBlossomJoyousSpring, CardLocation.Grave, 1), 0);
+                duel.SolvingChainIndex = 2;
+                duel.NegatedChainIndexList.Add(1);
+                ai.OnChainSolved(2);
+                Finish();
+                Check(bot.Graveyard.Contains(cost) && Accept(cost, 1) && !ai.HaveSelectedCards(),
+                    "Ash stops Rciela without undoing payment or the separate Tales reset");
+                continue;
+            }
+            if (state == "removed" || state == "higher link")
+            {
+                Chain(Card(state == "removed" ? 24508238 : MaxxC, CardLocation.Grave, 1), 0);
+                duel.SolvingChainIndex = 2;
+                if (state == "removed")
+                {
+                    bot.Graveyard.Remove(cost);
+                    bot.Banished.Add(cost);
+                    cost.Location = CardLocation.Removed;
+                    ai.OnMove(cost, 0, (int)CardLocation.Grave, 0, (int)CardLocation.Removed);
+                }
+                ai.OnChainSolved(2);
+            }
+            duel.SolvingChainIndex = 1;
+            var offers = ForestDeckOffer(Woes, Tales, Witch, EffectVeiler, Elzette, Rucia);
+            Check(Select(HintMsg.AddToHand, 1, 1, offers).Single().Id ==
+                (payTales && state != "removed" ? EffectVeiler : Tales),
+                "only the surviving Tales paid for this Rciela can reset, " + state);
+            Finish();
+        }
+    }
+
     private static void SearchVeilerWithRciela()
     {
         foreach (string state in new[] { "main", "reversed", "unavailable", "own turn", "end" })
@@ -2352,6 +2429,7 @@ internal static class WhiteForestChecks
             WaitForFirstSilvera();
             SecureTunerBeforePayment();
             SearchVeilerWithRciela();
+            RcielaPaymentWindow();
             RetainWoesForAstellar();
             RecycleForWoes();
             ChoosePaymentBeforeWipe();
