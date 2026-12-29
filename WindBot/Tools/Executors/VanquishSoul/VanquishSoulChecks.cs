@@ -27,6 +27,10 @@ internal static class VanquishSoulChecks
     private const int GhostBelle = 73642296;
     private const int MonsterReborn = 83764718;
     private const int Plaguespreader = 33420078; // Plaguespreader Zombie
+    private const int JetSynchron = 9742784;
+    private const int Steam = 9047460; // Blackwing - Steam the Cloak
+    private const int TreebornFrog = 12538374;
+    private const int WhiteStone = 71039903; // The White Stone of Ancients
     private const int Droll = 94145021;
     private static int passed;
     private static Deck deck;
@@ -123,12 +127,12 @@ internal static class VanquishSoulChecks
             Duel.LastChainPlayer = -1;
         }
 
-        internal void OpponentLink(ClientCard source, ClientCard target = null)
+        internal void OpponentLink(ClientCard source, ClientCard target = null, int? description = null)
         {
             AI.OnChaining(source, 1);
             Duel.LastChainPlayer = 1;
             Duel.CurrentChain.Add(source);
-            var link = new ChainInfo(source, 1, source.Id * 16);
+            var link = new ChainInfo(source, 1, description ?? source.Id * 16);
             Duel.CurrentChainInfo.Add(link);
             if (target == null) return;
             link.Targets.Add(target);
@@ -200,6 +204,46 @@ internal static class VanquishSoulChecks
         var options = reverse ? new[] { target, decoy } : new[] { decoy, target };
         Check(f.AI.OnSelectCard(options, 1, 1, HintMsg.Remove, false).Single() == target && !f.AI.HaveSelectedCards(),
             "Banish the exact monster about to return after paying Crow's discard");
+    }
+
+    private static void CrowGrave(int id, int description, bool interrupt, bool discard = false)
+    {
+        var f = discard ? new Fixture(Id.Crow, Id.Crow, Id.Razen) : new Fixture(Id.Crow, Id.Razen);
+        f.Duel.Turn++;
+        f.Duel.Player = 1;
+        f.Duel.Phase = id == TreebornFrog ? DuelPhase.Standby : id == WhiteStone ? DuelPhase.End : DuelPhase.Main1;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        ClientCard crow = f.InHand(Id.Crow);
+        ClientCard other = f.Put(id, CardLocation.Grave, player: 1);
+        ClientCard source = f.Put(id, CardLocation.Grave, player: 1);
+        f.Duel.LastChainLocation = CardLocation.Grave;
+        f.OpponentLink(source, description: description);
+        if (discard)
+        {
+            // Jet Synchron gives neither effect a description. Only its revival discards.
+            ClientCard paid = f.Put(Id.Crow, CardLocation.Grave, player: 1);
+            f.AI.OnMove(paid, 1, (int)CardLocation.Hand, 1, (int)CardLocation.Grave);
+        }
+        Check((f.Offer(crow, 0) == 0) == interrupt,
+            "Check whether " + source.Name + " still needs its own graveyard card for " + description);
+        if (interrupt)
+        {
+            f.Duel.RemoveCard(CardLocation.Hand, crow, 0, crow.Sequence);
+            f.Duel.AddCard(CardLocation.Grave, crow, 0, 0, (int)CardPosition.FaceUpAttack, crow.Id);
+            f.AI.OnMove(crow, 0, (int)CardLocation.Hand, 0, (int)CardLocation.Grave);
+            var pick = f.AI.OnSelectCard(new[] { other, source }, 1, 1, HintMsg.Remove, false);
+            Check(pick.Single() == source, "Banish the activating copy of " + source.Name);
+        }
+        Check(!f.AI.HaveSelectedCards(), "No pending Crow selection after " + source.Name);
+        if (!discard) return;
+        f.End();
+        f.Duel.Turn += 2;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        f.Duel.LastChainLocation = CardLocation.Grave;
+        f.OpponentLink(other, description: 0);
+        Check(f.Offer(f.InHand(Id.Crow), 0) < 0 && !f.AI.HaveSelectedCards(), "A prior discard does not identify a later Jet effect");
     }
 
     private static void Dodge(int id, bool reverse, bool offered)
@@ -1273,6 +1317,22 @@ internal static class VanquishSoulChecks
         KeepCrow(Id.AshBlossomJoyousSpring);
         KeepCrow(GhostBelle);
         KeepCrow(GhostBelle, true);
+        CrowGrave(26202165, 0, false); // Sangan searches independently.
+        CrowGrave(92731385, 92731385 * 16 + 2, false); // Kitkallos mills independently.
+        CrowGrave(WhiteStone, WhiteStone * 16 + 1, false);
+        CrowGrave(Steam, Steam * 16, false);
+        CrowGrave(Steam, -1, false);
+        CrowGrave(Steam, Steam * 16 + 1, true);
+        CrowGrave(JetSynchron, 0, false);
+        CrowGrave(JetSynchron, 0, true, true);
+        CrowGrave(TreebornFrog, TreebornFrog * 16, true);
+        CrowGrave(41999284, 0, true); // Linkuriboh revives itself.
+        CrowGrave(37961969, 37961969 * 16 + 1, true); // Havnis needs itself as Fusion Material.
+        CrowGrave(44932065, 44932065 * 16, false); // Byblisp searches without itself.
+        CrowGrave(44932065, -1, false);
+        CrowGrave(44932065, 44932065 * 16 + 1, true); // Its revival does need the same card.
+        CrowGrave(67441435, 67441435 * 16, true); // Glow-Up Bulb
+        CrowGrave(37629703, 37629703 * 16 + 1, true); // Labrynth Chandraglier
         foreach (bool reverse in new[] { false, true })
         {
             CrowRevival(false, reverse);

@@ -65,6 +65,39 @@ namespace WindBot.Game.AI.Decks
             public const int RebelKingLeonidas = 92536468; // D/D/D Rebel King Leonidas
             public const int DracoEquiste = 14017402; // Dragon Knight Draco-Equiste
             public const int Lantron = 76865611; // Morphtronic Lantron
+            public const int Plaguespreader = 33420078; // Plaguespreader Zombie
+            public const int GlowUpBulb = 67441435; // Glow-Up Bulb
+            public const int Byblisp = 44932065; // Predaplant Byblisp
+            public const int Chandraglier = 37629703; // Labrynth Chandraglier
+            public const int JetSynchron = 9742784; // Jet Synchron
+            public const int Steam = 9047460; // Blackwing - Steam the Cloak
+            public const int Linkuriboh = 41999284; // Linkuriboh
+            public const int Almiraj = 60303245; // Salamangreat Almiraj
+            public const int Linguriboh = 24842059; // Linguriboh
+            public const int LinkDecoder = 30342076; // Link Decoder
+            public const int BoneArchfiend = 25784595; // Bone Archfiend
+            public const int Cooclock = 2511; // Labrynth Cooclock
+            public const int StovieTorbie = 74018812; // Labrynth Stovie Torbie
+            public const int Arias = 73602965; // Arias the Labrynth Butler
+            public const int Iblee = 10158145; // Knightmare Corruptor Iblee
+            public const int StardustDragon = 44508094; // Stardust Dragon
+            public const int Scythe = 20292186; // Artifact Scythe
+            public const int FairyTailSnow = 55623480; // Fairy Tail - Snow
+            public const int Reinoheart = 73956664; // Tearlaments Reinoheart
+            public const int KaleidoHeart = 28226490; // Tearlaments Kaleido-Heart
+            public const int Rulkallos = 84330567; // Tearlaments Rulkallos
+            public const int Scheiren = 572850; // Tearlaments Scheiren
+            public const int Havnis = 37961969; // Tearlaments Havnis
+            public const int Merrli = 74078255; // Tearlaments Merrli
+            public const int Engraver = 60764609; // Fiendsmith Engraver
+            public const int Lurrie = 97651498; // Fabled Lurrie
+            public const int Lotus = 62318994; // Samsara D Lotus
+            public const int Zephyros = 14785765; // Blackwing - Zephyros the Elite
+            public const int Darkwurm = 69610326; // Supreme King Dragon Darkwurm
+            public const int Deskbot001 = 94693857; // Deskbot 001
+            public const int Destrudo = 5560911; // Destrudo the Lost Dragon's Frisson
+            public const int Lamia = 19580308; // D/D Lamia
+            public const int RaidersWing = 52159691; // Raider's Wing
         }
 
         private static readonly int[] Starters = { CardId.Razen, CardId.Mad, CardId.Pantera };
@@ -108,6 +141,7 @@ namespace WindBot.Game.AI.Decks
         private bool MaxxActive { get { return enemyResolvedEffectIdList.Contains(_CardId.MaxxC); } }
         private bool FuwalosActive { get { return enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos); } }
         private ClientCard borrowed;
+        private ChainInfo jetDiscard;
         private readonly HashSet<int> snowReveals = new HashSet<int>();
 
         private void CheckList()
@@ -681,6 +715,7 @@ namespace WindBot.Game.AI.Decks
             RetireMenu();
             expected = null;
             borrowed = null;
+            jetDiscard = null;
             snowReveals.Clear();
             revealingSnow = revealStake = detachingRocks = false;
             normalSpent = usedRazen = usedMad = usedStart = usedStake = usedSue = usedRecruit = false;
@@ -719,9 +754,24 @@ namespace WindBot.Game.AI.Decks
                 borrowed = Duel.LastSummonedCards.FirstOrDefault();
         }
 
+        public override void OnMove(ClientCard card, int previousControler, int previousLocation,
+            int currentControler, int currentLocation)
+        {
+            base.OnMove(card, previousControler, previousLocation, currentControler, currentLocation);
+            // Both Jet Synchron effects have no description. Only the revival
+            // discards at activation. The discarded card's identity is irrelevant.
+            if (previousControler != 1 || currentControler != 1 || previousLocation != (int)CardLocation.Hand
+                || currentLocation != (int)CardLocation.Grave || Duel.SolvingChainIndex != 0) return;
+            ChainInfo link = Duel.CurrentChainInfo.LastOrDefault();
+            if (link != null && link.ActivatePlayer == 1 && link.IsActivateCode(CardId.JetSynchron)
+                && link.ActivateLocation == CardLocation.Grave)
+                jetDiscard = link;
+        }
+
         public override void OnChaining(int player, ClientCard card)
         {
             base.OnChaining(player, card);
+            jetDiscard = null;
             RetireMenu();
             revealStake = false;
             revealingSnow = player == 0 && card != null && card.Id == CardId.Snow;
@@ -768,6 +818,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnChainEnd()
         {
             base.OnChainEnd();
+            jetDiscard = null;
             RetireMenu();
             snowReveals.Clear();
             revealingSnow = revealStake = detachingRocks = false;
@@ -853,6 +904,25 @@ namespace WindBot.Game.AI.Decks
             return ActivateDescription == Util.GetStringId(Card.Id, offset);
         }
 
+        private bool NeedsGraveSource(ChainInfo link)
+        {
+            if (link.IsActivateCode(CardId.JetSynchron)) return link == jetDiscard;
+            // Steam's token and Byblisp's search do not need the source. Their
+            // revivals and Tearlaments fusions using that card as material do.
+            if (link.IsActivateCode(CardId.Steam, CardId.Byblisp, CardId.Havnis, CardId.Merrli, CardId.Scheiren))
+                return link.ActivateDescription == Util.GetStringId(link.ActivateId, 1);
+
+            // These have only one GY activation and it requires the same card
+            // to return. Keep Crow against unrelated searches, mills and tokens.
+            return link.IsActivateCode(CardId.Plaguespreader, _CardId.TreebornFrog, CardId.Linkuriboh,
+                CardId.Almiraj, CardId.Linguriboh, CardId.LinkDecoder, CardId.BoneArchfiend, CardId.Cooclock,
+                CardId.StovieTorbie, CardId.Arias, CardId.Iblee, CardId.StardustDragon, CardId.Scythe,
+                CardId.FairyTailSnow, CardId.Reinoheart, CardId.KaleidoHeart, CardId.Rulkallos,
+                CardId.Engraver, CardId.Lurrie, CardId.Lotus, CardId.Zephyros, CardId.Darkwurm,
+                CardId.Deskbot001, CardId.Destrudo, CardId.Lamia, CardId.RaidersWing,
+                CardId.GlowUpBulb, CardId.Chandraglier);
+        }
+
         private bool CrowEffect()
         {
             if (!Respond() || !Ready()) return false;
@@ -865,7 +935,7 @@ namespace WindBot.Game.AI.Decks
             // stop that hand effect. Keep Crow as a DARK reveal in either case.
             ClientCard target = link.Targets.FirstOrDefault(c => c.Controller == 1
                 && c.Location == CardLocation.Grave && Enemy.Graveyard.Contains(c));
-            if (target == null && link.Targets.Count == 0 && link.ActivateLocation == CardLocation.Grave
+            if (target == null && link.ActivateLocation == CardLocation.Grave && NeedsGraveSource(link)
                 && (Duel.LastChainLocation == 0 || Duel.LastChainLocation == CardLocation.Grave)
                 && link.RelatedCard.Controller == 1 && link.RelatedCard.Location == CardLocation.Grave
                 && link.RelatedCard.IsMonster() && Enemy.Graveyard.Contains(link.RelatedCard))
