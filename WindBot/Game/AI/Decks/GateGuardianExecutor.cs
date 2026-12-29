@@ -563,10 +563,28 @@ namespace WindBot.Game.AI.Decks
                 && Pieces.Any(id => (NameBit(id) & missing) != 0 && Bot.HasInDeck(id));
         }
 
+        private bool CombinedCanClearQixing()
+        {
+            if (!_qixingMonsterUsed || _qixingSpellUsed || Duel.Player != 0 || Duel.Turn <= 1
+                || Duel.Phase != DuelPhase.Main1 || Duel.MainPhase == null || !Duel.MainPhase.CanBattlePhase
+                || !CanBanish()) return false;
+            // Recheck both before and after the summon. Once battle removes
+            // Qixing, Wall can resolve in Main Phase 2 without the 1200 burn.
+            foreach (ClientCard qixing in Enemy.GetFaceupMonsters().Where(c => c.IsCode(CardId.Qixing)
+                && !DefaultCheckWhetherCardIsNegated(c) && !c.IsMonsterInvincible()))
+            {
+                if (Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Combined) && c.IsAttack() && !c.Attacked
+                    && BattleMargin(c, qixing, c.GetAttackPower()) > 0)) return true;
+                if (Duel.MainPhase.SpecialSummonableCards.Any(c => c.Controller == 0 && c.Location == CardLocation.Extra
+                    && c.IsCode(CardId.Combined) && c.Data != null && BattleMargin(c, qixing, c.Data.Attack) > 0)) return true;
+            }
+            return false;
+        }
+
         private bool PlayWall()
         {
             if (Card.Location == CardLocation.SpellZone && Card.IsFaceup()) return false;
-            if (Bot.LifePoints <= QixingDamage(false)) return false;
+            if (Bot.LifePoints <= QixingDamage(false) || CombinedCanClearQixing()) return false;
             if (!Bot.HasInSpellZone(CardId.Wall, true, true)) return true;
             return Bot.GetSpellCountWithoutField() < 5 && Observe().All != Trio;
         }

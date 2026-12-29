@@ -1328,6 +1328,85 @@ internal static class GateGuardianChecks
             (lethal ? "Search for a safe Riryoku lethal" : "Keep Combined without a safe attack") + " (" + state + ")");
     }
 
+    // Deployment's Kazejin has been banished and Chixiao stopped Prisma's copy.
+    // The second Kazejin remains available as a paid cost in the Graveyard.
+    private static void WallAfterBattle(string state)
+    {
+        Start(2, Sanga, Suijin, Wall);
+        ClientCard chixiao = Opponent(Chixiao, Zone.MonsterZone);
+        ClientCard qixing = Opponent(Qixing, Zone.MonsterZone, 1);
+        if (state != "fresh")
+        {
+            ClientCard deployed = Move(Offer(Kazejin), Zone.MonsterZone);
+            deployed.IsSpecialSummoned = true;
+            Link(qixing, Qixing * 16 + 1);
+            duel.SolvingChainIndex = 1;
+            Move(deployed, Zone.Removed);
+            Resolve();
+        }
+        if (state == "spent")
+        {
+            ClientCard pot = Move(Offer(Pot), Zone.SpellZone);
+            Link(pot);
+            Link(qixing, Qixing * 16 + 2);
+            duel.SolvingChainIndex = 2;
+            Move(pot, Zone.Removed);
+            ai.OnChainSolved(2);
+            Resolve();
+        }
+        bot.LifePoints = 2800;
+        ClientCard prisma = Move(Offer(Prisma), Zone.MonsterZone);
+        Update(prisma, Query.Status, 1);
+        ClientCard cost = Move(Offer(Kazejin), Zone.Grave);
+        if (state == "removed") Move(qixing, Zone.Grave);
+        if (state == "disabled") Update(qixing, Query.Status, 1);
+        if (state == "locked") Opponent(21887175, Zone.MonsterZone, 2);
+        if (state == "tie") Update(qixing, Query.Attack, Extra(Combined).Data.Attack);
+        if (state == "short") Move(Hand(Sanga), Zone.Removed);
+        if (state != "defense" && state != "attacked" && state != "weakened")
+        {
+            Menu().CanBattlePhase = state != "no battle";
+            Activate(Hand(Wall));
+            if (state != "short") Special(Extra(Combined));
+            if (state != "open")
+            {
+                Choose(Action.Activate, 0, "Allow Wall when Combined cannot clear a live spell banish (" + state + ")");
+                return;
+            }
+            Choose(Action.SpSummon, 0, "Summon Combined before exposing Wall to Qixing");
+            ClientCard[] pieces = { Hand(Sanga), cost, Hand(Suijin) };
+            Materials(HintMsg.FusionMaterial, pieces, pieces);
+        }
+        foreach (ClientCard piece in new[] { cost, Hand(Sanga), Hand(Suijin) }) Move(piece, Zone.Removed);
+        ClientCard boss = Move(Extra(Combined), Zone.MonsterZone, 1);
+        boss.IsSpecialSummoned = true;
+        if (state == "defense") boss.Position = (int)CardPosition.FaceUpDefence;
+        if (state == "attacked") boss.Attacked = true;
+        if (state == "weakened") Update(boss, Query.Attack, 1000);
+        Menu();
+        Activate(Hand(Wall));
+        if (state != "open")
+        {
+            Choose(Action.Activate, 0, "Release Wall when Combined cannot defeat Qixing (" + state + ")");
+            return;
+        }
+        Choose(Action.ToBattlePhase, 0, "Keep Wall through the next idle prompt");
+        duel.Phase = DuelPhase.BattleStep;
+        ai.OnNewPhase();
+        var battle = duel.BattlePhase = new BattlePhase { CanMainPhaseTwo = true, CanEndPhase = true };
+        battle.AttackableCards.Add(boss);
+        BattlePhaseAction attack = ai.OnSelectBattleCmd(battle);
+        Check(attack.Action == BattlePhaseAction.BattleAction.Attack && attack.Index == 0
+            && Pick(HintMsg.AttackTarget, chixiao, qixing) == qixing, "Clear Qixing with Combined before using Wall");
+        boss.Attacked = true;
+        Move(qixing, Zone.Grave);
+        duel.Phase = DuelPhase.Main2;
+        ai.OnNewPhase();
+        Menu().CanBattlePhase = false;
+        Activate(Hand(Wall));
+        Choose(Action.Activate, 0, "Play Wall in Main Phase 2 without the 1200 burn");
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -1426,6 +1505,9 @@ internal static class GateGuardianChecks
                 SearchBattle(state, true);
             }
             HeroOpening(2, chaos: true);
+            foreach (string state in new[] { "fresh", "spent", "disabled", "removed", "locked", "tie",
+                "short", "no battle", "defense", "attacked", "weakened", "open" })
+                WallAfterBattle(state);
             Console.WriteLine("Passed {0} GateGuardian checks.", checks);
             return 0;
         }
