@@ -83,7 +83,8 @@ namespace WindBot.Game.AI.Decks
         private int summons, fusionTarget, fusionSource;
         private ClientCard ballistaTarget, doubleAttacker;
         private MegatonPayment payment;
-        private ClientCard handImpermanence;
+        private ClientCard handImpermanence, handNegateTarget;
+        private bool chixiaoUsed;
         private int searchLockedThrough;
 
         private sealed class MegatonPayment
@@ -793,7 +794,8 @@ namespace WindBot.Game.AI.Decks
             advanceUsed = freeGolem = urgentUsed = gearOnly = machineAttacks = setLocked = noAdvance = boostUsed = false;
             summons = fusionTarget = fusionSource = 0;
             payment = null;
-            handImpermanence = null;
+            handImpermanence = handNegateTarget = null;
+            chixiaoUsed = false;
             if (Duel.Turn == 1) searchLockedThrough = 0;
             doubleAttacker = null;
             ballistaTarget = null;
@@ -810,7 +812,7 @@ namespace WindBot.Game.AI.Decks
             RetireMenu();
             fusionTarget = fusionSource = 0;
             payment = null;
-            handImpermanence = null;
+            handImpermanence = handNegateTarget = null;
             ballistaTarget = null;
         }
 
@@ -867,7 +869,10 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnChaining(player, card);
             RetireMenu();
-            if (player != 0 || card != handImpermanence) handImpermanence = null;
+            if (player != 0 || card != handImpermanence) handImpermanence = handNegateTarget = null;
+            // Both Chixiao effects share a use limit, even if the link is negated.
+            if (player == 1 && card != null && card.IsCode((int)Enums.Floodgate.SwordsoulGrandmaster_Chixiao))
+                chixiaoUsed = true;
             if (player != 0 || card == null) return;
             if (card.Id == CardId.Catapult) catapultUsed = true;
             if (card.Id == CardId.Statue) statueUsed = true;
@@ -908,7 +913,7 @@ namespace WindBot.Game.AI.Decks
             RetireMenu();
             ballistaTarget = null;
             payment = null;
-            handImpermanence = null;
+            handImpermanence = handNegateTarget = null;
             fusionTarget = fusionSource = 0;
         }
 
@@ -981,8 +986,21 @@ namespace WindBot.Game.AI.Decks
                 && card.IsFaceup() && card.Id == _CardId.ThunderDragonColossus && !card.IsDisabled();
         }
 
+        private bool ActiveChixiao(ClientCard card)
+        {
+            if (chixiaoUsed || card == null || card.Controller != 1 || card.Location != CardLocation.MonsterZone
+                || !card.IsFaceup() || !card.IsCode((int)Enums.Floodgate.SwordsoulGrandmaster_Chixiao)
+                || DefaultCheckWhetherCardIsNegated(card) || resolvedEffectIdList.Contains(_CardId.ArtifactLancea)
+                || Enemy.HasInSpellZone(_CardId.ImperialIronWall, true, true)
+                || Enemy.HasInSpellZone((int)Enums.Floodgate.Necrovalley, true, true)
+                || Enemy.HasInSpellZone((int)Enums.Floodgate.LightImprisoningMirror, true, true)) return false;
+            // The hand is private. Only a public Swordsoul card or Wyrm monster
+            // in the opposing graveyard establishes a visible banish cost.
+            return Enemy.Graveyard.Any(c => c.Id > 0 && (c.HasSetcode(0x16b) || c.IsMonster()
+                && (c.HasRace(CardRace.Wyrm) || c.Race == 0 && c.Data != null && c.Data.Race == (int)CardRace.Wyrm)));
+        }
+
         // Once we commit a starter, Impermanence can no longer be played from hand.
-        // Spend it only if the one public search lock would stop a live offer.
         private bool UnlockSearch()
         {
             MainPhase menu = Duel.MainPhase;
@@ -996,9 +1014,16 @@ namespace WindBot.Game.AI.Decks
                 || Enemy.HasInSpellZone(_CardId.Mistake, notDisabled: true, faceUp: true)
                 || Enemy.HasInSpellZone(_CardId.DoomZDestruction, notDisabled: true, faceUp: true)) return false;
             var locks = Enemy.GetFaceupMonsters().Where(ActiveColossus).ToList();
-            if (locks.Count != 1 || locks[0].IsShouldNotBeTarget() || locks[0].IsShouldNotBeSpellTrapTarget()
-                || !SearchStarter(menu)) return false;
+            if (locks.Count > 1 || !SearchStarter(menu)) return false;
+            if (locks.Count == 0)
+            {
+                if (!DefaultCheckWhetherBotCanSearch() || menu.ActivableCards.Any(c => c.Id == CardId.Fortress
+                    && c.Location == CardLocation.Hand && !DefaultSpellWillBeNegated(c))) return false;
+                locks = Enemy.GetFaceupMonsters().Where(ActiveChixiao).ToList();
+            }
+            if (locks.Count != 1 || locks[0].IsShouldNotBeTarget() || locks[0].IsShouldNotBeSpellTrapTarget()) return false;
             handImpermanence = Card;
+            handNegateTarget = locks[0];
             return true;
         }
 
@@ -1009,9 +1034,11 @@ namespace WindBot.Game.AI.Decks
                 && Duel.GetCurrentSolvingChainInfo() == null
                 && (Duel.CurrentChain.Count == 0 || Duel.GetCurrentChainCard() == handImpermanence))
             {
-                handImpermanence = null;
-                ClientCard target = cards.FirstOrDefault(ActiveColossus);
-                if (target != null) return new List<ClientCard> { target };
+                ClientCard target = handNegateTarget;
+                handImpermanence = handNegateTarget = null;
+                if (target != null && cards.Contains(target) && (ActiveColossus(target) || ActiveChixiao(target))
+                    && !target.IsShouldNotBeTarget() && !target.IsShouldNotBeSpellTrapTarget())
+                    return new List<ClientCard> { target };
             }
             return base.OnSelectCard(cards, min, max, hint, cancelable);
         }

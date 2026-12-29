@@ -881,6 +881,62 @@ internal static class AncientGearChecks
             SearchLock(condition, false);
     }
 
+    private static void ChixiaoChecks(string condition, bool spend)
+    {
+        // The Swordsoul trace reached Main Phase 1 after Baronne negated Called by the Grave.
+        int starter = condition == "Statue" ? Id.Statue : Id.Wyvern;
+        Start(2, starter, Id.Catapult, condition == "Fortress" ? Id.Fortress : Id.Catapult,
+            Id.CalledByTheGrave, Id.HarpiesFeatherDuster, Id.InfiniteImpermanence);
+        LeaveHand(Id.CalledByTheGrave, CardLocation.Grave);
+        bot.LifePoints = 6800;
+        ClientCard chixiao = Opponent(69248256, 0);
+        ClientCard baronne = Opponent(84815190, 1);
+        duel.AddCard(CardLocation.SpellZone, 0, 1, 0, (int)CardPosition.FaceDownDefence);
+        if (condition == "disabled") Disable(chixiao);
+        ClientCard colossus = condition == "Colossus" ? Opponent(15291624, 2) : null;
+        ClientCard cost = Make(condition == "no public cost" ? 23434538 : 20001443, CardLocation.Grave); // Maxx C or Mo Ye
+        cost.Controller = 1;
+        UpdateStats(cost);
+        duel.Fields[1].Graveyard.Add(cost);
+        if (condition == "spent" || condition == "new turn")
+        {
+            // Both effects share one use. A negated activation still consumes it.
+            BeginLink(chixiao, chixiao.Id * 16);
+            duel.SolvingChainIndex = 1;
+            duel.NegatedChainIndexList.Add(1);
+            ai.OnChainSolved(1);
+            FinishChain();
+            if (condition == "new turn")
+            {
+                duel.Turn += 2;
+                ai.OnNewTurn();
+                ai.OnNewPhase();
+            }
+        }
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        OfferHandEffect(menu, Id.HarpiesFeatherDuster);
+        OfferHandEffect(menu, Id.InfiniteImpermanence);
+        if (condition == "Fortress") OfferHandEffect(menu, Id.Fortress);
+        ClientCard body = bot.Hand.Single(c => c.Id == starter);
+        if (condition != "no starter") menu.SummonableCards.Add(body);
+        if (starter == Id.Statue) menu.SpecialSummonableCards.Add(body);
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        Check((move.Action == Action.Activate && move.Index == 1) == spend && !ai.HaveSelectedCards(),
+            "Decide on hand Impermanence before committing to Chixiao with " + condition);
+        if (condition == "Fortress")
+            Check(move.Action == Action.Activate && move.Index == 2, "Use Fortress to protect the starter instead");
+        if (!spend) return;
+        ClientCard trap = LeaveHand(Id.InfiniteImpermanence, CardLocation.SpellZone);
+        if (condition == "linked") BeginLink(trap);
+        var targets = new[] { baronne, chixiao }.ToList();
+        if (colossus != null) targets.Add(colossus);
+        if (condition == "unavailable") targets.Remove(chixiao);
+        if (condition == "reversed") targets.Reverse();
+        ClientCard expected = condition == "unavailable" ? baronne : colossus ?? chixiao;
+        Check(ai.OnSelectCard(targets, 1, 1, HintMsg.Disable, false).Single() == expected && !ai.HaveSelectedCards(),
+            "Disable the offered " + expected.Name + " with " + condition);
+    }
+
     private static MainPhase Ignition(ClientCard card, int offset)
     {
         var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
@@ -1321,6 +1377,10 @@ internal static class AncientGearChecks
             MegatonChecks(board);
         SingleAttack();
         ImpermanenceChecks();
+        foreach (string condition in new[] { "disabled", "spent", "no public cost", "no starter", "Fortress" })
+            ChixiaoChecks(condition, false);
+        foreach (string condition in new[] { "Colossus", "Wyvern", "Statue", "reversed", "linked", "unavailable", "new turn" })
+            ChixiaoChecks(condition, true);
         RecoveryChecks();
         FinishChecks();
         BudgetChecks();
