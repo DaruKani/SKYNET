@@ -87,11 +87,11 @@ namespace WindBot.Game.AI.Decks
                     _battleCooky = null;
                     Retire(false);
                 };
-            // Cover the pending search before the generic disables consider
+            // Cover the pending starter before the generic disables consider
             // unrelated monsters. Keep Impermanence for Snatchy when possible.
             int disable = Executors.IndexOf(Executors.First(e => e.CardId == CardId.InfiniteImpermanence));
-            Executors.Insert(disable, new CardExecutor(ExecutorType.Activate, CardId.EffectVeiler, CoverAshOnCupsy));
-            Executors.Insert(disable + 1, new CardExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, CoverAshOnCupsy));
+            Executors.Insert(disable, new CardExecutor(ExecutorType.Activate, CardId.EffectVeiler, CoverStarterBeforeCalled));
+            Executors.Insert(disable + 1, new CardExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, CoverStarterBeforeCalled));
             AddExecutor(ExecutorType.Activate, CardId.Fuwalos, DefaultMaxxC);
             AddExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, ClearSummonThreat);
             AddExecutor(ExecutorType.Activate, CardId.Nibiru, () => Ready() && Duel.Player == 1
@@ -258,26 +258,39 @@ namespace WindBot.Game.AI.Decks
                 _noDirectAttack = card;
         }
 
-        private bool CoverAshOnCupsy()
+        private bool CoverStarterBeforeCalled()
         {
             var links = Duel.CurrentChainInfo;
             if (links.Count < 3 || Duel.SolvingChainIndex != 0 || !Respond() || !Ready())
                 return false;
             ChainInfo called = links[links.Count - 1];
-            ChainInfo ash = links[links.Count - 2];
-            ChainInfo search = links[links.Count - 3];
+            ChainInfo answer = links[links.Count - 2];
+            ChainInfo starter = links[links.Count - 3];
             if (called.ActivatePlayer != 1 || !called.IsActivateCode(CardId.CalledByTheGrave)
-                || ash.ActivatePlayer != 0 || !ash.IsActivateCode(CardId.AshBlossomJoyousSpring)
-                || search.ActivatePlayer != 1 || !search.IsActivateCode(CardId.Cupsy)
-                || search.ActivateLocation != CardLocation.MonsterZone
-                || search.ActivateDescription != Util.GetStringId(CardId.Cupsy, 1))
+                || answer.ActivatePlayer != 0 || starter.ActivatePlayer != 1
+                || starter.ActivateLocation != CardLocation.MonsterZone)
                 return false;
-            // Called by negates the original name even if it targets another
-            // copy. Veiler and Impermanence must hit the exact searching copy.
+            ClientCard target = starter.RelatedCard;
+            bool cupsy = starter.IsActivateCode(CardId.Cupsy)
+                && starter.ActivateDescription == Util.GetStringId(CardId.Cupsy, 1);
+            if (answer.IsActivateCode(CardId.EffectVeiler))
+            {
+                // A second Veiler resolves before Called negates the name.
+                // Snatchy with a partner can Synchro away the target first.
+                bool snatchy = starter.IsActivateCode(CardId.Snatchy)
+                    && starter.ActivateDescription == Util.GetStringId(CardId.Snatchy, 0)
+                    && Enemy.GetMonsterCount() == 1;
+                if (Card.Id != CardId.EffectVeiler || Card.Location != CardLocation.Hand || Card == answer.RelatedCard
+                    || !answer.Targets.Contains(target) || (!cupsy && !snatchy)
+                    || (cupsy && Enemy.LifePoints > 100 && Enemy.HasInMonstersZone(CardId.Snatchy, notDisabled: true, faceUp: true)))
+                    return false;
+            }
+            else if (!cupsy || !answer.IsActivateCode(CardId.AshBlossomJoyousSpring))
+                return false;
+            // Called by negates the original name even if it targets another copy.
             if (!called.Targets.Any(t => t.Controller == 0 && t.Location == CardLocation.Grave
-                && t.OriginalCodeRule == ash.ActivateOriginalCodeRule && Bot.Graveyard.Contains(t)))
+                && t.OriginalCodeRule == answer.ActivateOriginalCodeRule && Bot.Graveyard.Contains(t)))
                 return false;
-            ClientCard target = search.RelatedCard;
             if (target == null || target.Controller != 1 || target.Location != CardLocation.MonsterZone
                 || !target.IsFaceup() || !Enemy.MonsterZone.Contains(target) || DefaultCheckWhetherCardIsNegated(target)
                 || target.IsShouldNotBeTarget() || (Card.Id == CardId.EffectVeiler

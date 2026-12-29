@@ -930,6 +930,75 @@ internal static class YummyChecks
         }
     }
 
+    private static void SecondVeilerBeforeCalled()
+    {
+        const int Veiler = 97268402, Called = 24224830, Nibiru = 27204311;
+        foreach (int id in new[] { Cupsy, Snatchy })
+        {
+            foreach (string state in new[] { "mirror", "reversed", "unanswered", "wrong Called target",
+                "wrong Veiler target", "partner" })
+            {
+                if (state == "partner" && id != Snatchy)
+                    continue;
+                Start();
+                duel.Player = 1;
+                ai.OnNewTurn();
+                ai.OnNewPhase();
+                DrawHand(Cupsy, Veiler, Veiler, Nibiru, Called);
+                var enemy = duel.Fields[1];
+                var source = Card(id, CardLocation.MonsterZone, 1);
+                duel.AddCard(CardLocation.MonsterZone, source, 1, id == Snatchy ? 5 : 0, (int)CardPosition.FaceUpAttack, id);
+                if (id == Snatchy)
+                    enemy.Graveyard.Add(Card(Cooky, CardLocation.Grave, 1));
+                if (state == "partner" || state == "wrong Veiler target" || (state == "reversed" && id == Cupsy))
+                    duel.AddCard(CardLocation.MonsterZone, Card(Cupsy, CardLocation.MonsterZone, 1),
+                        1, 1, (int)CardPosition.FaceUpAttack, Cupsy);
+                Chain(source, id == Cupsy ? 1 : 0);
+                var offers = bot.Hand.Where(c => c.Id == Veiler).ToArray();
+                if (state == "reversed")
+                    Array.Reverse(offers);
+                int desc = Veiler * 16;
+                // In the mismatch control, supply an already-built link on another copy.
+                int index = state == "wrong Veiler target" ? 0 : ai.OnSelectChain(offers, new[] { desc, desc }, new bool[2]);
+                Check(index >= 0, "Veiler answers the first trigger of " + id);
+                var paid = offers[index];
+                var remaining = offers[1 - index];
+                Chain(paid, 0);
+                bot.Hand.Remove(paid);
+                duel.AddCard(CardLocation.Grave, paid, 0, 0, (int)CardPosition.FaceUpAttack, Veiler);
+                ai.OnMove(paid, 0, (int)CardLocation.Hand, 0, (int)CardLocation.Grave);
+                var targets = enemy.GetFaceupMonsters().OrderBy(c => c == source).ToArray();
+                var selected = state == "wrong Veiler target" ? enemy.MonsterZone[1] : Select(HintMsg.Disable, 1, 1, targets).Single();
+                Check((selected == source) == (state != "wrong Veiler target"), "first Veiler target in " + state);
+                duel.CurrentChainInfo.Last().Targets.Add(selected);
+                if (state != "unanswered")
+                {
+                    ChainWithDescription(enemy.SpellZone[0] = Card(Called, CardLocation.SpellZone, 1), 0);
+                    var target = paid;
+                    if (state == "wrong Called target")
+                    {
+                        target = Card(14558127, CardLocation.Grave);
+                        bot.Graveyard.Add(target);
+                    }
+                    duel.CurrentChainInfo.Last().Targets.Add(target);
+                    duel.LastChainTargets.Add(target);
+                }
+                bool cover = state == "mirror" || state == "reversed";
+                Check(Accept(remaining, 0) == cover, "second Veiler before Called resolves on " + id + " in " + state);
+                if (cover)
+                {
+                    Chain(remaining, 0);
+                    bot.Hand.Remove(remaining);
+                    duel.AddCard(CardLocation.Grave, remaining, 0, 1, (int)CardPosition.FaceUpAttack, Veiler);
+                    ai.OnMove(remaining, 0, (int)CardLocation.Hand, 0, (int)CardLocation.Grave);
+                    Check(Select(HintMsg.Disable, 1, 1, targets).Single() == source && bot.Graveyard.Contains(paid),
+                        "the other copy targets the original monster while the first cost is still paid");
+                }
+                Check(!ai.HaveSelectedCards(), "no leftover Veiler target in " + state);
+            }
+        }
+    }
+
     private static void ClearVisibleLock()
     {
         foreach (int threat in new[] { 7894706, 42009836, 59509952, 47084486, 15291624, 71564252 })
@@ -1916,6 +1985,7 @@ internal static class YummyChecks
             CookyDestructionChoice();
             SpentWay();
             RescueAshOnCupsy();
+            SecondVeilerBeforeCalled();
             ClearVisibleLock();
             SearchBudget();
             ConserveUnderDrawTax();
