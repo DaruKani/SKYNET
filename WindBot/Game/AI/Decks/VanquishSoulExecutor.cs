@@ -1437,7 +1437,11 @@ namespace WindBot.Game.AI.Decks
                 return Prefer(cards, min, max, CardId.Snow, CardId.Sue, CardId.Borger);
             if (source == CardId.Jiao && hint == HintMsg.AddToHand && Field(CardId.Borger) && !Field(CardId.Sue) && !Hand(CardId.Sue))
                 return Prefer(cards, min, max, CardId.Sue, CardId.Caesar, CardId.Mad);
-            if (source == CardId.Jiao && hint == HintMsg.AddToHand && Grave(CardId.Stake) && !Field(CardId.Start) && !Hand(CardId.Mad))
+            // Stake also reaches the GY when Ash stops it. If Razen used the
+            // normal summon to recover, Jiaolong must search Start directly.
+            if (source == CardId.Jiao && hint == HintMsg.AddToHand && Grave(CardId.Stake)
+                && Duel.Player == 0 && !normalSpent && !usedMad && !DefaultCheckWhetherCardIdIsNegated(CardId.Mad)
+                && !Bot.HasInHandOrInSpellZone(CardId.Start) && !Hand(CardId.Mad) && !Field(CardId.Mad))
                 return Prefer(cards, min, max, CardId.Mad, CardId.Start);
             if ((source == CardId.Mad || source == CardId.Jiao) && hint == HintMsg.AddToHand)
                 return Prefer(cards, min, max, !Field(CardId.Start) && !Hand(CardId.Start) ? CardId.Start

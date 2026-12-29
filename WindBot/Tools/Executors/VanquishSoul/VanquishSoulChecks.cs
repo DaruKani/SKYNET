@@ -442,6 +442,70 @@ internal static class VanquishSoulChecks
         Check(!f.AI.HaveSelectedCards(), "No pending Stake reveal or recruit remains");
     }
 
+    private static void StakeRecovery(bool negated, bool reverse)
+    {
+        // Route 05. Only the interrupted line needs a normal summon to put Razen into play.
+        var f = negated ? new Fixture(Id.Stake, Id.AshBlossomJoyousSpring, Id.Razen, Id.InfiniteImpermanence, Id.HarpiesFeatherDuster)
+            : new Fixture(Id.Stake, Id.AshBlossomJoyousSpring, Id.CalledByTheGrave, Id.InfiniteImpermanence, Id.HarpiesFeatherDuster);
+        ClientCard stake = f.InHand(Id.Stake);
+        ClientCard ash = f.InHand(Id.AshBlossomJoyousSpring);
+        f.StartSpell(stake);
+        f.Begin(stake);
+        var choices = negated ? new[] { f.InHand(Id.Razen), ash } : new[] { ash };
+        Check(f.AI.OnSelectCard(choices, 1, 1, HintMsg.Confirm, false).Single() == ash,
+            "Reveal Ash for Stake so Razen can be summoned");
+        if (negated)
+        {
+            f.OpponentLink(f.Put(Id.AshBlossomJoyousSpring, CardLocation.Grave, player: 1));
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.Duel.SolvingChainIndex = 2;
+            f.AI.OnChainSolved(2);
+        }
+        f.Duel.SolvingChainIndex = 1;
+        if (!negated)
+        {
+            var targets = new[] { Id.Jiao, Id.Razen }
+                .Select((id, i) => new ClientCard(id, CardLocation.Deck, i, 0) { Controller = 0 }).ToArray();
+            Check(f.AI.OnSelectCard(targets, 1, 1, HintMsg.SpSummon, false).Single() == targets[1],
+                "Uninterrupted Stake summons Razen without spending the normal summon");
+        }
+        f.AI.OnChainSolved(1);
+        f.End();
+        f.Duel.RemoveCard(CardLocation.SpellZone, stake, 0, 0);
+        f.Duel.AddCard(CardLocation.Grave, stake, 0, 0, 0, stake.Id);
+        if (negated)
+        {
+            Check(f.Open(0, Id.Razen).Action == Action.Summon, "Use the normal summon on Razen after Ash stops Stake");
+            f.Duel.LastSummonPlayer = 0;
+            f.AI.OnSummoning();
+        }
+
+        // Resume at the observed Rock recovery after Razen searched and enabled Jiaolong.
+        ClientCard razen = negated ? f.InHand(Id.Razen) : f.Put(Id.Razen, CardLocation.Hand);
+        f.Duel.RemoveCard(CardLocation.Hand, razen, 0, razen.Sequence);
+        f.Duel.AddCard(CardLocation.Grave, razen, 0, 0, 0, razen.Id);
+        ClientCard jiao = f.Put(Id.Jiao, CardLocation.MonsterZone);
+        ClientCard rock = f.Put(Id.Rock, CardLocation.MonsterZone, 5);
+        f.Begin(rock, Id.Rock * 16 + 1);
+        f.Duel.SolvingChainIndex = 1;
+        f.Duel.RemoveCard(CardLocation.Grave, razen, 0, razen.Sequence);
+        f.Duel.AddCard(CardLocation.Hand, razen, 0, 0, 0, razen.Id);
+        f.AI.OnChainSolved(1);
+        f.End();
+        Check(f.Offer(jiao, 2) == 0, "Take the Jiaolong search with both FIRE cards recovered");
+        var fires = new[] { razen, ash };
+        var cost = f.AI.OnSelectCard(fires, 2, 2, HintMsg.Confirm, false);
+        Check(cost.Count == 2 && fires.All(cost.Contains) && fires.All(f.Duel.Fields[0].Hand.Contains),
+            "Stake's reveal stays in hand and can be shown again alongside Razen");
+        f.Begin(jiao, Id.Jiao * 16 + 2);
+        f.Duel.SolvingChainIndex = 1;
+        var search = new[] { Id.Mad, Id.Start, Id.Sue }
+            .Select((id, i) => new ClientCard(id, CardLocation.Deck, i, 0) { Controller = 0 }).ToArray();
+        if (reverse) Array.Reverse(search);
+        Check(f.AI.OnSelectCard(search, 1, 1, HintMsg.AddToHand, false).Single().Id == (negated ? Id.Start : Id.Mad),
+            "Search Start directly with the normal summon spent, otherwise search Mad Love");
+    }
+
     private static void SetStake()
     {
         var f = new Fixture(Id.Stake, Id.AshBlossomJoyousSpring);
@@ -1064,6 +1128,11 @@ internal static class VanquishSoulChecks
         Stake(false);
         Stake(false, true);
         Stake(true);
+        foreach (bool reverse in new[] { false, true })
+        {
+            StakeRecovery(false, reverse);
+            StakeRecovery(true, reverse);
+        }
         SetStake();
         StakeWithoutPlan();
         NormalChoice();
