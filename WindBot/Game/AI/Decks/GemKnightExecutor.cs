@@ -1465,16 +1465,21 @@ namespace WindBot.Game.AI.Decks
                     c.Location == CardLocation.Removed && c.IsFaceup())).Distinct().ToList();
                 if (min == 2 && max >= 2)
                 {
-                    foreach (var knight in pool.Where(c => Knight(c.CurrentCode)).OrderBy(c => c.Id != CardId.Nepyrim))
+                    foreach (var knight in pool.Where(c => Knight(c.CurrentCode))
+                        .OrderBy(c => c.Id != CardId.Nepyrim).ThenBy(c => c.Id == CardId.Hollow))
                     {
                         var rock = pool.FirstOrDefault(c => c != knight && c.HasRace(CardRace.Rock));
                         if (rock != null) return new[] { knight, rock };
                     }
                     return null;
                 }
-                return Prefer(pool, min, max, CardId.Nepyrim, CardId.Lazuli, CardId.Armadillo, CardId.Crystal);
+                return Prefer(pool, min, max, CardId.Nepyrim, CardId.Lazuli, CardId.Armadillo, CardId.Crystal,
+                    CardId.Quartz, CardId.Garnet, CardId.Hollow);
             }
-            if (min != 1 || max != 1 || Field(CardId.Rose) || Field(CardId.Seraphinite)) return null;
+            // Seraphinite normally leads to Moon and the Fiendsmith line.
+            // After Quartz resolves its Extra Deck lock, only Knights remain.
+            if (min != 1 || max != 1 || Field(CardId.Rose) ||
+                Field(CardId.Seraphinite) && (source != CardId.Phantom || !_gemOnly)) return null;
             if (source == CardId.Nepyrim && hint == HintMsg.Summon && Bot.GetMonsterCount() == 1 &&
                 !Hand(CardId.Armadillo) && PhantomBattleFusion(BattleWall()) == CardId.Zirconia)
                 return Prefer(cards.Where(c => c.Location == CardLocation.Hand).ToList(), min, max, CardId.Lazuli);

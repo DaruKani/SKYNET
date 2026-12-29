@@ -1858,6 +1858,88 @@ internal static class GemKnightChecks
         }
     }
 
+    private static void QuartzAfterAsh()
+    {
+        // Route 02 after Ash stopped Nepyrim. Phantom searched Dispersion
+        // for Quartz. Brilliant supplied the second Nepyrim and Hollowcore.
+        foreach (string state in new[] { "2500 ATK", "unlocked", "Knight first", "Rock first", "together" })
+        {
+            var f = new Fixture();
+            f.GoSecond(state == "2500 ATK" ? 46986414 : 44001993); // Magician of Dark Chaos - Black Chaos
+            f.Duel.LastSummonPlayer = 0;
+            f.AI.OnSummoning();
+            f.Add(C.InfiniteImpermanence, CardLocation.Grave);
+            f.Hand(C.InfiniteImpermanence);
+            f.Hand(C.AshBlossomJoyousSpring);
+            f.Add(C.AshBlossomJoyousSpring, CardLocation.Grave);
+            var nep = f.Add(C.Nepyrim, CardLocation.Grave);
+            var lazuli = f.Add(C.Lazuli, CardLocation.Grave);
+            var phantom = f.Add(C.Phantom, CardLocation.MonsterZone, 6);
+            var dispersion = f.Add(C.Dispersion, CardLocation.Grave);
+            ClientCard quartz;
+            if (state == "unlocked")
+                quartz = f.Add(C.Quartz, CardLocation.Grave); // Held Brilliant, no Quartz activation.
+            else
+            {
+                quartz = f.Hand(C.Quartz);
+                f.Link(quartz, 0, true);
+                f.Pay(quartz, CardLocation.Grave);
+                f.End(false);
+            }
+            f.Add(C.Brilliant, CardLocation.SpellZone, 2);
+            var hollow = f.Add(C.Hollow, CardLocation.Grave);
+            var sera = f.Add(C.Seraphinite, CardLocation.MonsterZone, 1);
+            typeof(ClientCard).GetProperty("Attack").SetValue(sera, 0, null);
+            typeof(ClientCard).GetProperty("Defense").SetValue(sera, 0, null);
+            f.Add(C.Nepyrim, CardLocation.MonsterZone, 2);
+            var menu = Activate(phantom, C.Phantom * 16 + 1);
+            menu.CanBattlePhase = true;
+            Check(f.Select(menu) == phantom, "Use Phantom after Brilliant Fusion, " + state);
+            f.Bot.LifePoints -= 1000;
+            f.Link(phantom, C.Phantom * 16 + 1, true);
+            var offers = new[] { f.Extra(C.Rose), f.Extra(C.Master), f.Extra(C.Seraphinite), f.Extra(C.Zirconia) };
+            if (state == "Rock first") Array.Reverse(offers);
+            bool keepLady = state == "2500 ATK" || state == "unlocked";
+            var choice = f.AI.OnSelectCard(offers, 1, 1, HintMsg.SpSummon, false).Single();
+            Check(choice == f.Extra(keepLady ? C.Rose : C.Zirconia),
+                "Choose the battle Fusion with Seraphinite already on the field, " + state);
+            if (keepLady) continue;
+
+            var knights = new[] { hollow, quartz, nep };
+            if (state == "together")
+            {
+                var pair = f.AI.OnSelectCard(new[] { quartz, hollow, lazuli, nep }, 2, 2, HintMsg.FusionMaterial, false);
+                Check(pair.Count == 2 && pair.Contains(lazuli) && pair.Contains(nep),
+                    "Use Lazuli and the Graveyard Nepyrim, keeping Hollowcore and Quartz");
+            }
+            else
+            {
+                bool rockFirst = state == "Rock first";
+                if (rockFirst) Array.Reverse(knights);
+                var rock = new[] { lazuli };
+                var first = f.AI.OnSelectCard(rockFirst ? rock : knights, 1, 1, HintMsg.FusionMaterial, false).Single();
+                var second = f.AI.OnSelectCard(rockFirst ? knights : rock, 1, 1, HintMsg.FusionMaterial, false).Single();
+                Check(first == (rockFirst ? lazuli : nep) && second == (rockFirst ? nep : lazuli),
+                    "Choose the two Link materials from split offers, " + state);
+            }
+            f.Pay(nep, CardLocation.Deck);
+            f.Pay(lazuli, CardLocation.Deck);
+            PhantomBattle(f, phantom, C.Zirconia, 3);
+            f.Enemy.MonsterZone[0] = null;
+            f.Duel.Turn++;
+            f.Duel.Player = 1;
+            f.Duel.Phase = DuelPhase.Main1;
+            f.AI.OnNewTurn();
+            f.AI.OnNewPhase();
+            var trunade = Card(2729965, CardLocation.SpellZone, 1);
+            f.Enemy.SpellZone[0] = trunade;
+            f.Link(trunade, 0, false);
+            Check(f.Bot.Graveyard.Contains(quartz) && f.Bot.Graveyard.Contains(dispersion) &&
+                f.Bot.Graveyard.Contains(hollow) && f.AI.OnSelectEffectYn(hollow, C.Hollow * 16 + 1),
+                "Keep Hollowcore and both other Gem-Knight costs to answer Hey, Space Trunade!");
+        }
+    }
+
     public static void Main(string[] args)
     {
         Config.Load(new string[0]);
@@ -1869,7 +1951,7 @@ internal static class GemKnightChecks
             LazuliAfterSearch, TwoNepyrim, PreservePhantomPair, DrollBattleNormal, DrollBattlePair,
             ArmadilloThroughDroll, ZirconiaNormal, ZirconiaLink, ZirconiaFusion, StrandedPhantom, TestCrystal,
             HoldBeforeBattle, HoldAfterBattle, LiveDispersion, DispersionFinish,
-            SprindThroughDroll, CrystalPairGuards,
+            SprindThroughDroll, CrystalPairGuards, QuartzAfterAsh,
             PhantomCost, DrollLock, PaidHollow, DispersionMode, BrilliantFirst, HollowNegate,
             SprindBounce, LittleKnight, RoseStart, QuartzResolution, PhantomResolution,
             TractWithLurrie, EngraverWithLurrie, ZoneAnnouncements, SeraphiniteNormal,
