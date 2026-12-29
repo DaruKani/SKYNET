@@ -1077,14 +1077,15 @@ internal class OgdoadicChecks
     }
 
     private enum KingBranch { Search, Ash, Direct, Belle, Crow, Veiler }
+    private enum AshRevival { Declined, Accepted, Droll, StopSearch }
 
-    private static void KeurseAfterKing(KingBranch branch, bool reverse)
+    private static void KeurseAfterKing(KingBranch branch, bool reverse, AshRevival revival = AshRevival.Declined)
     {
         var f = OpenKeurseKing(reverse);
         var king = f.Bot.MonsterZone.First(c => c != null && c.Id == King);
         var keurse = f.Bot.Graveyard.First(c => c.Id == Keurse);
         var nunu = f.Bot.Graveyard.First(c => c.Id == Nunu);
-        string label = ", " + branch + ", reversed " + reverse;
+        string label = ", " + branch + ", reversed " + reverse + ", Ash revival " + revival;
         if (branch == KingBranch.Search)
         {
             f.duel.SolvingChainIndex = 1;
@@ -1092,7 +1093,8 @@ internal class OgdoadicChecks
                 "uninterrupted King keeps the Mitsurugi line" + label);
             return;
         }
-        f.Chain(f.Add(14558127, L.Grave, 1));
+        var ash = f.Add(14558127, L.Grave, 1);
+        f.Chain(ash);
         f.Solve(2);
         f.Solve(1, true);
         Assert(king.RawOverlays.SequenceEqual(new[] { Zohah }) && f.Bot.Hand.Count == 3 && !king.IsDisabled(),
@@ -1129,9 +1131,15 @@ internal class OgdoadicChecks
             f.Move(zohah, L.Removed);
             f.Solve(2);
         }
-        // The opponent declines the optional revival of Ash.
         f.duel.SolvingChainIndex = 1;
         f.Move(keurse, L.MonsterZone);
+        if (revival != AshRevival.Declined)
+        {
+            f.duel.RemoveCard(L.Grave, ash, 1, ash.Sequence);
+            f.duel.AddCard(L.MonsterZone, ash, 1, 0, (int)CardPosition.FaceUpDefence, ash.Id);
+            f.ai.OnMove(ash, 1, (int)L.Grave, 1, (int)L.MonsterZone);
+            typeof(ClientCard).GetProperty("Disabled").SetValue(ash, 1);
+        }
         f.Solve(1);
         Assert(f.Accept(keurse, 1), "Keurse can target after King and its material leave" + label);
         if (branch == KingBranch.Crow)
@@ -1152,9 +1160,11 @@ internal class OgdoadicChecks
         {
             f.Chain(f.Add(97268402, L.Grave, 1));
             f.Solve(2);
+            typeof(ClientCard).GetProperty("Disabled").SetValue(zohah, 1);
             f.Solve(1, true);
-            Assert(f.ai.OnSelectIdleCmd(f.Menu()).Action == A.ToEndPhase && !f.ai.HaveSelectedCards()
-                && f.Bot.Hand.Count == 3 && f.Bot.HasInDeck(Aron), "stopped Zohah has no send or Aron payment" + label);
+            Assert(!f.ai.HaveSelectedCards() && f.Bot.Hand.Count == 3 && f.Bot.HasInDeck(Aron),
+                "stopped Zohah has no send or Aron payment" + label);
+            KeurseLink(f, keurse, zohah, null, reverse, false, revival, label);
             return;
         }
         f.duel.SolvingChainIndex = 1;
@@ -1167,15 +1177,12 @@ internal class OgdoadicChecks
         Assert(f.Pick(HintMsg.ToGrave, hand) == Aron, "send the searched Aron by effect instead of a hand trap" + label);
         f.Move(aron, L.Grave);
         f.Solve(1);
-        if (branch == KingBranch.Direct)
+        if (revival == AshRevival.Droll)
+            f.Resolve(94145021);
+        if (branch == KingBranch.Direct && revival == AshRevival.Declined)
             Assert(f.Accept(aron), "take the actual Aron offer after Zohah resolves" + label);
-        else
-        {
-            var menu = f.Menu();
-            Offer(menu, aron, 9, Aron * 16);
-            var action = f.ai.OnSelectIdleCmd(menu);
-            Assert(action.Action == A.Activate && action.Index == 9, "revive Aron only after the send" + label);
-        }
+        else if (KeurseLink(f, keurse, zohah, aron, reverse, branch == KingBranch.Direct, revival, label))
+            return;
         var pair = reverse ? new[] { zohah, keurse } : new[] { keurse, zohah };
         var tribute = f.ai.OnSelectCard(pair, 2, 2, HintMsg.Release, false);
         Assert(tribute.Contains(keurse) && tribute.Contains(zohah) && f.Bot.Hand.Count == 3,
@@ -1186,6 +1193,65 @@ internal class OgdoadicChecks
         f.duel.SolvingChainIndex = 1;
         f.Move(aron, L.MonsterZone);
         f.Solve(1);
+    }
+
+    private static bool KeurseLink(OgdoadicChecks f, ClientCard keurse, ClientCard zohah, ClientCard aron,
+        bool reverse, bool direct, AshRevival revival, string label)
+    {
+        const int Echidna = 8602351;
+        var menu = f.Menu();
+        if (direct) f.duel.MainPhase = null;
+        if (aron != null) Offer(menu, aron, 9, Aron * 16);
+        var links = new[] { Masquerena, Knight, Echidna };
+        if (reverse) Array.Reverse(links);
+        foreach (int id in links)
+        {
+            var link = f.Bot.ExtraDeck.First(c => c.Id == id);
+            link.ActionIndex[1] = id == Echidna ? 7 : id == Knight ? 5 : 3;
+            menu.SpecialSummonableCards.Add(link);
+        }
+        var action = f.ai.OnSelectIdleCmd(menu);
+        if (revival == AshRevival.Declined || revival == AshRevival.Droll)
+        {
+            if (aron == null)
+                Assert(action.Action == A.ToEndPhase && !f.ai.HaveSelectedCards(), "no opposing body for Echidna" + label);
+            else
+                Assert(action.Action == A.Activate && action.Index == 9, "keep Aron when Echidna cannot search" + label);
+            return false;
+        }
+        Assert(action.Action == A.SpSummon && action.Index == 7, "use the revived zero ATK Ash for Echidna" + label);
+        var pair = reverse ? new[] { zohah, keurse } : new[] { keurse, zohah };
+        var materials = f.ai.OnSelectCard(pair, 2, 2, HintMsg.LinkMaterial, false);
+        Assert(materials.Contains(keurse) && materials.Contains(zohah), "use Keurse and revived Zohah as materials" + label);
+        f.ai.CleanSelectMaterials();
+        f.Move(keurse, L.Grave);
+        f.Move(zohah, L.Removed);
+        var echidna = f.Bot.ExtraDeck.First(c => c.Id == Echidna);
+        f.Move(echidna, L.MonsterZone, 5);
+        f.duel.SummoningCards.Add(echidna);
+        f.ai.OnSpSummoned();
+        f.duel.SummoningCards.Clear();
+        // Ash already has 0 ATK, so there is no on-summon attack change.
+        Assert(f.Accept(echidna, 1), "search directly with Echidna" + label);
+        f.Chain(echidna, 1);
+        if (revival == AshRevival.StopSearch)
+        {
+            f.Chain(f.Add(97268402, L.Grave, 1));
+            f.Solve(2);
+            typeof(ClientCard).GetProperty("Disabled").SetValue(echidna, 1);
+            f.Solve(1, true);
+            Assert(f.CanProject(Masquerena, L.Extra) && !f.ai.HaveSelectedCards() && !f.Bot.Hand.Any(c => c.Id == Habakiri),
+                "Veiler prevents both the search and the Reptile restriction" + label);
+            return true;
+        }
+        f.duel.SolvingChainIndex = 1;
+        Assert(f.DeckPick(HintMsg.AddToHand, Nauya, Saji, Habakiri) == Habakiri,
+            "Echidna finds Habakiri over another Remnant" + label);
+        var haba = f.Add(Habakiri, L.Hand);
+        f.Solve(1);
+        Assert(!f.CanProject(Masquerena, L.Extra) && f.CanProject(King, L.Extra) && f.Accept(haba),
+            "continue into Mitsurugi under the Reptile restriction" + label);
+        return true;
     }
 
     private static void DrawnKeurse()
@@ -2562,6 +2628,11 @@ internal class OgdoadicChecks
             KeurseAfterKing(KingBranch.Belle, false);
             KeurseAfterKing(KingBranch.Crow, true);
             KeurseAfterKing(KingBranch.Veiler, false);
+            KeurseAfterKing(KingBranch.Veiler, true, AshRevival.Accepted);
+            KeurseAfterKing(KingBranch.Ash, false, AshRevival.Accepted);
+            KeurseAfterKing(KingBranch.Direct, true, AshRevival.Accepted);
+            KeurseAfterKing(KingBranch.Ash, true, AshRevival.Droll);
+            KeurseAfterKing(KingBranch.Ash, false, AshRevival.StopSearch);
             Console.WriteLine("Passed " + checkedCount + " synthetic checks.");
             return 0;
         }

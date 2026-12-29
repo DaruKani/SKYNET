@@ -1166,6 +1166,17 @@ namespace WindBot.Game.AI.Decks
                 { Zone = zone, Materials = slots };
         }
 
+        private static bool EchidnaAfterKeurse(Position p)
+        {
+            // The opponent can decline Keurse's revival. Only count an
+            // actual face-up zero-ATK monster for Echidna's search.
+            return p.ZeroAttack > 0 && p.Field.Count == 2 && p.Spent(Use.KeurseCall) && p.Has(Keurse)
+                && p.Field.Any(b => b.Code == Zohah && b.FaceUp && b.BanishOnLeave)
+                && !p.Spent(Use.ReptileExtra | Use.Reveal) && p.Deck.Contains(Habakiri) && !p.Hand.Contains(Habakiri)
+                && p.Rules.Search && !p.Rules.Maxx && !p.Rules.Drain && !p.Rules.Negated.Contains(Echidna)
+                && p.CanSpecial(Echidna, CardLocation.Extra);
+        }
+
         private static IEnumerable<Step> ExtraChoices(Position p)
         {
             var bodies = p.Field.Where(b => b.FaceUp && b.Id > 0).ToArray();
@@ -1205,7 +1216,8 @@ namespace WindBot.Game.AI.Decks
                             case Echidna:
                                 valid = p.FaceUpEnemies > 0 && !p.Has(Token) && (a.Reptile || b.Reptile)
                                     && !p.Spent(Use.ReptileExtra) && !Rituals.Contains(a.Code) && !Rituals.Contains(b.Code)
-                                    && (a.Code == PrimalToken || b.Code == PrimalToken || a.Code == King || b.Code == King);
+                                    && (a.Code == PrimalToken || b.Code == PrimalToken || a.Code == King || b.Code == King
+                                        || EchidnaAfterKeurse(p));
                                 break;
                             case Knight:
                                 valid = !p.Rules.NoRemove && a.EffectMonster && b.EffectMonster && (p.Enemies > 0 || !p.Rules.Battle && p.Rules.EnemyBackrow > 0)
@@ -2470,9 +2482,10 @@ namespace WindBot.Game.AI.Decks
             // after losing the field or a King search, outside the token ladder.
             if (Field(CardId.Echidna) || _habakiriUsed || Hand(CardId.Habakiri) || !Searchable(CardId.Habakiri)
                 || LimitSummons() || Enemy.GetFaceupMonsters().Count == 0 || Tokens() > 0) return false;
+            bool recovery = KeurseAndZohah() && EchidnaAfterKeurse(Capture(null));
             List<ClientCard> group = Util.GetLinkMaterials(Bot.GetFaceupMonsters(), 2, 2, 2,
-                c => c.IsCode(CardId.PrimalToken, CardId.NightSword, CardId.Nunu, CardId.Nauya, CardId.Zohah, CardId.Saji, CardId.Aramasa, CardId.Kusanagi, CardId.King))
-                .FirstOrDefault(g => g.Any(c => c.HasRace(CardRace.Reptile)) && g.Any(c => c.IsCode(CardId.PrimalToken, CardId.King)));
+                c => recovery || c.IsCode(CardId.PrimalToken, CardId.NightSword, CardId.Nunu, CardId.Nauya, CardId.Zohah, CardId.Saji, CardId.Aramasa, CardId.Kusanagi, CardId.King))
+                .FirstOrDefault(g => g.Any(c => c.HasRace(CardRace.Reptile)) && (recovery || g.Any(c => c.IsCode(CardId.PrimalToken, CardId.King))));
             if (group == null) return false;
             AI.SelectMaterials(group, HintMsg.LinkMaterial);
             return true;
