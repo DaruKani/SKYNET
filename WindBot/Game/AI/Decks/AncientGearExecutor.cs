@@ -86,6 +86,7 @@ namespace WindBot.Game.AI.Decks
         private ChainInfo giantFusion;
         private ClientCard giantGolem;
         private ClientCard handImpermanence, handNegateTarget;
+        private ClientCard finishingTanker;
         private bool chixiaoUsed;
         private int searchLockedThrough;
 
@@ -808,6 +809,7 @@ namespace WindBot.Game.AI.Decks
             giantFusion = null;
             giantGolem = null;
             handImpermanence = handNegateTarget = null;
+            finishingTanker = null;
             chixiaoUsed = false;
             if (Duel.Turn == 1) searchLockedThrough = 0;
             doubleAttacker = null;
@@ -828,6 +830,7 @@ namespace WindBot.Game.AI.Decks
             giantFusion = null;
             giantGolem = null;
             handImpermanence = handNegateTarget = null;
+            finishingTanker = null;
             ballistaTarget = null;
         }
 
@@ -885,6 +888,7 @@ namespace WindBot.Game.AI.Decks
             base.OnChaining(player, card);
             RetireMenu();
             if (player != 0 || card != handImpermanence) handImpermanence = handNegateTarget = null;
+            if (player != 0 || card != finishingTanker) finishingTanker = null;
             // Both Chixiao effects share a use limit, even if the link is negated.
             if (player == 1 && card != null && card.IsCode((int)Enums.Floodgate.SwordsoulGrandmaster_Chixiao))
                 chixiaoUsed = true;
@@ -931,6 +935,7 @@ namespace WindBot.Game.AI.Decks
             giantFusion = null;
             giantGolem = null;
             handImpermanence = handNegateTarget = null;
+            finishingTanker = null;
             fusionTarget = fusionSource = 0;
         }
 
@@ -944,7 +949,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Dark, () => Ready() && DefaultCheckWhetherBotCanSearch());
             AddExecutor(ExecutorType.Activate, CardId.Wyvern, () => Ready() && DefaultCheckWhetherBotCanSearch());
             AddExecutor(ExecutorType.Activate, CardId.Box, () => DefaultCheckWhetherBotCanSearch());
-            AddExecutor(ExecutorType.Activate, CardId.Fortress, () => Card.Location == CardLocation.Grave || !Field(CardId.Fortress));
+            AddExecutor(ExecutorType.Activate, CardId.Fortress, FortressEffect);
             AddExecutor(ExecutorType.Activate, CardId.Howitzer);
             AddExecutor(ExecutorType.Activate, CardId.Megaton);
             AddExecutor(ExecutorType.Activate, CardId.Ultimate);
@@ -1064,6 +1069,15 @@ namespace WindBot.Game.AI.Decks
         public override IList<ClientCard> OnSelectCard(IList<ClientCard> cards, int min, int max, int hint, bool cancelable)
         {
             // Targets can be requested before the first link is appended.
+            if (finishingTanker != null && hint == HintMsg.Destroy && min == 1 && max == 1
+                && Duel.GetCurrentSolvingChainInfo() == null
+                && (Duel.CurrentChain.Count == 0 || Duel.GetCurrentChainCard() == finishingTanker))
+            {
+                finishingTanker = null;
+                var fuel = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.SpellZone && c.IsFaceup()).ToList();
+                var target = Prefer(fuel, min, max, CardId.Advance, CardId.Fortress);
+                if (target != null) return target;
+            }
             if (handImpermanence != null && hint == HintMsg.Disable && min == 1 && max == 1
                 && Duel.GetCurrentSolvingChainInfo() == null
                 && (Duel.CurrentChain.Count == 0 || Duel.GetCurrentChainCard() == handImpermanence))
@@ -1335,12 +1349,42 @@ namespace WindBot.Game.AI.Decks
                 : new List<ClientCard> { target };
         }
 
+        private bool FortressEffect()
+        {
+            if (Card.Location != CardLocation.Grave) return !Field(CardId.Fortress);
+            // Recheck actual power after the boost before offering the opponent
+            // another response or a Maxx "C" draw for an unnecessary revival.
+            return !boostUsed || !Bot.GetFaceupMonsters().Any(ActiveGiant) || !HasLethal();
+        }
+
+        private bool TankerBoostCloses()
+        {
+            if (boostUsed || !LiveBattle() || !Duel.MainPhase.ActivableCards.Contains(Card)
+                || !Bot.HasInSpellZone(CardId.Fortress, true, true) || Enemy.GetSpellCount() > 1
+                || Enemy.SpellZone.Any(c => c != null && c.IsFaceup())) return false;
+            var attackers = Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked && c.Attack > 0
+                && (!machineAttacks || c.HasRace(CardRace.Machine))).ToList();
+            var giant = attackers.FirstOrDefault(ActiveGiant);
+            if (giant == null || !attackers.Contains(Card)
+                || !attackers.Any(c => c.CurrentCode == CardId.Golem && !c.IsDisabled())
+                || Enemy.GetMonsters().Any(c => !c.IsFaceup() || !CanClear(c, true))) return false;
+            // Tanker lists Golem, and the second attacker has its current name.
+            // Count 600 each only when Giant can clear the way for both.
+            int damage = GiantDamage(giant.Attack, attackers.Sum(c => c.Attack) - giant.Attack);
+            return damage > 0 && damage < Enemy.LifePoints && damage + 1200 >= Enemy.LifePoints;
+        }
+
         private bool TankerEffect()
         {
             if (!Ready()) return false;
             if (ActivateDescription == Util.GetStringId(CardId.Tanker, 1))
             {
                 if (Field(CardId.Town)) return true;
+                if (TankerBoostCloses())
+                {
+                    finishingTanker = Card;
+                    return true;
+                }
                 // With a remaining normal and no battle a spent Tanker
                 // need not trade our continuous protection for another body.
                 if (!_normalUsed && !LiveBattle() && Field(CardId.Giant)) return false;

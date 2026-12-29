@@ -1458,6 +1458,73 @@ internal static class AncientGearChecks
             HintMsg.SpSummon, false).Single() == dark, "Revive the actual Dark Golem over hand Hound");
     }
 
+    private static void TankerBoost(string condition, bool activate)
+    {
+        bool spare = condition == "spare Advance" || condition == "Advance unavailable";
+        if (spare) Start(2, Id.Fortress, Id.Statue, Id.Tanker, Id.Dark, Id.Advance);
+        else Start(2, Id.Fortress, Id.Statue, Id.Tanker, Id.Dark);
+        LeaveHand(Id.Statue, CardLocation.Grave);
+        ClientCard fortress = LeaveHand(Id.Fortress, CardLocation.SpellZone);
+        ClientCard advance = spare ? LeaveHand(Id.Advance, CardLocation.SpellZone, 1) : null;
+        ClientCard giant = Body(Id.Giant, 0);
+        ClientCard tanker = LeaveHand(Id.Tanker, CardLocation.MonsterZone, 1);
+        ClientCard dark = LeaveHand(Id.Dark, CardLocation.MonsterZone, 2);
+        UpdateValue(dark, Query.Alias, Id.Golem);
+        if (condition == "disabled Giant") Disable(giant);
+        Opponent(69248256, 0);
+        Opponent(84815190, 1);
+        if (condition == "hidden")
+        {
+            duel.Fields[1].MonsterZone[0] = null;
+            duel.AddCard(CardLocation.MonsterZone, 0, 1, 0, (int)CardPosition.FaceDownDefence);
+        }
+        if (condition == "protected")
+        {
+            Opponent(15291624, 0);
+            ClientCard thunder = Make(31786629, CardLocation.Grave);
+            thunder.Controller = 1;
+            UpdateStats(thunder);
+            duel.Fields[1].Graveyard.Add(thunder);
+        }
+        duel.AddCard(CardLocation.SpellZone, 0, 1, 0, (int)CardPosition.FaceDownDefence);
+        if (condition == "two sets") duel.AddCard(CardLocation.SpellZone, 0, 1, 1, (int)CardPosition.FaceDownDefence);
+        // Giant deals 1700 + 1500. Dark and Tanker add 4300, or 5500 after the boost.
+        duel.Fields[1].LifePoints = condition == "already lethal" ? 7500 : condition == "one short" ? 8701
+            : condition == "exact" ? 8700 : 8000;
+        MainPhaseAction move = ai.OnSelectIdleCmd(Ignition(tanker, 1));
+        Check((move.Action == Action.Activate) == activate, "Check Tanker's attack boost with " + condition);
+        if (!activate) return;
+        bool linked = condition == "exact";
+        if (linked) BeginLink(tanker, Id.Tanker * 16 + 1);
+        if (condition == "Advance unavailable")
+        {
+            bot.SpellZone[advance.Sequence] = null;
+            duel.AddCard(CardLocation.Removed, advance, 0, 0, (int)CardPosition.FaceUpAttack, advance.RawId);
+            ai.OnMove(advance, 0, (int)CardLocation.SpellZone, 0, (int)CardLocation.Removed);
+        }
+        var offers = new[] { tanker, dark, giant, fortress }.ToList();
+        if (advance != null && advance.Location == CardLocation.SpellZone) offers.Add(advance);
+        if (linked) offers.Reverse();
+        ClientCard target = ai.OnSelectCard(offers, 1, 1, HintMsg.Destroy, false).Single();
+        Check(target == (condition == "spare Advance" ? advance : fortress) && !ai.HaveSelectedCards(),
+            "Destroy the offered Spell to boost both attackers");
+        if (!linked) BeginLink(tanker, Id.Tanker * 16 + 1);
+        duel.SolvingChainIndex = 1;
+        bot.SpellZone[target.Sequence] = null;
+        duel.AddCard(CardLocation.Grave, target, 0, bot.Graveyard.Count, (int)CardPosition.FaceUpAttack, target.RawId);
+        ai.OnMove(target, 0, (int)CardLocation.SpellZone, 0, (int)CardLocation.Grave);
+        if (condition != "missing update")
+        {
+            UpdateValue(tanker, Query.Attack, 1900);
+            UpdateValue(dark, Query.Attack, 3600);
+        }
+        ai.OnChainSolved(1);
+        FinishChain();
+        if (target == fortress)
+            Check(ai.OnSelectEffectYn(fortress, Id.Fortress * 16) == (condition == "missing update"),
+                "Skip optional Fortress revival only with observed lethal, " + condition);
+    }
+
     private static void FinishChecks()
     {
         foreach (string condition in new[] { "paid", "missing movement", "disabled", "spent", "backrow", "reset" })
@@ -1475,6 +1542,10 @@ internal static class AncientGearChecks
             ProtectedDirect(id, "both lethal");
         foreach (string condition in new[] { "open", "no revival", "too little damage", "backrow" })
             TankerAfterGiant(condition);
+        foreach (string condition in new[] { "already lethal", "one short", "disabled Giant", "hidden", "protected", "two sets" })
+            TankerBoost(condition, false);
+        foreach (string condition in new[] { "Swordsoul", "exact", "spare Advance", "Advance unavailable", "missing update" })
+            TankerBoost(condition, true);
     }
 
     private static void BudgetChecks()
