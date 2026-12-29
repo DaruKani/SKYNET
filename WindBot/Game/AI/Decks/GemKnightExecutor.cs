@@ -67,7 +67,7 @@ namespace WindBot.Game.AI.Decks
         }
 
         private bool _dispersionSearch, _failedSearch;
-        private ChainInfo _fusion;
+        private ChainInfo _fusion, _zirconia;
         private int _firstMaterial;
         private readonly List<ClientCard> _diamondSelected = new List<ClientCard>();
 
@@ -182,6 +182,7 @@ namespace WindBot.Game.AI.Decks
             _menu = null;
             _chosen = _committed = null;
             _quartz = _copy = _sentForCopy = _tractLurrie = null;
+            _zirconia = null;
             _summons = _pending = _targetStage = _mode = 0;
             _uses.Clear();
             _diamondSelected.Clear();
@@ -190,7 +191,7 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnChainEnd()
         {
-            _fusion = null;
+            _fusion = _zirconia = null;
             _diamondSelected.Clear();
             _firstMaterial = 0;
             _quartz = _sentForCopy = _tractLurrie = null;
@@ -456,6 +457,12 @@ namespace WindBot.Game.AI.Decks
                 id == CardId.Lazuli || id == CardId.Phantom || id == CardId.Dispersion || id == CardId.Fusion || FusionBody(id);
         }
 
+        private int BattleWall()
+        {
+            return Enemy.GetFaceupMonsters().Where(c => !c.IsMonsterDangerous() && !c.IsMonsterInvincible() &&
+                c.EquipCards.Count == 0).Select(c => c.GetDefensePower()).DefaultIfEmpty().Max();
+        }
+
         private Table ReadTable()
         {
             int sealedZones = 0;
@@ -478,8 +485,7 @@ namespace WindBot.Game.AI.Decks
                 Battle = Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 && Duel.MainPhase != null &&
                     Duel.MainPhase.CanBattlePhase && !_allNoDirect && !DefaultCheckWhetherCardIdIsNegated(CardId.Master),
                 EnemyLife = Enemy.LifePoints,
-                Wall = Enemy.GetFaceupMonsters().Where(c => !c.IsMonsterDangerous() && !c.IsMonsterInvincible() &&
-                    c.EquipCards.Count == 0).Select(c => c.GetDefensePower()).DefaultIfEmpty().Max(),
+                Wall = BattleWall(),
                 Space = Enumerable.Range(0, 5).Count(i => Bot.MonsterZone[i] == null && (sealedZones & (1 << i)) == 0),
                 FreeSpells = Enumerable.Range(0, 5).Count(i => Bot.SpellZone[i] == null && (sealedZones & (256 << i)) == 0),
                 SetBrilliant = Bot.GetSpells().Any(c => c.IsFacedown() && c.Id == CardId.Brilliant)
@@ -1440,6 +1446,46 @@ namespace WindBot.Game.AI.Decks
             return base.OnSelectCard(cards, min, max, hint, cancelable);
         }
 
+        // The extra Normal Summon and the Fusion resolve on separate links.
+        // Recheck the wall at each prompt and retire the predicted Lady pair
+        // if the offered Zirconia is the only one that clears it.
+        private IList<ClientCard> SelectBattleFusion(int source, IList<ClientCard> cards, int min, int max, int hint)
+        {
+            var link = Duel.GetCurrentSolvingChainInfo();
+            if (link == null || link.ActivatePlayer != 0 || link.ActivateLocation != CardLocation.MonsterZone ||
+                link.ActivateDescription != Util.GetStringId(source, 1)) return null;
+            if (link == _zirconia && hint == HintMsg.FusionMaterial)
+            {
+                var pool = cards.Where(c => c.Controller == 0 && (c.Location == CardLocation.Grave ||
+                    c.Location == CardLocation.Removed && c.IsFaceup())).Distinct().ToList();
+                if (min == 2 && max >= 2)
+                {
+                    foreach (var knight in pool.Where(c => Knight(c.CurrentCode)).OrderBy(c => c.Id != CardId.Nepyrim))
+                    {
+                        var rock = pool.FirstOrDefault(c => c != knight && c.HasRace(CardRace.Rock));
+                        if (rock != null) return new[] { knight, rock };
+                    }
+                    return null;
+                }
+                return Prefer(pool, min, max, CardId.Nepyrim, CardId.Lazuli, CardId.Armadillo, CardId.Crystal);
+            }
+            if (min != 1 || max != 1 || Field(CardId.Rose) || Field(CardId.Seraphinite)) return null;
+            if (source == CardId.Nepyrim && hint == HintMsg.Summon && Bot.GetMonsterCount() == 1 &&
+                !Hand(CardId.Armadillo) && PhantomBattleFusion(BattleWall()) == CardId.Zirconia)
+                return Prefer(cards.Where(c => c.Location == CardLocation.Hand).ToList(), min, max, CardId.Lazuli);
+            if (source == CardId.Phantom && hint == HintMsg.SpSummon &&
+                PhantomBattleFusion(BattleWall()) == CardId.Zirconia)
+            {
+                var fusion = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Extra &&
+                    c.Id == CardId.Zirconia);
+                if (fusion == null) return null;
+                _zirconia = link;
+                _committed = null;
+                return new[] { fusion };
+            }
+            return null;
+        }
+
         private IList<ClientCard> Intended(int source, IList<ClientCard> cards, int min, int max, int hint)
         {
             if (_committed == null || _lifetime.IsCancellationRequested || _committed.First.Id != source) return null;
@@ -1719,16 +1765,25 @@ namespace WindBot.Game.AI.Decks
 
         // Against a board, spend both bodies only for an immediate battle
         // upgrade. The Fusion can attack a monster, but cannot attack directly.
-        private bool PhantomBattle(Table t)
+        private int PhantomBattleFusion(int wall)
         {
-            if (Duel.Turn <= 1 || Duel.Phase != DuelPhase.Main1 || !Duel.MainPhase.CanBattlePhase ||
-                t.Wall <= 0 || t.Original.Any(c => c.CanAttack && c.Attack > t.Wall) ||
+            if (wall <= 0 || Duel.Turn <= 1 || Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 ||
+                Duel.MainPhase == null || !Duel.MainPhase.CanBattlePhase) return 0;
+            foreach (int id in new[] { CardId.Rose, CardId.Zirconia })
+                if (Bot.ExtraDeck.Any(c => c.Id == id && c.Data != null && c.Data.Attack > wall)) return id;
+            return 0;
+        }
+
+        private bool PhantomBattle(Table t, bool lazuli)
+        {
+            if (t.Original.Any(c => c.CanAttack && c.Attack > t.Wall) ||
                 DefaultCheckWhetherNumber41IsActive() ||
                 Enemy.GetFaceupMonsters().Any(c => !c.IsDisabled() &&
                     c.IsCode(CardId.FossilDyna, CardId.VanitysFiend, CardId.Kristya)) ||
                 Enemy.GetSpells().Concat(Bot.GetSpells()).Any(c => c.IsFaceup() && !c.IsDisabled() &&
                     c.IsCode(CardId.Necrovalley, CardId.VanitysEmptiness, _CardId.SkillDrain))) return false;
-            return Bot.ExtraDeck.Any(c => c.Id == CardId.Rose && c.Data != null && c.Data.Attack > t.Wall);
+            int fusion = PhantomBattleFusion(t.Wall);
+            return fusion == CardId.Rose || lazuli && fusion == CardId.Zirconia;
         }
 
         private bool CanRecoverPhantom(bool lazuli)
@@ -1744,7 +1799,7 @@ namespace WindBot.Game.AI.Decks
             if (!board && t.Search && t.Open(CardId.Phantom) && t.Deck.Any(Knight)) return true;
             if (!CanRecyclePhantom(lazuli ? 1 : 2) || !t.Open(CardId.Phantom, 1) ||
                 !t.Redirect && Bot.HasInSpellZone(CardId.Necrovalley, true, true)) return false;
-            if (board) return PhantomBattle(t);
+            if (board) return PhantomBattle(t, lazuli);
             return t.Extra.Contains(CardId.Rose) || t.Extra.Contains(CardId.Seraphinite) ||
                 lazuli && t.Extra.Contains(CardId.Zirconia);
         }
@@ -1756,7 +1811,7 @@ namespace WindBot.Game.AI.Decks
                 Bot.GetMonsterCount() != 1 || (duplicate ? !EnemyBoard() : !Hand(CardId.Lazuli)) ||
                 _uses.Contains(CardId.Nepyrim * 16 + 1) || Card.CurrentCode != CardId.Nepyrim ||
                 Bot.Hand.Any(c => c.IsCode(CardId.Armadillo, CardId.Hollow, CardId.Quartz, CardId.Garnet)) ||
-                !CanRecoverPhantom(!duplicate)) return false;
+                !CanRecoverPhantom(Hand(CardId.Lazuli))) return false;
             Table t = ReadTable();
             return t.Space > 0 && t.Active(CardId.Nepyrim) && t.Zone(true, false, CardId.Nepyrim) >= 0;
         }
@@ -1910,6 +1965,11 @@ namespace WindBot.Game.AI.Decks
             {
                 if (hint == HintMsg.SpSummon) _mode = 1;
                 if (hint == HintMsg.AddToHand) _mode = 2;
+            }
+            if (source == CardId.Phantom || source == CardId.Nepyrim)
+            {
+                var battle = SelectBattleFusion(source, cards, min, max, hint);
+                if (battle != null) return battle;
             }
             var planned = Intended(source, cards, min, max, hint);
             if (planned != null) return planned;

@@ -122,6 +122,12 @@ internal static class GemKnightChecks
             card.Position = (int)CardPosition.FaceUpAttack;
             if (destination == CardLocation.Grave) Bot.Graveyard.Add(card);
             if (destination == CardLocation.Removed) Bot.Banished.Add(card);
+            if (destination == CardLocation.Deck)
+            {
+                typeof(ClientField).GetMethod("TrackAddToDeck", System.Reflection.BindingFlags.Instance |
+                    System.Reflection.BindingFlags.NonPublic).Invoke(Bot, new object[] { card.Id });
+                Bot.Deck.Add(Card(0, CardLocation.Deck, 0));
+            }
             AI.OnMove(card, 0, (int)from, 0, (int)destination);
         }
 
@@ -1329,7 +1335,7 @@ internal static class GemKnightChecks
             f.Bot.LifePoints = life;
             var nep = f.Add(C.Nepyrim, CardLocation.MonsterZone, 1);
             var spare = f.Hand(partner);
-            foreach (int id in new[] { C.AshBlossomJoyousSpring, C.EffectVeiler, C.InfiniteImpermanence, C.CalledByTheGrave })
+            foreach (int id in new[] { C.AshBlossomJoyousSpring, C.EffectVeiler, C.InfiniteImpermanence, C.InfiniteImpermanence })
                 f.Hand(id);
             f.Duel.LastSummonPlayer = 0;
             f.AI.OnSummoning();
@@ -1419,23 +1425,181 @@ internal static class GemKnightChecks
             var materials = f.AI.OnSelectCard(bodies, 2, 2, HintMsg.FusionMaterial, false);
             Check(materials.Count == 2 && materials.Contains(nep) && materials.Contains(other) && f.Bot.LifePoints == 7000,
                 "Pay 1000 LP and recycle both Link materials");
-            foreach (var card in materials) f.Bot.Graveyard.Remove(card);
-            var rose = f.Add(C.Rose, CardLocation.MonsterZone, 2);
-            f.AI.OnMove(rose, 0, (int)CardLocation.Extra, 0, (int)CardLocation.MonsterZone);
-            f.End(false);
+            foreach (var card in materials) f.Pay(card, CardLocation.Deck);
+            PhantomBattle(f, phantom, C.Rose);
+        }
+    }
 
-            f.Duel.Phase = DuelPhase.BattleStep;
-            f.AI.OnNewPhase();
-            var battle = f.Duel.BattlePhase;
-            battle.CanMainPhaseTwo = true;
-            battle.AttackableCards.Add(phantom);
-            battle.AttackableCards.Add(rose);
-            rose.ActionIndex[(int)BattlePhaseAction.BattleAction.Attack] = 1;
-            var attack = f.AI.OnSelectBattleCmd(battle);
-            var target = f.Enemy.MonsterZone[0];
-            Check(attack.Action == BattlePhaseAction.BattleAction.Attack && attack.Index == 1 &&
-                f.AI.OnSelectCard(new[] { target }, 1, 1, HintMsg.AttackTarget, true).Single() == target,
-                "Use the restricted Fusion against Dark Magician and save Phantom for the open lane");
+    private static void PhantomBattle(Fixture f, ClientCard phantom, int targetId)
+    {
+        var fusion = f.Add(targetId, CardLocation.MonsterZone, 2);
+        f.AI.OnMove(fusion, 0, (int)CardLocation.Extra, 0, (int)CardLocation.MonsterZone);
+        f.End(false);
+        f.Duel.Phase = DuelPhase.BattleStep;
+        f.AI.OnNewPhase();
+        var battle = f.Duel.BattlePhase;
+        battle.CanMainPhaseTwo = true;
+        battle.AttackableCards.Add(phantom);
+        battle.AttackableCards.Add(fusion);
+        fusion.ActionIndex[(int)BattlePhaseAction.BattleAction.Attack] = 1;
+        var attack = f.AI.OnSelectBattleCmd(battle);
+        var target = f.Enemy.MonsterZone[0];
+        Check(attack.Action == BattlePhaseAction.BattleAction.Attack && attack.Index == 1 &&
+            f.AI.OnSelectCard(new[] { target }, 1, 1, HintMsg.AttackTarget, true).Single() == target,
+            "Use " + fusion.Name + " against " + target.Name + " and save Phantom for the open lane");
+    }
+
+    private static void ArmadilloThroughDroll()
+    {
+        // Route 01 has a Rock even without Lazuli. Hollowcore is the Knight.
+        var f = new Fixture();
+        f.GoSecond(65957473); // Metal Armored Bug, 2800 ATK
+        var arm = f.Add(C.Armadillo, CardLocation.MonsterZone, 1);
+        foreach (int id in new[] { C.AshBlossomJoyousSpring, C.EffectVeiler, C.MaxxC, C.InfiniteImpermanence, C.InfiniteImpermanence })
+            f.Hand(id);
+        f.Duel.LastSummonPlayer = 0;
+        f.AI.OnSummoning();
+        Check(f.AI.OnSelectEffectYn(arm, C.Armadillo * 16), "Use the Armadillo opener");
+        f.Link(arm, C.Armadillo * 16, true);
+        var choices = new[] { Card(C.Nepyrim, CardLocation.Deck, 0), Card(C.Hollow, CardLocation.Deck, 0) };
+        Check(f.AI.OnSelectCard(choices, 1, 1, HintMsg.AddToHand, false).Single() == choices[1],
+            "Find Hollowcore before Droll");
+        var hollow = f.Hand(C.Hollow);
+        f.End(false);
+        f.Link(Card(94145021, CardLocation.Hand, 1), 94145021 * 16, true);
+        f.End(false);
+        var summon = Activate(hollow, C.Hollow * 16);
+        summon.CanBattlePhase = true;
+        Check(f.Select(summon) == hollow, "Hollowcore is live after Droll");
+        var costs = new[] { Card(C.Garnet, CardLocation.Deck, 0), Card(C.Fusion, CardLocation.Deck, 0) };
+        Check(f.AI.OnSelectCard(costs, 1, 1, HintMsg.ToGrave, false).Single() == costs[1], "Pay with Gem-Knight Fusion");
+        var fusion = f.Add(C.Fusion, CardLocation.Grave);
+        f.AI.OnMove(fusion, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Grave);
+        f.Link(hollow, C.Hollow * 16, true);
+        f.Bot.Hand.Remove(hollow);
+        hollow.Location = CardLocation.MonsterZone;
+        hollow.Position = (int)CardPosition.FaceUpDefence;
+        f.Bot.MonsterZone[hollow.Sequence = 2] = hollow;
+        f.AI.OnMove(hollow, 0, (int)CardLocation.Hand, 0, (int)CardLocation.MonsterZone);
+        f.End(false);
+        Check(f.Select(new MainPhase { CanBattlePhase = true }, C.Phantom) == f.Extra(C.Phantom),
+            "Use Armadillo and Hollowcore for Phantom under Droll");
+        var link = f.AI.OnSelectCard(new[] { arm, hollow }, 2, 2, HintMsg.LinkMaterial, false);
+        Check(link.Count == 2 && link.Contains(arm) && link.Contains(hollow), "Link the offered Rock and Knight");
+        f.AI.CleanSelectMaterials();
+        foreach (var card in link) f.Pay(card, CardLocation.Grave);
+        var phantom = f.Add(C.Phantom, CardLocation.MonsterZone, 5);
+        var menu = Activate(fusion, C.Fusion * 16 + 1);
+        Fixture.Offer(menu, phantom, C.Phantom * 16 + 1);
+        menu.CanBattlePhase = true;
+        Check(f.Select(menu) == phantom, "Recycle through Phantom before recovering Fusion");
+        f.Bot.LifePoints -= 1000;
+        f.Link(phantom, C.Phantom * 16 + 1, true);
+        var zirconia = f.Extra(C.Zirconia);
+        Check(f.AI.OnSelectCard(new[] { zirconia }, 1, 1, HintMsg.SpSummon, false).Single() == zirconia,
+            "Only Zirconia is legal from Armadillo and Hollowcore");
+        var pair = f.AI.OnSelectCard(new[] { hollow, arm }, 2, 2, HintMsg.FusionMaterial, false);
+        Check(pair.Count == 2 && pair.Contains(hollow) && pair.Contains(arm), "Recycle both link materials");
+        foreach (var card in pair) f.Pay(card, CardLocation.Deck);
+        Check(f.Bot.Graveyard.Single() == fusion, "Keep the original Hollowcore payment in the Graveyard");
+        PhantomBattle(f, phantom, C.Zirconia);
+    }
+
+    private static void ZirconiaNormal()
+    {
+        // Route 02 with both partners drawn. Only Lazuli supplies the Rock.
+        foreach (bool reverse in new[] { false, true })
+        {
+            var f = new Fixture();
+            f.GoSecond(65957473);
+            var nep = f.Add(C.Nepyrim, CardLocation.MonsterZone, 1);
+            var second = f.Hand(C.Nepyrim);
+            var lazuli = f.Hand(C.Lazuli);
+            f.Hand(C.AshBlossomJoyousSpring);
+            f.Hand(C.InfiniteImpermanence);
+            f.Hand(C.EffectVeiler);
+            f.Duel.LastSummonPlayer = 0;
+            f.AI.OnSummoning();
+            f.Link(nep, C.Nepyrim * 16, true);
+            var dispersion = f.Hand(C.Dispersion);
+            f.End(false);
+            f.Link(Card(94145021, CardLocation.Hand, 1), 94145021 * 16, true);
+            f.End(false);
+            var menu = Activate(dispersion, C.Dispersion * 16);
+            Fixture.Offer(menu, nep, C.Nepyrim * 16 + 1);
+            menu.CanBattlePhase = true;
+            Check(f.Select(menu) == nep, "Take the additional Normal Summon when one partner can clear 2800 ATK");
+            f.Link(nep, C.Nepyrim * 16 + 1, true);
+            var options = reverse ? new[] { lazuli, second } : new[] { second, lazuli };
+            Check(f.AI.OnSelectCard(options, 1, 1, HintMsg.Summon, false).Single() == lazuli,
+                "Choose Lazuli over the second Nepyrim for Zirconia, reversed=" + reverse);
+        }
+    }
+
+    private static void ZirconiaLink()
+    {
+        foreach (string state in new[] { "duplicate", "missing", "2900", "2700", "2800", "2850" })
+        {
+            var f = new Fixture();
+            f.GoSecond(state == "2900" ? 32626733 : state == "2700" ? 42129512 : state == "2850" ? 39111158 : 65957473);
+            var nep = f.Add(C.Nepyrim, CardLocation.MonsterZone, 1);
+            var spare = f.Add(state == "duplicate" ? C.Nepyrim : C.Lazuli, CardLocation.MonsterZone, 2);
+            if (state == "missing") f.Bot.ExtraDeck.Remove(f.Extra(C.Zirconia));
+            f.Link(Card(94145021, CardLocation.Hand, 1), 94145021 * 16, true);
+            f.End(false);
+            var chosen = f.Select(new MainPhase { CanBattlePhase = true }, C.Phantom);
+            bool extend = state == "2700" || state == "2800" || state == "2850";
+            Check(extend ? chosen == f.Extra(C.Phantom) : chosen == null && !f.AI.HaveSelectedCards(),
+                "Link only for a winning Zirconia battle, " + state);
+            if (!extend) continue;
+            var link = f.AI.OnSelectCard(new[] { spare, nep }, 2, 2, HintMsg.LinkMaterial, false);
+            Check(link.Count == 2 && link.Contains(nep) && link.Contains(spare), "Use Lazuli and Nepyrim for Phantom");
+        }
+    }
+
+    private static void ZirconiaFusion()
+    {
+        foreach (string state in new[] { "Mudora", "Crow", "live", "reverse" })
+        {
+            var f = new Fixture();
+            f.GoSecond(65957473);
+            var phantom = f.Add(C.Phantom, CardLocation.MonsterZone, 5);
+            var nep = f.Add(C.Nepyrim, CardLocation.Grave);
+            var lazuli = f.Add(C.Lazuli, CardLocation.Grave);
+            bool shuffled = state == "Mudora";
+            var pair = shuffled ? new[] { f.Add(C.Quartz, CardLocation.Grave), f.Add(C.Hollow, CardLocation.Grave) }
+                : new[] { lazuli, nep };
+            var menu = Activate(phantom, C.Phantom * 16 + 1);
+            menu.CanBattlePhase = true;
+            Check(f.Select(menu) == phantom, "Activate Phantom against 2800 ATK, " + state);
+            f.Bot.LifePoints -= 1000;
+            f.Link(phantom, C.Phantom * 16 + 1, true);
+            if (shuffled || state == "Crow")
+            {
+                // CL2 can change the pool. Crow leaves Lazuli face-up and usable.
+                if (shuffled)
+                {
+                    f.Link(Card(99937011, CardLocation.Grave, 1), 0, true);
+                    f.Pay(nep, CardLocation.Deck);
+                    f.Pay(lazuli, CardLocation.Deck);
+                }
+                else
+                {
+                    f.Link(Card(24508238, CardLocation.Hand, 1), 24508238 * 16, true);
+                    f.Pay(lazuli, CardLocation.Removed);
+                }
+                f.AI.OnChainSolved(2);
+                f.Duel.SolvingChainIndex = 1;
+            }
+            var choices = shuffled ? new[] { f.Extra(C.Rose) } :
+                new[] { f.Extra(C.Rose), f.Extra(C.Seraphinite), f.Extra(C.Zirconia) };
+            if (state == "reverse") Array.Reverse(choices);
+            var target = f.Extra(shuffled ? C.Rose : C.Zirconia);
+            Check(f.AI.OnSelectCard(choices, 1, 1, HintMsg.SpSummon, false).Single() == target,
+                "Use the current Phantom choices against 2800 ATK, " + state);
+            var materials = f.AI.OnSelectCard(pair, 2, 2, HintMsg.FusionMaterial, false);
+            Check(materials.Count == 2 && materials.Contains(pair[0]) && materials.Contains(pair[1]) &&
+                f.Bot.LifePoints == 7000, "Return the two live materials after " + state);
         }
     }
 
@@ -1447,7 +1611,8 @@ internal static class GemKnightChecks
         int failures = 0;
         foreach (var test in new Action[]
         {
-            LazuliAfterSearch, TwoNepyrim, PreservePhantomPair, DrollBattleNormal, DrollBattlePair, StrandedPhantom, TestCrystal,
+            LazuliAfterSearch, TwoNepyrim, PreservePhantomPair, DrollBattleNormal, DrollBattlePair,
+            ArmadilloThroughDroll, ZirconiaNormal, ZirconiaLink, ZirconiaFusion, StrandedPhantom, TestCrystal,
             PhantomCost, DrollLock, PaidHollow, DispersionMode, BrilliantFirst, HollowNegate,
             SprindBounce, LittleKnight, RoseStart, QuartzResolution, PhantomResolution,
             TractWithLurrie, EngraverWithLurrie, ZoneAnnouncements, SeraphiniteNormal,
