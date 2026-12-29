@@ -2489,6 +2489,16 @@ namespace WindBot.Game.AI.Decks
                 if (DrawPenalty && SaveForOpponent)
                     names.Add(CardId.Lapi);
             }
+            // Match the opening Stack preference when no plan survived.
+            // Only Cielo's draw is shared across copies for the turn.
+            if (_stockMoon && CanDraw && Bot.Deck.Count > 2 && !StopHandSummons() && !LiveSpellLock(CardId.MindDrain))
+            {
+                bool cieloDraw = (_drawUses & Bit(CardId.Cielo)) == 0 && !DefaultCheckWhetherCardIdIsNegated(CardId.Cielo);
+                if ((!cieloDraw || Bot.HasInHand(CardId.Cielo)) && !DefaultCheckWhetherCardIdIsNegated(CardId.Lapi))
+                    names.Add(CardId.Lapi);
+                if (!cieloDraw && !DefaultCheckWhetherCardIdIsNegated(CardId.Carol))
+                    names.Add(CardId.Carol);
+            }
             if (!Bot.HasInMonstersZone(CardId.Cielo))
                 names.Add(CardId.Cielo);
             if (_enemyMonsterEffect && !_addedWithoutDraw && _twinklingSpent != 3 && !Bot.HasInHand(ExpansionCardId.Twinkling))

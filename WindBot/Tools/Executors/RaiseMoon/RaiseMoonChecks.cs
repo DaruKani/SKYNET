@@ -184,6 +184,97 @@ internal static class RaiseMoonChecks
         }
     }
 
+    private static void StarsFallback()
+    {
+        foreach (string state in new[] { "seed 138", "held Cielo", "fresh Cielo", "used Cielo", "denied Cielo",
+            "no Lapi", "no Lapi after Cielo", "monster", "back row", "protected Bets" })
+        foreach (bool reverse in new[] { false, true })
+        {
+            if (state == "seed 138")
+                Open(Stars, Carol, Cielo, Cielo, Cielo);
+            else if (state.StartsWith("no Lapi"))
+                Open(Stars, Cielo, Lapi, Lapi, Lapi);
+            else
+                Open(Stars, Carol, state == "fresh Cielo" ? 59438930 : Cielo, 14558127, 97268402);
+            if (state == "used Cielo" || state == "denied Cielo" || state == "no Lapi after Cielo")
+            {
+                var cielo = bot.Hand.Single(c => c.IsCode(Cielo));
+                Move(cielo, CardLocation.MonsterZone);
+                bot.MonsterZone[0] = cielo;
+                Link(cielo, 2, true);
+                if (state != "denied Cielo")
+                    ai.OnDraw(0);
+                Finish(state == "denied Cielo");
+            }
+            if (state == "monster" || state == "back row")
+            {
+                duel.Turn = 2;
+                if (state == "monster")
+                    EnemyFieldCard(Magician, CardLocation.MonsterZone, 0);
+                else
+                    EnemyFieldCard(0, CardLocation.SpellZone, 0);
+            }
+            if (state == "protected Bets")
+                Monster(Bets, 5);
+
+            // Replay the card executor directly, without scheduling a
+            // search or relying on a timeout. Stars excludes its own name.
+            var stars = bot.Hand.First();
+            string label = state + " reverse=" + reverse;
+            Check("Activate Stars without a pending plan " + label, Offer(stars) && Prediction() == null);
+            Move(stars, CardLocation.SpellZone);
+            Link(stars, 0, true);
+            var remaining = deck.Cards.Select(c => c.Id).ToList();
+            foreach (var card in bot.Hand.Concat(bot.GetMonsters()))
+                remaining.Remove(card.Id);
+            var names = new[] { Sharna, Kulshe, Cielo, Carol, Lapi, 47605577, City, Lights };
+            var offers = remaining.Where(names.Contains).Select(id => Card(id, CardLocation.Deck)).ToArray();
+            if (reverse)
+                Array.Reverse(offers);
+            int expected = state == "fresh Cielo" || state == "no Lapi" ? Cielo :
+                state == "no Lapi after Cielo" ? Carol : state == "monster" ? Sharna :
+                state == "back row" ? Kulshe : state == "protected Bets" ? Lights : Lapi;
+            var top = Pick(Desc(Stars, 2), offers);
+            Check("Stack the live offered name " + label, offers.Contains(top) && top.IsCode(expected));
+            Finish();
+            Move(stars, CardLocation.Grave);
+            if (state != "seed 138")
+                continue;
+
+            var carol = bot.Hand.Single(c => c.IsCode(Carol));
+            Check("Normal Summon Carol over the prepared top " + label, Offer(carol, 0, ExecutorType.Summon));
+            duel.LastSummonPlayer = 0;
+            ai.OnSummoning();
+            Move(carol, CardLocation.MonsterZone);
+            bot.MonsterZone[0] = carol;
+            Check("Draw the prepared Lapi " + label, ai.OnSelectEffectYn(carol, Desc(Carol, 2)));
+            Link(carol, 2, true);
+            ai.OnDraw(0);
+            bot.Deck.RemoveAt(bot.Deck.Count - 1);
+            Move(top, CardLocation.Hand);
+            bot.Hand.Add(top);
+            Finish();
+            Check("Reveal the drawn Lapi " + label, ai.OnSelectChain(new[] { top },
+                new[] { Desc(Lapi, 0) }, new[] { false }, 0) == 0);
+            Link(top, 0);
+            Move(top, CardLocation.MonsterZone);
+            top.Sequence = 1;
+            bot.MonsterZone[1] = top;
+            duel.SummoningCards.Add(top);
+            ai.OnSpSummoned();
+            duel.SummoningCards.Clear();
+            Finish();
+            Check("Use Lapi's summon draw " + label, ai.OnSelectEffectYn(top, Desc(Lapi, 1)));
+            Link(top, 1, true);
+            ai.OnDraw(0);
+            Finish();
+            Check("Make protected Bets after Lapi " + label, Summon(Bets));
+            var pair = ai.OnSelectCard(new[] { top, carol }, 2, 2, HintMsg.XyzMaterial, false);
+            Check("Use Carol and Lapi without spending Cielo " + label, pair.Contains(carol) && pair.Contains(top) &&
+                bot.Hand.Count(c => c.IsCode(Cielo)) == 3);
+        }
+    }
+
     private static void Stacking()
     {
         Start();
@@ -4353,6 +4444,7 @@ internal static class RaiseMoonChecks
         SecondCity();
         ConsecutiveWipes();
         Stacking();
+        StarsFallback();
         PositionsAndCosts();
         DrawModesAndBosses();
         AttachBanishments();
