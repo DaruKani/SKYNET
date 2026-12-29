@@ -971,7 +971,7 @@ internal static class PumpkingDeltaChecks
         }
     }
 
-    private static void RecoverUni(bool spent)
+    private static ClientCard UniRecoveryBoard()
     {
         Start();
         duel.Turn = 6;
@@ -979,7 +979,12 @@ internal static class PumpkingDeltaChecks
         ai.OnNewPhase();
         bot.LifePoints = 3800;
         enemy.LifePoints = 5400;
-        Put(84815190, M, 0, 1); // Baronne de Fleur
+        return Put(84815190, M, 0, 1); // Baronne de Fleur
+    }
+
+    private static void RecoverUni(bool spent)
+    {
+        UniRecoveryBoard();
         var uni = Put(Uni, M);
         if (spent)
         {
@@ -1012,6 +1017,99 @@ internal static class PumpkingDeltaChecks
         action = ai.OnSelectIdleCmd(menu);
         Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 9,
             "use the recovered tuner's live send on the next menu");
+    }
+
+    private enum BloomRecovery
+    {
+        Live, DiscardSpent, BloomSpent, Macro, IronWall, Drain, DisabledOnReturn
+    }
+
+    private static void RecoverUniDiscard(BloomRecovery state, bool reverse = false)
+    {
+        var baronne = UniRecoveryBoard();
+        var uni = Put(Uni, M);
+        duel.LastSummonPlayer = 0;
+        ai.OnSummoning();
+        var belle = Put(CardId.GhostBelle, H);
+        var bloom = Put(Bloom, H);
+        var other = Put(CardId.MaxxC, G);
+        var call = Put(Call, S);
+        call.Position = (int)CardPosition.FaceDown;
+        if (state == BloomRecovery.BloomSpent)
+        {
+            var first = Put(Bloom, G);
+            AddLink(first);
+            Move(first, CardLocation.Removed);
+            AddLink(Put(Ash, G, 0, 1));
+            Solve(2);
+            Solve(1, true);
+        }
+        if (state == BloomRecovery.DiscardSpent)
+        {
+            AddLink(uni);
+            duel.SolvingChainIndex = 1;
+            Move(belle, G);
+            Solve(1);
+        }
+        AddLink(uni, 1);
+        AddLink(baronne, 1);
+        duel.SolvingChainIndex = 2;
+        Move(uni, G);
+        Solve(2);
+        Solve(1, true);
+        if (state == BloomRecovery.Macro)
+            Put((int)WindBot.Game.AI.Enums.Floodgate.MacroCosmos, S, 0, 1);
+        if (state == BloomRecovery.IronWall)
+            Put(30459350, S, 0, 1); // Imperial Iron Wall
+        if (state == BloomRecovery.Drain)
+            Put(SkillDrain, S, 0, 1);
+        var menu = Menu();
+        Offer(menu, call, 7);
+        var action = ai.OnSelectIdleCmd(menu);
+        if (state != BloomRecovery.Live && state != BloomRecovery.DisabledOnReturn)
+        {
+            Check(action.Action != MainPhaseAction.MainAction.Activate,
+                "hold Call when Uni cannot turn the drawn Bloom into a search under " + state);
+            return;
+        }
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 7,
+            "revive Uni for its unused discard after Baronne stops the mill");
+        AddLink(call);
+        Check(Select(HintMsg.SpSummon, 1, 1, reverse ? new[] { uni, other } : new[] { other, uni }).Single() == uni,
+            "target the offered Uni over Maxx C");
+        duel.SolvingChainIndex = 1;
+        call.Position = (int)CardPosition.FaceUp;
+        Move(uni, M);
+        call.AddCardTarget(uni);
+        Solve(1);
+        if (state == BloomRecovery.DisabledOnReturn)
+            typeof(ClientCard).GetProperty("Disabled").SetValue(uni, 1);
+        menu = Menu();
+        Offer(menu, uni, 9, Uni * 16);
+        action = ai.OnSelectIdleCmd(menu);
+        if (state == BloomRecovery.DisabledOnReturn)
+        {
+            Check(action.Action != MainPhaseAction.MainAction.Activate && bloom.Location == H,
+                "do not commit the discard if Uni is disabled after revival");
+            return;
+        }
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 9,
+            "use the other Uni effect to discard Bloom");
+        AddLink(uni);
+        Check(Select(HintMsg.Faceup, 1, 1, baronne, uni).Single() == uni && bloom.Location == H && !CostObserved(),
+            "target the revived Uni while keeping Bloom in hand until resolution");
+        duel.SolvingChainIndex = 1;
+        Check(Select(HintMsg.Discard, 1, 1, reverse ? new[] { bloom, belle } : new[] { belle, bloom }).Single() == bloom,
+            "discard the drawn Bloom instead of Ghost Belle");
+        Move(bloom, G);
+        Check(!CostObserved(), "the revived Uni discards only on resolution");
+        Solve(1);
+        Check(ai.OnSelectEffectYn(bloom, Bloom * 16), "accept Bloom after the recovered discard");
+        AddLink(bloom);
+        Move(bloom, CardLocation.Removed);
+        duel.SolvingChainIndex = 1;
+        Pick(Ghost, HintMsg.AddToHand, D, Army, Changshi, Ghost, Eldlich);
+        Solve(1);
     }
 
     private static void RecoverEldlich(bool threatened, bool spareCall)
@@ -1196,6 +1294,7 @@ internal static class PumpkingDeltaChecks
             Move(stare, G);
             Check(CostObserved(), "observe the Stare payment even when the planner timed out");
             StareAfterUni(UniInterruption.Mill, true);
+            RecoverUniDiscard(BloomRecovery.Live, true);
         }
         finally
         {
@@ -1327,6 +1426,8 @@ internal static class PumpkingDeltaChecks
         AttackEligibility();
         RecoverUni(false);
         RecoverUni(true);
+        foreach (BloomRecovery state in Enum.GetValues(typeof(BloomRecovery)))
+            RecoverUniDiscard(state);
         RecoverEldlich(true, false);
         RecoverEldlich(false, false);
         RecoverEldlich(true, true);

@@ -603,6 +603,26 @@ namespace WindBot.Game.AI.Decks
                 yield return Stare;
         }
 
+        private static bool CanDiscardBloomForPumpking(Position p)
+        {
+            return p.Hand.Contains(Bloom) && !p.Spent(Use.UniDiscard | Use.BloomEffect | Use.PumpkinHand)
+                && p.Rules.Search && !p.Rules.Drain && !p.Rules.Banish && !p.Rules.NoRemove
+                && p.CanUse(Uni) && p.CanUse(Bloom) && p.CanUse(Pumpkin) && p.CanUse(Haunted)
+                && !p.Hand.Contains(Pumpkin) && p.Deck.Contains(Pumpkin)
+                && p.Backrow > 0 && p.Settable() > 0 && p.CanSpecial(Pumpkin, Grave);
+        }
+
+        private static bool CanRecoverUni(Position p)
+        {
+            // After a negated mill, the separate discard can still send a
+            // drawn Bloom. Save the Call if neither effect can advance play.
+            return p.Field.Count == 0 && p.Grave.Contains(Uni) && !p.Rules.Drain
+                && p.CanUse(Uni) && p.CanSpecial(Uni, Grave) && p.CanUse(Haunted)
+                && !p.Grave.Any(id => Revivals.Contains(id) && p.CanSpecial(id, Grave))
+                && (p.Spent(Use.UniSend) ? !p.Rules.Winda && CanDiscardBloomForPumpking(p)
+                    : Mills(p, Uni).Any());
+        }
+
         private static bool CanDefendWithForgotten(Position p)
         {
             // A stopped mill leaves Uni on the field, so Fortification cannot
@@ -613,9 +633,7 @@ namespace WindBot.Game.AI.Decks
                 && (!p.Spent(Use.ZombieAttack) || (p.Spent(Use.BloomEffect) && !p.Spent(Use.ZombieLock)));
             if (!p.Spent(Use.Normal) || (!exposed && !stopped))
                 return false;
-            if (stopped && p.Active(Uni) && !p.Rules.Drain && !p.Rules.NoRemove
-                && !p.Spent(Use.UniDiscard | Use.BloomEffect) && p.Hand.Contains(Bloom)
-                && p.CanUse(Bloom) && p.CanUse(Pumpkin) && p.Deck.Contains(Pumpkin))
+            if (stopped && p.Active(Uni) && CanDiscardBloomForPumpking(p))
                 return false;
             return p.Backrow > 0 && p.SetCalls == 0 && p.Calls == 0 && p.Settable() > 0
                 && !p.Spent(Use.ForgottenField) && !p.DeltaActive
@@ -638,12 +656,7 @@ namespace WindBot.Game.AI.Decks
                 && p.Backrow > 0 && p.Settable() > 0 && !p.Rules.NoGrave && !p.Rules.Banish && p.Room())
                 yield return new Step(Pumpkin, Hand, Use.PumpkinHand, Haunted, p.Grave.Contains(Haunted) ? Grave : DrawPile)
                     { Pay = Pumpkin, PayFrom = Hand };
-            // Recover an interrupted tuner only if Call has no regular target
-            // and the revived Uni-Zombie can still send a card from the Deck.
-            bool recoverUni = p.ReadyCalls > 0 && p.Field.Count == 0 && p.Grave.Contains(Uni)
-                && !p.Spent(Use.UniSend) && !p.Rules.Drain && p.CanUse(Uni) && p.CanSpecial(Uni, Grave)
-                && !p.Rules.Negated.Contains(Haunted)
-                && !p.Grave.Any(id => Revivals.Contains(id) && p.CanSpecial(id, Grave)) && Mills(p, Uni).Any();
+            bool recoverUni = p.ReadyCalls > 0 && CanRecoverUni(p);
             if (p.ReadyCalls > 0 && !p.Rules.Negated.Contains(Haunted))
             {
                 foreach (int id in Revivals)
@@ -1696,13 +1709,20 @@ namespace WindBot.Game.AI.Decks
             }
             if (_decision == null)
             {
-                if (_disconnected || !tactical())
+                if (_disconnected)
                     return false;
-                // The fallback still pays the same Stare cost. Keep only the
-                // accepted activation, leaving its search to the live prompt.
-                if (offered.Effect == Use.StareHand)
+                if (offered.Effect == Use.UniDiscard)
                 {
-                    offered.Pay = Stare;
+                    if ((_used & Use.UniSend) == 0 || Card.Level <= 0 || !CanDiscardBloomForPumpking(Capture(null)))
+                        return false;
+                }
+                else if (!tactical())
+                    return false;
+                // Preserve the accepted offer through its prompts. Stare pays
+                // up front, while Uni discards only when its effect resolves.
+                if (offered.Effect == Use.StareHand || offered.Effect == Use.UniDiscard)
+                {
+                    offered.Pay = offered.Effect == Use.StareHand ? Stare : Bloom;
                     offered.PayFrom = Hand;
                     _pending = new Decision { First = offered };
                     _link = 0;
@@ -8296,6 +8316,14 @@ namespace WindBot.Game.AI.Decks
                     DebugRoute("ACCEPT Call for lethal: revive=" + lethalTarget.Id
                         + " atk=" + lethalTarget.Attack
                         + " enemyLP=" + Enemy.LifePoints);
+                    return true;
+                }
+
+                if ((_used & Use.UniSend) != 0 && (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2)
+                    && Card.IsFacedown() && revivable.Any(c => c.IsCode(Uni)) && CanRecoverUni(Capture(null)))
+                {
+                    plannedCallReviveId = Uni;
+                    callReviveSelectionPending = true;
                     return true;
                 }
 
