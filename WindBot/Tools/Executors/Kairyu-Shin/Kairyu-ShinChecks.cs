@@ -1335,7 +1335,7 @@ internal sealed class KairyuShinChecks
         }
     }
 
-    private void ChaoticBattle(bool disabled, bool weaken, bool alternative)
+    private void ProtectedBattle(int bossId, bool disabled, bool weaken, bool alternative)
     {
         _duel.Turn = 5;
         _duel.Phase = DuelPhase.BattleStart;
@@ -1345,9 +1345,10 @@ internal sealed class KairyuShinChecks
         _ai.OnNewPhase();
         Place(Ocean, CardLocation.SpellZone, 5);
         Place(Stealth, CardLocation.SpellZone);
-        var attacker = Place(weaken ? Giga : 81275309, CardLocation.MonsterZone);
-        typeof(ClientCard).GetProperty("Attack").SetValue(attacker, weaken ? 2650 : 2300);
-        var boss = Opponent(7894706, 0);
+        var attacker = Place(weaken || bossId == 55410871 ? Giga : 81275309, CardLocation.MonsterZone);
+        typeof(ClientCard).GetProperty("Attack").SetValue(attacker, attacker.Attack + 200);
+        typeof(ClientCard).GetProperty("Level").SetValue(attacker, attacker.Level - 1);
+        var boss = Opponent(bossId, 0);
         if (disabled)
             typeof(ClientCard).GetProperty("Disabled").SetValue(boss, 1);
         if (weaken)
@@ -1357,15 +1358,15 @@ internal sealed class KairyuShinChecks
             var other = Opponent(89631139, 1);
             Check(_ai.Executor.OnSelectAttackTarget(attacker, new[] { boss, other }) != null
                 && Pick(HintMsg.AttackTarget, boss, other) == other,
-                "prefer the unprotected defender to Chaotic Phantasmal");
+                "prefer the unprotected defender to " + boss.Name);
             return;
         }
         bool attack = disabled || weaken;
         Check((_ai.Executor.OnSelectAttackTarget(attacker, new[] { boss }) != null) == attack,
-            "compare real battle power against Chaotic Phantasmal, disabled " + disabled + ", weakened " + weaken);
+            "compare real battle power against " + boss.Name + ", disabled " + disabled + ", weakened " + weaken);
         Bot.BattlingMonster = attacker;
         Check(_ai.OnSelectBattleReplay() == attack,
-            "reassess Chaotic Phantasmal on replay, disabled " + disabled + ", weakened " + weaken);
+            "reassess " + boss.Name + " on replay, disabled " + disabled + ", weakened " + weaken);
     }
 
     private void ContestedKraken(bool targetKraken, bool otherDefender)
@@ -2053,10 +2054,13 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().KeepKraken(false, true);
         new KairyuShinChecks().KeepKraken(true, true);
         new KairyuShinChecks().KeepKraken(false, false);
-        new KairyuShinChecks().ChaoticBattle(false, false, false);
-        new KairyuShinChecks().ChaoticBattle(false, false, true);
-        new KairyuShinChecks().ChaoticBattle(true, false, false);
-        new KairyuShinChecks().ChaoticBattle(false, true, false);
+        foreach (int bossId in new[] { 7894706, 55410871 })
+        {
+            new KairyuShinChecks().ProtectedBattle(bossId, false, false, false);
+            new KairyuShinChecks().ProtectedBattle(bossId, false, false, true);
+            new KairyuShinChecks().ProtectedBattle(bossId, true, false, false);
+            new KairyuShinChecks().ProtectedBattle(bossId, false, true, false);
+        }
         new KairyuShinChecks().ContestedKraken(true, true);
         new KairyuShinChecks().ContestedKraken(false, true);
         new KairyuShinChecks().ContestedKraken(true, false);

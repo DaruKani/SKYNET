@@ -1896,10 +1896,11 @@ namespace WindBot.Game.AI.Decks
         {
             if (!defender.IsFaceup() || defender.IsDisabled())
                 return false;
-            // Do not assume both of Chaotic's destruction protections have
-            // been spent. Chengying can banish a graveyard card instead.
-            if (defender.IsCode(CardId.Chaotic))
+            // Chaos MAX resists effect destruction. Do not assume both of
+            // Chaotic's protections have been spent.
+            if (defender.IsCode(CardId.Chaotic) || defender.IsCode(_CardId.BlueEyesChaosMAXDragon))
                 return true;
+            // Chengying can banish a graveyard card instead.
             return defender.IsCode(CardId.Chengying) && Enemy.Graveyard.Count > 0
                 && !resolvedEffectIdList.Contains(_CardId.ArtifactLancea)
                 && !Bot.HasInSpellZone(_CardId.ImperialIronWall, true, true)
