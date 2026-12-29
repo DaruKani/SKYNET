@@ -1328,7 +1328,7 @@ internal static class InvokedChecks
         f.End(true, 1);
     }
 
-    private static void OpenAgainstBoth(bool raigeki, bool reverse, bool negateFirst)
+    private static void OpenAgainstBoth(bool raigeki, bool reverse, bool negateFirst, bool lastFuel = false)
     {
         var f = SwordsoulHand(raigeki ? C.Raigeki : C.Law);
         var initial = f.Bot.Hand.Single(c => c.Id == (raigeki ? C.Raigeki : C.CalledByTheGrave));
@@ -1336,6 +1336,12 @@ internal static class InvokedChecks
         var chixiao = f.Enemy.MonsterZone[3];
         var trap = f.Bot.Hand.Single(c => c.Id == C.InfiniteImpermanence);
         var aleister = f.Bot.Hand.Single(c => c.Id == C.Aleister);
+        if (lastFuel)
+        {
+            f.Enemy.Graveyard.Clear();
+            f.Enemy.Graveyard.Add(moye);
+            f.Enemy.Graveyard.Add(Fixture.OpponentCard(C.AshBlossomJoyousSpring, CardLocation.Grave));
+        }
         Check(f.Select(SwordsoulMenu(f, reverse)) == initial, raigeki ?
             "Lead with Raigeki while keeping both hand responses" :
             "Pressure Baronne with Called by before committing Impermanence to Chixiao");
@@ -1345,7 +1351,7 @@ internal static class InvokedChecks
             var targets = f.Enemy.Graveyard.ToArray();
             if (reverse) Array.Reverse(targets);
             Check(f.AI.OnSelectCard(targets, 1, 1, HintMsg.Remove, false).Single() == moye &&
-                !f.AI.HaveSelectedCards(), "Target the opposing Mo Ye and preserve the FIRE and WIND materials");
+                !f.AI.HaveSelectedCards(), "Target the opposing Mo Ye and preserve other Fusion materials");
         }
         f.Link(initial, 0, false);
         if (!raigeki) f.Duel.CurrentChainInfo.Last().Targets.Add(moye);
@@ -1359,19 +1365,23 @@ internal static class InvokedChecks
             f.End(false);
             f.Pay(initial, CardLocation.Grave);
         }
+        if (!raigeki)
+            Check(!Chain(f, trap, 0) && !f.AI.HaveSelectedCards(),
+                "Wait for a fresh summon offer after the Called by chain ends");
+        var threat = lastFuel ? f.Enemy.MonsterZone[2] : chixiao;
         Check(f.Select(SwordsoulMenu(f, !reverse)) == trap && f.Enemy.Graveyard.Contains(moye) == negateFirst,
-            "Recheck Chixiao with legal graveyard fuel after the first spell leaves the field");
+            "Recheck the surviving negate before summoning Aleister, " + threat.Name);
         PlaceSpell(f, trap, 2, false);
         var monsters = f.Enemy.GetFaceupMonsters().ToArray();
         if (reverse) Array.Reverse(monsters);
-        Check(f.AI.OnSelectCard(monsters, 1, 1, HintMsg.Disable, false).Single() == chixiao &&
-            !f.AI.HaveSelectedCards(), "Use Impermanence on the live Chixiao in either target order");
+        Check(f.AI.OnSelectCard(monsters, 1, 1, HintMsg.Disable, false).Single() == threat &&
+            !f.AI.HaveSelectedCards(), "Use Impermanence on the live negate in either target order, " + threat.Name);
         f.Link(trap, 0, false);
-        f.Duel.CurrentChainInfo.Last().Targets.Add(chixiao);
-        if (!negateFirst) BaronneNegates(f, trap);
+        f.Duel.CurrentChainInfo.Last().Targets.Add(threat);
+        if (!negateFirst && (!lastFuel || reverse)) BaronneNegates(f, trap);
         else
         {
-            typeof(ClientCard).GetProperty("Disabled").SetValue(chixiao, 1, null);
+            typeof(ClientCard).GetProperty("Disabled").SetValue(threat, 1, null);
             f.End(false);
             f.Pay(trap, CardLocation.Grave);
         }
@@ -1384,7 +1394,7 @@ internal static class InvokedChecks
         NormalSummon(f, aleister);
         Check(f.AI.OnSelectEffectYn(aleister, C.Aleister * 16 + 1), "Attempt the Aleister search");
         f.Link(aleister, C.Aleister * 16 + 1, false);
-        if (!negateFirst)
+        if (!negateFirst && !lastFuel)
         {
             var taia = f.Enemy.Graveyard.Single(c => c.Id == 56495147);
             f.Enemy.Graveyard.Remove(taia);
@@ -1416,6 +1426,64 @@ internal static class InvokedChecks
     {
         OpenAgainstBoth(true, false, true);
         OpenAgainstBoth(true, true, true);
+    }
+
+    private static void LastChixiaoCost()
+    {
+        OpenAgainstBoth(false, false, false, true);
+        OpenAgainstBoth(false, true, false, true);
+    }
+
+    private static void LoneBaronne()
+    {
+        foreach (var mode in new[] { "spent", "backup", "live", "Iron Wall", "disabled Chixiao", "disabled" })
+        {
+            var f = ColumnTurn(2);
+            var baronne = f.Threat(C.Baronne, 2);
+            var trap = f.Hand(C.InfiniteImpermanence);
+            var aleister = f.Hand(C.Aleister);
+            if (mode == "spent")
+            {
+                var spell = f.Hand(C.Raigeki);
+                PlaceSpell(f, spell, 1, false);
+                f.Link(spell, 0, false);
+                BaronneNegates(f, spell);
+            }
+            if (mode == "disabled")
+            {
+                typeof(ClientCard).GetProperty("Disabled").SetValue(baronne, 1, null);
+                f.Threat(Chixiao, 3); // Legal trap target without a visible cost.
+            }
+            if (mode == "backup")
+            {
+                f.Hand(C.Invocation);
+                f.Enemy.Graveyard.Add(Fixture.OpponentCard(C.AshBlossomJoyousSpring, CardLocation.Grave));
+            }
+            if (mode == "Iron Wall" || mode == "disabled Chixiao")
+            {
+                var chixiao = f.Threat(Chixiao, 3);
+                f.Enemy.Graveyard.Add(Fixture.OpponentCard(20001443, CardLocation.Grave));
+                if (mode == "Iron Wall") f.Enemy.SpellZone[0] = Fixture.OpponentCard(30459350, CardLocation.SpellZone);
+                else typeof(ClientCard).GetProperty("Disabled").SetValue(chixiao, 1, null);
+            }
+            var action = f.Select(SwordsoulMenu(f, false));
+            if (mode == "spent" || mode == "disabled" || mode == "backup")
+            {
+                Check((action == aleister || mode == "backup" && action != null && action.Id == C.Invocation) &&
+                    !f.AI.HaveSelectedCards(), "Preserve Impermanence against Baronne, " + mode);
+                if (mode != "disabled") continue;
+                f.Duel.Turn += 2;
+                typeof(ClientCard).GetProperty("Disabled").SetValue(baronne, 0, null);
+                f.AI.OnNewTurn();
+                f.AI.OnNewPhase();
+                action = f.Select(SwordsoulMenu(f, true));
+            }
+            Check(action == trap, "Protect Aleister from the only live Baronne negate, " + mode);
+            PlaceSpell(f, trap, 2, false);
+            var targets = f.Enemy.GetFaceupMonsters().Where(c => !c.IsDisabled()).Reverse().ToArray();
+            Check(f.AI.OnSelectCard(targets, 1, 1, HintMsg.Disable, false).Single() == baronne &&
+                !f.AI.HaveSelectedCards(), "Target the live opposing Baronne, " + mode);
+        }
     }
 
     private static void BaronneWindows()
@@ -1938,7 +2006,7 @@ internal static class InvokedChecks
             EmergencyChoices, InvocationAfterInfinity, HintedColumns, PlacementScope, RequiredSet, NoColumn,
             BlockedSet, NoSafeReplacement, BlockedActivation, InterruptedColumn, ReplacementInvocation,
             DiabellzeSorath, DiabellzeMechaba, ProtectAleister, SaveImpermanence,
-            BaitBaronne, RaigekiFirst, BaronneWindows,
+            BaitBaronne, RaigekiFirst, BaronneWindows, LastChixiaoCost, LoneBaronne,
             DenyBaronneRevival, RevivalControls,
             PressureControls, SacredBeastOpening, DiabellzeDestroysSet,
             SpentChixiao, ClearDiabellze, BaronneControl,

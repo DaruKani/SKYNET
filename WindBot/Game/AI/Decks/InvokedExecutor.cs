@@ -401,24 +401,39 @@ namespace WindBot.Game.AI.Decks
                     _CardId.SkillDrain, _CardId.AntiSpellFragrance, 47355498)));
         }
 
-        private ClientCard ChixiaoThreat()
+        private bool CanProtectAleister()
         {
-            // Summoning Aleister closes the hand trap window. Spend it only
-            // for a live search and an opposing negate with a visible cost.
+            // Summoning Aleister closes the hand trap window. Recheck both
+            // offers on a fresh menu after Called by or Raigeki resolves.
             var menu = Duel.MainPhase;
             if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2 ||
                 Duel.CurrentChain.Count != 0 || AI.SelectingEffectYn || menu == null ||
                 _responding && ReferenceEquals(menu, _menu) || Card.Location != CardLocation.Hand ||
                 !menu.ActivableCards.Contains(Card) || Bot.GetFieldCount() != 0 ||
-                DefaultCheckWhetherSpellActivateWillBeNegated(Card)) return null;
-            if (_chixiaoUsed || CannotBanish() || Hand(CardId.Invocation) || !Searchable(CardId.Invocation) ||
-                !menu.SummonableCards.Any(c => c.Controller == 0 && c.Location == CardLocation.Hand &&
-                    c.Id == CardId.Aleister && !DefaultCheckWhetherCardIsNegated(c))) return null;
-            if (!Enemy.Graveyard.Any(c => c.HasSetcode(0x16b) || c.IsMonster() && c.HasRace(CardRace.Wyrm)))
-                return null;
+                DefaultCheckWhetherSpellActivateWillBeNegated(Card)) return false;
+            return !Hand(CardId.Invocation) && Searchable(CardId.Invocation) &&
+                menu.SummonableCards.Any(c => c.Controller == 0 && c.Location == CardLocation.Hand &&
+                    c.Id == CardId.Aleister && !DefaultCheckWhetherCardIsNegated(c));
+        }
+
+        private static bool CanTargetWithImpermanence(ClientCard card)
+        {
+            return !card.IsShouldNotBeTarget() && !card.IsShouldNotBeSpellTrapTarget() && !card.IsMonsterImmuneTrap();
+        }
+
+        private ClientCard ChixiaoThreat()
+        {
+            // A hand cost is possible, but prioritize Chixiao only with visible fuel.
+            if (_chixiaoUsed || CannotBanish() ||
+                !Enemy.Graveyard.Any(c => c.HasSetcode(0x16b) || c.IsMonster() && c.HasRace(CardRace.Wyrm))) return null;
             return Enemy.GetFaceupMonsters().FirstOrDefault(c => c.Id == CardId.Chixiao &&
-                !DefaultCheckWhetherCardIsNegated(c) && !c.IsShouldNotBeTarget() &&
-                !c.IsShouldNotBeSpellTrapTarget() && !c.IsMonsterImmuneTrap());
+                !DefaultCheckWhetherCardIsNegated(c) && CanTargetWithImpermanence(c));
+        }
+
+        private bool LiveBaronne(ClientCard card)
+        {
+            return card.Id == CardId.Baronne && !_baronneNegateUsed && !_spentBaronnes.Contains(card) &&
+                !DefaultCheckWhetherCardIsNegated(card);
         }
 
         private bool DenyBaronneRevival()
@@ -444,11 +459,10 @@ namespace WindBot.Game.AI.Decks
         {
             // Remove a revival target or draw Baronne's negate. Recheck the
             // hand trap window and Chixiao's remaining fuel on the next menu.
-            if (_baronneNegateUsed || GraveLocked() || ChixiaoThreat() == null ||
+            if (GraveLocked() || !CanProtectAleister() || ChixiaoThreat() == null ||
                 !Duel.MainPhase.ActivableCards.Any(c => c.Controller == 0 && c.Location == CardLocation.Hand &&
                     c.Id == CardId.InfiniteImpermanence && !c.IsDisabled() && OnPreActivate(c)) ||
-                !Enemy.GetFaceupMonsters().Any(c => c.Id == CardId.Baronne &&
-                    !_spentBaronnes.Contains(c) && !DefaultCheckWhetherCardIsNegated(c))) return false;
+                !Enemy.GetFaceupMonsters().Any(LiveBaronne)) return false;
             var target = Enemy.Graveyard.Where(c => c.IsMonster() && c.IsCode(CardId.MoYe, CardId.Taia))
                 .OrderByDescending(c => c.Id == CardId.MoYe).FirstOrDefault();
             if (target == null) return false;
@@ -458,7 +472,9 @@ namespace WindBot.Game.AI.Decks
 
         private bool ProtectAleister()
         {
-            var target = ChixiaoThreat();
+            if (!CanProtectAleister()) return false;
+            var target = ChixiaoThreat() ?? Enemy.GetFaceupMonsters().FirstOrDefault(c =>
+                LiveBaronne(c) && CanTargetWithImpermanence(c));
             if (target == null) return false;
             AI.SelectCard(target);
             return true;
