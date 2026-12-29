@@ -130,18 +130,32 @@ namespace WindBot.Game.AI.Decks
                 _summons++;
             if (card != null && card.Id == CardId.Morrian && (previousControler == 0 || currentControler == 0))
                 _morrianReset = previousLocation == (int)CardLocation.Grave && currentLocation == (int)CardLocation.SpellZone;
-            if (previousControler != 0 || currentControler != 0 || previousLocation != (int)CardLocation.Deck ||
-                currentLocation != (int)CardLocation.Hand)
+            if (previousControler != 0 || currentControler != 0 || currentLocation != (int)CardLocation.Hand)
                 return;
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
-            if (link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Witch))
+            if (link == null || link.ActivatePlayer != 0)
+                return;
+            if (previousLocation == (int)CardLocation.Deck && link.IsActivateCode(CardId.Witch))
                 _darkLocked = true;
+            // A hand shuffle can reassign card identities to existing slots.
+            // Record the exact target while it is moving, before that shuffle.
+            if (previousLocation == (int)CardLocation.Grave && link.IsActivateCode(CardId.Diabell)
+                && link.ActivateLocation == CardLocation.MonsterZone && !Duel.IsCurrentSolvingChainNegated()
+                && card != null && card.Id == CardId.Tales && link.Targets.Contains(card))
+                _queenTalesRecovery = link;
+        }
+
+        public override void OnChainEnd()
+        {
+            _queenTalesRecovery = null;
+            base.OnChainEnd();
         }
 
         public override void OnNewTurn()
         {
             base.OnNewTurn();
             Drop(false);
+            _queenTalesRecovery = null;
             _darkLocked = _spellPlayed = _witchTuner = _deceptionSpent = _fusionSpent = false;
             _normalSpent = _blackSummoned = _magicianSummoned = _vengeanceUsed = false;
             _summons = 0;
@@ -188,6 +202,7 @@ namespace WindBot.Game.AI.Decks
         private bool _normalSpent, _spellPlayed, _witchTuner, _deceptionSpent, _fusionSpent;
         private bool _blackSummoned, _magicianSummoned, _morrianReset, _vengeanceUsed;
         private ClientCard _spentOmni;
+        private ChainInfo _queenTalesRecovery;
         private bool _abyssSpent, _disPaterSpent, _quetzalcoatlSpent;
 
         private struct Body
@@ -1692,16 +1707,21 @@ namespace WindBot.Game.AI.Decks
                 && Bot.Hand.Any(c => c.Id == CardId.InfiniteImpermanence && !DefaultTrapWillBeNegated(c));
         }
 
+        private bool CanReachDragoon()
+        {
+            return !_darkLocked && !_magicianSummoned && !Used(CardId.Gaze)
+                && Bot.HasInExtra(CardId.Magician) && Bot.HasInExtra(CardId.Dragoon)
+                && (Backrow(CardId.Gaze) || Searchable(CardId.Gaze))
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Magician) && !DefaultCheckWhetherCardIdIsNegated(CardId.Gaze)
+                && !resolvedEffectIdList.Contains(_CardId.ArtifactLancea)
+                && !Enemy.HasInSpellZone(_CardId.ImperialIronWall, true, true);
+        }
+
         // Magician banishes Black Witch before searching Gaze. That gives
         // Dis Pater a card to return even when neither player has one yet.
         private bool BanishForGaze()
         {
-            return _spellPlayed && !_darkLocked && !_magicianSummoned && !Used(CardId.Gaze)
-                && Bot.HasInExtra(CardId.Magician) && Bot.HasInExtra(CardId.Dragoon)
-                && !Backrow(CardId.Gaze) && Searchable(CardId.Gaze)
-                && !DefaultCheckWhetherCardIdIsNegated(CardId.Magician) && !DefaultCheckWhetherCardIdIsNegated(CardId.Gaze)
-                && !resolvedEffectIdList.Contains(_CardId.ArtifactLancea)
-                && !Enemy.HasInSpellZone(_CardId.ImperialIronWall, true, true);
+            return _spellPlayed && !Backrow(CardId.Gaze) && CanReachDragoon();
         }
 
         // Imperm loses its from-hand window as soon as a starter is placed.
@@ -2215,6 +2235,34 @@ namespace WindBot.Game.AI.Decks
                 (Live(CardId.Gaze) || Bot.HasInSpellZone(CardId.Gaze)) && !Used(CardId.Magician);
         }
 
+        private bool RecoverWithWanted()
+        {
+            ChainInfo search = Duel.GetCurrentSolvingChainInfo();
+            if (_queenTalesRecovery == null || Duel.Player != 0 || search == null || search.ActivatePlayer != 0
+                || !search.IsActivateCode(CardId.AzaminaElzette)
+                || search.ActivateLocation != CardLocation.Grave || Duel.IsCurrentSolvingChainNegated()
+                || !Bot.Hand.Any(c => c.Id == CardId.Tales && !DefaultCheckWhetherBotWillBeBanished(c))
+                || Field(CardId.Diabell) || GraveLocked() || !CanReachDragoon() || Used(CardId.Magician)
+                || Backrow(CardId.Wanted) || Used(CardId.Wanted) || !Searchable(CardId.Wanted)
+                || Hand(CardId.BlackWitch) || _blackSummoned || Used(CardId.BlackWitch)
+                || !Bot.HasInDeck(CardId.BlackWitch) && !Grave(CardId.BlackWitch)
+                || DefaultCheckWhetherCardIdIsNegated(CardId.Wanted) || DefaultCheckWhetherCardIdIsNegated(CardId.BlackWitch)
+                || Backrow(CardId.Deception) || _deceptionSpent || !Bot.HasInDeck(CardId.Deception)
+                || Backrow(CardId.Hallowed) || !Bot.HasInDeck(CardId.Hallowed))
+                return false;
+
+            // Nibiru took Queen, but her recovery can still supply Black
+            // Witch's payment. A second Tales in hand cannot prove it resolved.
+            int recovery = Duel.CurrentChainInfo.IndexOf(_queenTalesRecovery) + 1;
+            if (recovery <= Duel.SolvingChainIndex || Duel.NegatedChainIndexList.Contains(recovery)
+                || !Bot.Graveyard.Contains(_queenTalesRecovery.RelatedCard))
+                return false;
+            for (int i = recovery + 1; i <= Duel.CurrentChainInfo.Count; ++i)
+                if (LiveNibiru(i))
+                    return true;
+            return false;
+        }
+
         protected override int[] SearchOrder(int source)
         {
             // A draw effect may resolve after the first command was chosen.
@@ -2253,7 +2301,7 @@ namespace WindBot.Game.AI.Decks
             {
                 if (_darkLocked)
                     return new[] { CardId.Spoils, CardId.Morrian, CardId.Vengeance };
-                if (MagicianRoute() && Field(CardId.Diabell) && !Backrow(CardId.Wanted) && !Hand(CardId.BlackWitch))
+                if (RecoverWithWanted() || MagicianRoute() && Field(CardId.Diabell) && !Backrow(CardId.Wanted) && !Hand(CardId.BlackWitch))
                     return new[] { CardId.Wanted, CardId.Deception, CardId.Morrian };
                 if (!Backrow(CardId.Deception) && !Backrow(CardId.Hallowed) && !(Field(CardId.Diabell) && MagicianRoute()))
                     return new[] { CardId.Deception, CardId.Wanted, CardId.Spoils };

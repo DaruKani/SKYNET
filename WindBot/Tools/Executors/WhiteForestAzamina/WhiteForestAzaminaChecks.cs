@@ -1013,7 +1013,7 @@ internal static class WhiteForestAzaminaChecks
         }
     }
 
-    private static void QueenOnFive(int fourth, int fifth, int reward)
+    private static void QueenOnFive(int fourth, int fifth, int reward, bool spendWanted = false)
     {
         Start();
         // Reserve the opener followed by the four searches from the stock list.
@@ -1021,6 +1021,20 @@ internal static class WhiteForestAzaminaChecks
             Silvy, Tales, AzaminaElzette, reward);
         var imperm = bot.Hand[1];
         var tales = bot.Hand[6];
+        if (spendWanted)
+        {
+            var wanted = bot.Hand.Single(c => c.Id == Wanted);
+            bot.Hand.Remove(wanted);
+            wanted.Location = CardLocation.SpellZone;
+            Chain(bot.SpellZone[0] = wanted, 0);
+            Chain(Card(AshBlossomJoyousSpring, CardLocation.Grave, 1), -AshBlossomJoyousSpring * 16);
+            duel.SolvingChainIndex = 2;
+            ai.OnChainSolved(2);
+            Finish(true);
+            bot.SpellZone[0] = null;
+            wanted.Location = CardLocation.Grave;
+            bot.Graveyard.Add(wanted);
+        }
         foreach (var paid in new[] { imperm, tales })
         {
             bot.Hand.Remove(paid);
@@ -1083,6 +1097,91 @@ internal static class WhiteForestAzaminaChecks
             Check(Select(HintMsg.ToGrave, 1, 1, offers).Single().Id == renewable && !ai.HaveSelectedCards(),
                 "pay the renewable card before committing the tuner");
         }
+    }
+
+    private static void RecoverAfterNibiru(int reward, int unavailable = 0, bool spendWanted = false, bool shuffle = false)
+    {
+        int fifth = reward == Witch ? AshBlossomJoyousSpring : CalledByTheGrave;
+        if (unavailable == Tales || unavailable == BlackWitch)
+            fifth = unavailable;
+        QueenOnFive(AshBlossomJoyousSpring, spendWanted ? Wanted : fifth, reward, spendWanted);
+        if (unavailable == Magician || unavailable == Dragoon)
+            bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == unavailable));
+        var tales = duel.CurrentChainInfo[1].Targets.Single();
+        if (unavailable == Tales)
+        {
+            // Losing the targeted copy to D.D. Crow leaves an unrelated Tales in hand.
+            Chain(Card(24508238, CardLocation.Grave, 1), 0);
+            duel.CurrentChainInfo.Last().Targets.Add(tales);
+            duel.SolvingChainIndex = 4;
+            bot.Graveyard.Remove(tales);
+            tales.Location = CardLocation.Removed;
+            bot.Banished.Add(tales);
+            ai.OnChainSolved(4);
+        }
+        duel.SolvingChainIndex = 3;
+        var queen = bot.MonsterZone[0];
+        queen.Location = CardLocation.Grave;
+        bot.Graveyard.Add(queen);
+        bot.MonsterZone[0] = Card(27204312, CardLocation.MonsterZone);
+        var nibiru = duel.CurrentChainInfo[2].RelatedCard;
+        nibiru.Location = CardLocation.MonsterZone;
+        duel.Fields[1].MonsterZone[0] = nibiru;
+        ai.OnChainSolved(3);
+        duel.SolvingChainIndex = 2;
+        if (bot.Graveyard.Remove(tales))
+        {
+            tales.Location = CardLocation.Hand;
+            bot.Hand.Add(tales);
+            ai.OnMove(tales, 0, (int)CardLocation.Grave, 0, (int)CardLocation.Hand);
+            if (shuffle)
+            {
+                // OnShuffleHand reuses the slots and assigns new IDs. The two native hands
+                // showed Tales in slots 2 and 1, away from the newly appended slot 4.
+                var previous = bot.Hand[reward == Witch ? 1 : 2];
+                tales.SetId(previous.RawId);
+                previous.SetId(Tales);
+                Check(tales.Id != Tales && bot.HasInHand(Tales), "the recovery survives a hand slot reassignment");
+            }
+        }
+        ai.OnChainSolved(2);
+        duel.SolvingChainIndex = 1;
+        var options = new List<ClientCard> { Card(Deception, CardLocation.Deck), Card(Morrian, CardLocation.Deck) };
+        if (unavailable != Wanted)
+            options.Add(Card(Wanted, CardLocation.Deck));
+        if (reward == Witch)
+            options.Reverse();
+        var search = Select(HintMsg.AddToHand, 1, 1, options.ToArray()).Single();
+        bool recover = unavailable == 0 && !spendWanted;
+        Check(search.Id == (recover ? Wanted : Deception),
+            "rebuild with WANTED after the fifth summon tribute only with a live route, unavailable "
+            + unavailable + ", WANTED already used " + spendWanted + ", shuffled " + shuffle);
+        Finish();
+        if (!recover)
+            return;
+
+        search.Location = CardLocation.Hand;
+        bot.Hand.Add(search);
+        Check(Accept(search, 0), "take the recovered WANTED search");
+        bot.Hand.Remove(search);
+        search.Location = CardLocation.SpellZone;
+        Chain(bot.SpellZone[0] = search, 0);
+        duel.SolvingChainIndex = 1;
+        var witch = Select(HintMsg.AddToHand, 1, 1, Card(Vengeance, CardLocation.Deck),
+            Card(BlackWitch, CardLocation.Deck)).Single();
+        Check(witch.Id == BlackWitch && bot.HasInHand(Tales), "keep the returned Tales through the WANTED search");
+        witch.Location = CardLocation.Hand;
+        bot.Hand.Add(witch);
+        Finish();
+        bot.SpellZone[0] = null;
+        search.Location = CardLocation.Grave;
+        bot.Graveyard.Add(search);
+        var main = Idle();
+        main.SpecialSummonableCards.Add(witch);
+        Check(ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.SpSummon, "summon Black Witch after Nibiru");
+        var payment = Select(HintMsg.ToGrave, 1, 1, bot.Hand.Where(c => c != witch).ToArray()).Single();
+        Check(payment.IsCode(AshBlossomJoyousSpring, Tales) && !ai.HaveSelectedCards(),
+            "pay with spare Ash or Tales and retain the other starter");
     }
 
     private static void GazeAfterNibiru()
@@ -1635,6 +1734,13 @@ internal static class WhiteForestAzaminaChecks
             FiliaSource();
             SimultaneousTriggers();
             QueenIntoNibiru();
+            RecoverAfterNibiru(Diabellze, shuffle: true);
+            RecoverAfterNibiru(Witch, shuffle: true);
+            RecoverAfterNibiru(Diabellze);
+            RecoverAfterNibiru(Witch);
+            foreach (int missing in new[] { Magician, Dragoon, BlackWitch, Tales, Wanted })
+                RecoverAfterNibiru(Diabellze, missing);
+            RecoverAfterNibiru(Diabellze, spendWanted: true);
             GazeAfterNibiru();
             SpoilsAfterNibiru();
             EarlyNibiru();
