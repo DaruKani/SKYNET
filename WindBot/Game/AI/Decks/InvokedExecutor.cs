@@ -70,6 +70,9 @@ namespace WindBot.Game.AI.Decks
         public InvokedExecutor(GameAI ai, Duel duel)
             : base(ai, duel)
         {
+            // Removing the revival target lets Baronne leave the field.
+            // Negating the activation with Ghost Belle would leave it in play.
+            Executors.Insert(0, new CardExecutor(ExecutorType.Activate, CardId.CalledByTheGrave, DenyBaronneRevival));
             AddExecutor(ExecutorType.Activate, CardId.HarpiesFeatherDuster, ClearLock);
             AddExecutor(ExecutorType.Activate, CardId.Baronne, BaronneEffect);
             AddExecutor(ExecutorType.Activate, CardId.Mechaba, MechabaEffect);
@@ -105,7 +108,6 @@ namespace WindBot.Game.AI.Decks
                 UseBody(CardId.Reminiscent, CardId.Baybarron));
             AddExecutor(ExecutorType.Activate, CardId.Sorath, () => Card.Location == CardLocation.Grave &&
                 LockedRecovery() && Field(CardId.Chorozo) && Grave(CardId.Baybarron));
-            AddExecutor(ExecutorType.Activate, CardId.CalledByTheGrave, DenyBaronneRevival);
             AddExecutor(ExecutorType.Activate, CardId.CalledByTheGrave, DenySwordsoulToken);
             AddExecutor(ExecutorType.Activate, CardId.CalledByTheGrave, PressureBaronne);
             AddExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, ProtectAleister);

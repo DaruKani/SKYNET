@@ -1659,6 +1659,47 @@ internal static class InvokedChecks
         }
     }
 
+    private static void RevivalResponses()
+    {
+        foreach (var mode in new[] { "in hand", "blocked", "Belle first", "Called by first" })
+        {
+            var f = ColumnTurn(2);
+            var belle = f.Hand(C.GhostBelleHauntedMansion);
+            var called = f.Hand(C.CalledByTheGrave);
+            if (mode != "in hand") PlaceSpell(f, called, 3, true);
+            var baronne = f.Threat(C.Baronne, 2);
+            var target = Fixture.OpponentCard(C.MoYe, CardLocation.Grave);
+            f.Enemy.Graveyard.Add(Fixture.OpponentCard(93490856, CardLocation.Grave));
+            f.Enemy.Graveyard.Add(target);
+            f.Duel.Turn++;
+            f.Duel.Player = 1;
+            f.Duel.Phase = DuelPhase.Draw;
+            f.AI.OnNewTurn();
+            f.AI.OnNewPhase();
+            if (mode == "blocked") ResolveImperm(f, 1, 1, true, "resolved");
+            f.Duel.Phase = DuelPhase.Standby;
+            f.AI.OnNewPhase();
+            f.Link(baronne, C.Baronne * 16 + 2, false);
+            f.Duel.CurrentChainInfo.Last().Targets.Add(target);
+            f.Duel.LastChainTargets.Add(target);
+            var offers = mode == "in hand" ? new[] { belle } : mode == "Belle first" ?
+                new[] { belle, called } : new[] { called, belle };
+            int choice = f.AI.OnSelectChain(offers, offers.Select(c => c == called ? 0 : c.Id * 16).ToArray(),
+                new bool[offers.Length]);
+            bool fallback = mode == "in hand" || mode == "blocked";
+            Check(choice >= 0 && offers[choice] == (fallback ? belle : called),
+                "Prefer a usable set Called by over Ghost Belle for Baronne's revival, " + mode);
+            if (!fallback)
+            {
+                called.Position = (int)CardPosition.FaceUpAttack;
+                f.AI.OnPosChange(called, (int)CardPosition.FaceDownDefence, called.Position);
+                Check(f.AI.OnSelectCard(f.Enemy.Graveyard.ToArray(), 1, 1, HintMsg.Remove, false).Single() == target,
+                    "Banish Baronne's exact target while saving Ghost Belle");
+            }
+            Check(!f.AI.HaveSelectedCards(), "Leave no queued revival target, " + mode);
+        }
+    }
+
     private static void SwordsoulToken()
     {
         // Stock-control 03 turn 5. The first Mo Ye returned to the GY as Synchro Material.
@@ -2165,7 +2206,7 @@ internal static class InvokedChecks
             BlockedSet, NoSafeReplacement, BlockedActivation, InterruptedColumn, ReplacementInvocation,
             DiabellzeSorath, DiabellzeMechaba, ProtectAleister, SaveImpermanence,
             BaitBaronne, RaigekiFirst, BaronneWindows, LastChixiaoCost, LoneBaronne, NecrovalleyCost,
-            DenyBaronneRevival, RevivalControls, SwordsoulToken,
+            DenyBaronneRevival, RevivalControls, SwordsoulToken, RevivalResponses,
             PressureControls, SacredBeastOpening, DiabellzeDestroysSet,
             SpentChixiao, ClearDiabellze, BaronneControl, SpentPair, SpentBaronne, PressureLimits,
             SearchLock, MeltdownChoice, DuplicateStarter, MeltdownDroll, NormalPriority, PaidReminiscent,
