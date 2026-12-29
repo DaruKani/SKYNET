@@ -1944,7 +1944,8 @@ namespace WindBot.Game.AI.Decks
         private bool PendingBackrowWipe()
         {
             return Duel.CurrentChainInfo.Where((link, index) => link.ActivatePlayer == 1
-                && link.IsActivateCode(_CardId.HarpiesFeatherDuster, _CardId.HeavyStorm)
+                && (link.IsActivateCode(_CardId.HarpiesFeatherDuster, _CardId.HeavyStorm, _CardId.DarkMagicAttack)
+                    || link.IsActivateCode(_CardId.LightningStorm) && link.HasAnnounce(Util.GetStringId(_CardId.LightningStorm, 1)))
                 && !Duel.NegatedChainIndexList.Contains(index + 1)).Any();
         }
 

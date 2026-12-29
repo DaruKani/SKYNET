@@ -1813,6 +1813,32 @@ internal static class WhiteForestChecks
         }
     }
 
+    private static void StormModes()
+    {
+        const int Storm = 14532163, DarkMagicAttack = 2314238;
+        foreach (int mode in new[] { 1, 0, -1, 2 })
+        {
+            Start(Diabell);
+            duel.Turn = 2;
+            duel.Player = 1;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            var woes = bot.SpellZone[0] = Card(Woes, CardLocation.SpellZone);
+            woes.Position = (int)CardPosition.FaceDownDefence;
+            var morrian = Card(Morrian, CardLocation.Grave);
+            bot.Graveyard.Add(morrian);
+            int spell = mode == 2 ? DarkMagicAttack : Storm;
+            if (spell == DarkMagicAttack)
+                duel.Fields[1].MonsterZone[0] = Card(46986414, CardLocation.MonsterZone, 1);
+            Chain(Card(spell, CardLocation.SpellZone, 1), -spell * 16);
+            if (mode == 0 || mode == 1)
+                duel.CurrentChainInfo[0].Announces.Add(Storm * 16 + mode);
+            Chain(bot.MonsterZone[0], 1);
+            Check(Accept(morrian, 1) == (mode <= 0), "wait only for a public back-row wipe, mode " + mode);
+            Check(Accept(woes, -Woes * 16) == (mode > 0), "use Woes only for the threatened zone, mode " + mode);
+        }
+    }
+
     private static void ResetMorrianAfterRemoval()
     {
         foreach (int spell in new[] { 18144506, 19613556, 60600126 })
@@ -2300,6 +2326,7 @@ internal static class WhiteForestChecks
             RecycleForWoes();
             ChoosePaymentBeforeWipe();
             ResetMorrianAfterRemoval();
+            StormModes();
             WaitForBaronneOnWipe();
             WoesUnderRemoval();
             SecondSilveraFromWoes();
