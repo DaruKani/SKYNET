@@ -1886,6 +1886,92 @@ internal static class GateGuardianChecks
         Choose(Action.Activate, 0, "The fresh Wall still owns a placement effect");
     }
 
+    // Mirrorjade chooses the banished monster during resolution. It gives
+    // Combined no targeting response, so protect the summon while Imperm is
+    // still available from hand. Only public Extra Deck counts are known.
+    private static void MirrorjadeOpening(string state, bool reverse)
+    {
+        const int mirrorjade = 44146295;
+        bool normal = state == "normal" || state == "locked" || state == "Chixiao";
+        if (normal) Start(2, Tank, Imperm);
+        else if (state == "no summon") Start(2, Wall, Imperm);
+        else Start(2, Sanga, Kazejin, Suijin, Wall, DarkGuardian, Imperm);
+        ClientCard ice = Opponent(mirrorjade, Zone.MonsterZone, 1);
+        ClientCard other = Opponent(state == "Qixing" ? Qixing : state == "Chixiao" ? Chixiao : Manju, Zone.MonsterZone);
+        if (state == "Chixiao") Opponent(MoYe, Zone.Grave);
+        if (state == "disabled") Update(ice, Query.Status, 1);
+        if (state == "locked") Opponent(30459350, Zone.SpellZone); // Imperial Iron Wall
+        else Opponent(0, Zone.SpellZone);
+        if (state != "empty Extra") Opponent(0, Zone.Extra);
+
+        bool previous = state == "previous" || state == "previous negated" || state == "expired";
+        if (previous || state == "used" || state == "negated" || state == "fresh copy" || state == "returned")
+        {
+            if (previous)
+            {
+                duel.Turn = 1;
+                duel.Player = 1;
+                ai.OnNewTurn();
+                ai.OnNewPhase();
+            }
+            ClientCard victim = Opponent(Warwolf, Zone.MonsterZone, 2);
+            ClientCard cost = Opponent(0, Zone.Extra, 1);
+            Link(ice, mirrorjade * 16);
+            cost.SetId(87746184); // Albion is revealed as it is paid.
+            Update(cost, Query.Type, cost.Data.Type);
+            Move(cost, Zone.Grave);
+            duel.SolvingChainIndex = 1;
+            if (state == "negated" || state == "previous negated")
+                duel.NegatedChainIndexList.Add(1);
+            else Move(victim, Zone.Removed);
+            Resolve();
+            if (state == "fresh copy" || state == "returned")
+            {
+                Move(ice, Zone.Grave);
+                ice = state == "returned" ? Move(ice, Zone.MonsterZone, 1) : Opponent(mirrorjade, Zone.MonsterZone, 1);
+            }
+            if (previous)
+            {
+                int stop = state == "expired" ? 4 : 2;
+                while (duel.Turn < stop)
+                {
+                    duel.Turn++;
+                    duel.Player = 1 - duel.Player;
+                    ai.OnNewTurn();
+                    ai.OnNewPhase();
+                }
+            }
+        }
+
+        Menu();
+        if (reverse) Activate(Hand(Imperm));
+        if (normal) duel.MainPhase.SummonableCards.Add(Hand(Tank));
+        else
+        {
+            Activate(Hand(Wall));
+            if (state != "no summon") Special(Hand(DarkGuardian), Extra(Combined));
+        }
+        if (!reverse) Activate(Hand(Imperm));
+        bool wait = state == "no summon" || state == "disabled" || state == "empty Extra"
+            || state == "locked" || state == "previous" || state == "used" || state == "negated";
+        if (!wait)
+        {
+            ClientCard target = state == "Qixing" || state == "Chixiao" ? other : ice;
+            HandImperm(target, reverse ? new[] { ice, other } : new[] { other, ice });
+            Menu();
+            if (normal) duel.MainPhase.SummonableCards.Add(Hand(Tank));
+            else
+            {
+                Activate(Hand(Wall));
+                Special(Hand(DarkGuardian), Extra(Combined));
+            }
+        }
+        if (normal) Choose(Action.Summon, 0, "Take the normal summon after checking Mirrorjade (" + state + ")");
+        else if (state == "no summon")
+            Choose(Action.Activate, reverse ? 1 : 0, "Hold Impermanence with only Wall offered");
+        else Choose(Action.SpSummon, 1, "Make Combined after checking the actual Mirrorjade instance (" + state + ")");
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -2037,6 +2123,12 @@ internal static class GateGuardianChecks
             {
                 WallExposure(state, false);
                 WallExposure(state, true);
+            }
+            foreach (string state in new[] { "disabled", "empty Extra", "locked", "no summon", "used", "negated",
+                "previous", "fresh", "normal", "fresh copy", "returned", "previous negated", "expired", "Qixing", "Chixiao" })
+            {
+                MirrorjadeOpening(state, false);
+                MirrorjadeOpening(state, true);
             }
             Console.WriteLine("Passed {0} GateGuardian checks.", checks);
             return 0;

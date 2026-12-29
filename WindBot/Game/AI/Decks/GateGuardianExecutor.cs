@@ -55,6 +55,7 @@ namespace WindBot.Game.AI.Decks
             public const int MoYe = 20001443; // Swordsoul of Mo Ye
             public const int Baxia = 83755611; // Baxia, Brightness of the Yang Zing
             public const int GravityBind = 85742772; // Gravity Bind
+            public const int Mirrorjade = 44146295; // Mirrorjade the Iceblade Dragon
         }
 
         private static readonly int[] Pieces = { CardId.Kazejin, CardId.Suijin, CardId.Sanga };
@@ -69,6 +70,8 @@ namespace WindBot.Game.AI.Decks
         private bool _qixingMonsterUsed;
         private bool _qixingSpellUsed;
         private bool _chixiaoUsed;
+        private ClientCard _spentMirrorjade;
+        private int _mirrorjadeSpentThrough;
 
         public GateGuardianExecutor(GameAI ai, Duel duel) : base(ai, duel)
         {
@@ -172,6 +175,14 @@ namespace WindBot.Game.AI.Decks
             base.OnChainSolved(chainIndex);
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
             if (link == null || link.ActivatePlayer != 1 || link.ActivateLocation != CardLocation.MonsterZone) return;
+            // Only the same face-up Mirrorjade is locked out. Negating the
+            // banish spends its turn use but prevents the next-turn restriction.
+            if (link.IsActivateCode(CardId.Mirrorjade) && link.ActivateDescription == Util.GetStringId(CardId.Mirrorjade, 0)
+                && link.RelatedCard.Location == CardLocation.MonsterZone && link.RelatedCard.IsFaceup())
+            {
+                _spentMirrorjade = link.RelatedCard;
+                _mirrorjadeSpentThrough = Duel.Turn + (Duel.IsCurrentSolvingChainNegated() ? 0 : 1);
+            }
             // Chixiao's search and negate share a single use.
             if (link.IsActivateCode(CardId.Chixiao)) _chixiaoUsed = true;
             // The two banishes have separate limits. Each is spent even if
@@ -191,6 +202,7 @@ namespace WindBot.Game.AI.Decks
             _qixingMonsterUsed = false;
             _qixingSpellUsed = false;
             _chixiaoUsed = false;
+            if (Duel.Turn > _mirrorjadeSpentThrough || Duel.Turn == 1) _spentMirrorjade = null;
             base.OnNewTurn();
         }
 
@@ -210,6 +222,8 @@ namespace WindBot.Game.AI.Decks
             int currentControler, int currentLocation)
         {
             _procedure = 0;
+            if (card == _spentMirrorjade && previousLocation == (int)CardLocation.MonsterZone
+                && currentLocation != (int)CardLocation.MonsterZone) _spentMirrorjade = null;
             base.OnMove(card, previousControler, previousLocation, currentControler, currentLocation);
         }
 
@@ -458,6 +472,12 @@ namespace WindBot.Game.AI.Decks
                 && !Enemy.HasInSpellZone(CardId.Necrovalley, true, true)
                 && Enemy.Graveyard.Any(c => c.HasSetcode(0x16b) || c.IsMonster() && c.HasRace(CardRace.Wyrm)))
                 target = targets.FirstOrDefault(c => c.IsCode(CardId.Chixiao));
+            // Mirrorjade banishes without targeting. Use the empty-field
+            // window while it cannot choose our monster. A nonempty opposing
+            // Extra Deck leaves the Fusion cost possible but unconfirmed.
+            if (target == null && (special || NormalStarterOffered()) && Enemy.ExtraDeck.Count > 0
+                && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Extra))
+                target = targets.FirstOrDefault(c => c.IsCode(CardId.Mirrorjade) && c != _spentMirrorjade);
             if (target == null) return false;
             AI.SelectCard(target);
             return true;
