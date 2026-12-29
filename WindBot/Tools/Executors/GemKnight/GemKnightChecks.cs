@@ -1940,6 +1940,84 @@ internal static class GemKnightChecks
         }
     }
 
+    private static void LowLifeDispersion(int opponent, int target, string state)
+    {
+        var f = new Fixture();
+        f.GoSecond(opponent);
+        f.Bot.LifePoints = 1000;
+        var nep = f.Add(C.Nepyrim, CardLocation.MonsterZone, 1);
+        var spare = f.Hand(state == "duplicate" ? C.Nepyrim : C.Lazuli);
+        var light = f.Hand(state == "extra normal" ? C.Crystal : C.EffectVeiler);
+        f.Hand(C.AshBlossomJoyousSpring);
+        f.Hand(C.InfiniteImpermanence);
+        f.Hand(C.InfiniteImpermanence);
+        f.Duel.LastSummonPlayer = 0;
+        f.AI.OnSummoning();
+        f.Link(nep, C.Nepyrim * 16, true);
+        var held = f.Hand(C.Dispersion);
+        f.End(false);
+        f.Link(Card(94145021, CardLocation.Hand, 1), 94145021 * 16, true);
+        f.End(false);
+        var menu = Activate(nep, C.Nepyrim * 16 + 1);
+        Fixture.Offer(menu, held, C.Dispersion * 16);
+        menu.CanBattlePhase = true;
+        Check(f.Select(menu) == held, "At 1000 LP fuse from hand and field under Droll, " + state);
+        f.Pay(held, CardLocation.SpellZone);
+        f.Bot.SpellZone[held.Sequence = 1] = held;
+        f.Link(held, C.Dispersion * 16, true);
+        bool removed = state == "lost material";
+        if (removed || state == "lost spell")
+        {
+            // Raigeki Break can remove a material or the resolving Normal
+            // Spell. Only the former changes the legal Fusion choices.
+            f.Link(Card(4178474, CardLocation.SpellZone, 1), 0, true);
+            f.Pay(removed ? nep : held, CardLocation.Grave);
+            f.AI.OnChainSolved(2);
+            f.Duel.SolvingChainIndex = 1;
+        }
+        var source = f.Duel.GetCurrentSolvingChainInfo();
+        Check(source.IsActivateCode(C.Dispersion) && source.ActivateLocation == CardLocation.SpellZone,
+            "Resolve the original Dispersion link from the Spell Zone");
+        var offers = new[] { f.Extra(C.Seraphinite) }.ToList();
+        if (!removed)
+        {
+            offers.Add(f.Extra(C.Rose));
+            if (spare.Id == C.Lazuli) offers.Add(f.Extra(C.Zirconia));
+        }
+        if (state == "reverse") offers.Reverse();
+        Check(f.AI.OnSelectCard(offers, 1, 1, HintMsg.SpSummon, false).Single() == f.Extra(target),
+            "Choose " + f.Extra(target).Name + " against " + f.Enemy.MonsterZone[0].Name + ", " + state);
+        if (state == "extra normal" || state == "small") return;
+        var options = state == "duplicate" ? new[] { spare, nep } :
+            new[] { removed ? light : target == C.Rose ? spare : nep };
+        var first = f.AI.OnSelectCard(options, 1, 1, HintMsg.FusionMaterial, false).Single();
+        var partner = removed ? light : nep;
+        var other = first == spare ? partner : spare;
+        var second = f.AI.OnSelectCard(new[] { other }, 1, 1, HintMsg.FusionMaterial, false).Single();
+        Check(first != second && new[] { first, second }.Contains(partner) && new[] { first, second }.Contains(spare) &&
+            f.Bot.LifePoints == 1000 && !f.AI.HaveSelectedCards(),
+            "Use the two remaining offered instances with no LP payment or stale selection");
+    }
+
+    private static void LowLifeLady()
+    {
+        foreach (string state in new[] { "live", "reverse", "duplicate", "lost spell" })
+            LowLifeDispersion(46986414, C.Rose, state);
+    }
+
+    private static void LowLifeZirconia()
+    {
+        foreach (string state in new[] { "live", "reverse", "lost spell" })
+            LowLifeDispersion(65957473, C.Zirconia, state);
+    }
+
+    private static void LowLifeSeraphinite()
+    {
+        LowLifeDispersion(69247929, C.Seraphinite, "small");
+        LowLifeDispersion(46986414, C.Seraphinite, "extra normal");
+        LowLifeDispersion(65957473, C.Seraphinite, "lost material");
+    }
+
     public static void Main(string[] args)
     {
         Config.Load(new string[0]);
@@ -1952,6 +2030,7 @@ internal static class GemKnightChecks
             ArmadilloThroughDroll, ZirconiaNormal, ZirconiaLink, ZirconiaFusion, StrandedPhantom, TestCrystal,
             HoldBeforeBattle, HoldAfterBattle, LiveDispersion, DispersionFinish,
             SprindThroughDroll, CrystalPairGuards, QuartzAfterAsh,
+            LowLifeLady, LowLifeZirconia, LowLifeSeraphinite,
             PhantomCost, DrollLock, PaidHollow, DispersionMode, BrilliantFirst, HollowNegate,
             SprindBounce, LittleKnight, RoseStart, QuartzResolution, PhantomResolution,
             TractWithLurrie, EngraverWithLurrie, ZoneAnnouncements, SeraphiniteNormal,

@@ -1919,6 +1919,24 @@ namespace WindBot.Game.AI.Decks
             return Ready() && (!PreservePhantomPair() || DispersionFinisher() != 0);
         }
 
+        // Without LP for Phantom, Dispersion can fuse the same pair directly.
+        // Keep Seraphinite if she wins the battle or has another normal to use.
+        private ClientCard DispersionBattleTarget(IList<ClientCard> cards)
+        {
+            var link = Duel.GetCurrentSolvingChainInfo();
+            if (link == null || link.ActivatePlayer != 0 || !link.IsActivateCode(CardId.Dispersion) ||
+                link.ActivateLocation != CardLocation.SpellZone ||
+                Bot.LifePoints > 1000 || DefaultCheckWhetherBotCanSearch() || Grave(CardId.Fusion) ||
+                Bot.GetMonsterCount() != 1 || !Field(CardId.Nepyrim) || !Hand(CardId.Lazuli) && !Hand(CardId.Nepyrim) ||
+                Bot.Hand.Count(c => GemMonster(c.Id) || c.IsCode(CardId.Crystal, CardId.Lurrie, Crimson)) != 1) return null;
+            int wall = BattleWall();
+            if (Bot.ExtraDeck.Any(c => c.Id == CardId.Seraphinite && c.Data != null && c.Data.Attack > wall) ||
+                Bot.GetFaceupMonsters().Any(c => c.IsAttack() && !c.Attacked && c.GetAttackPower() > wall)) return null;
+            var offered = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Extra).ToList();
+            int body = PhantomBattleFusion(wall, offered.Any(c => c.Id == CardId.Rose), Hand(CardId.Lazuli));
+            return body == 0 ? null : offered.FirstOrDefault(c => c.Id == body);
+        }
+
         private bool PreserveAttackBoard()
         {
             if (Duel.Turn <= 1 || Duel.Phase != DuelPhase.Main1 || Duel.MainPhase == null ||
@@ -2033,6 +2051,11 @@ namespace WindBot.Game.AI.Decks
             }
             var planned = Intended(source, cards, min, max, hint);
             if (planned != null) return planned;
+            if (source == CardId.Dispersion && hint == HintMsg.SpSummon && min == 1 && max == 1)
+            {
+                var target = DispersionBattleTarget(cards);
+                if (target != null) return new[] { target };
+            }
             // Tract chooses the discard after the search. If the opening
             // plan expired, use the actual newly added Lurrie and the
             // offered hand to check that Crimson has no Engraver left to
