@@ -939,6 +939,181 @@ internal static class TachyonChecks
         }
     }
 
+    private static void SelectLubellion(ClientCard baldrake, ClientCard lubellion, bool reverse, string label)
+    {
+        Link(baldrake, 0, false);
+        var offered = bot.Graveyard.Where(c => c.IsMonster()).ToList();
+        if (reverse) offered.Reverse();
+        Check(ai.OnSelectCard(offered, 1, 1, HintMsg.Remove, false).Single() == lubellion
+            && !ai.HaveSelectedCards(), label + "Baldrake targets Lubellion");
+        Target(lubellion);
+    }
+
+    private static void Summoned(ClientCard card, int slot)
+    {
+        Move(card, CardLocation.MonsterZone, slot);
+        card.IsSpecialSummoned = true;
+        duel.LastSummonedCards.Clear();
+        duel.LastSummonedCards.Add(card);
+        duel.LastSummonPlayer = 0;
+        ai.OnSpSummoned();
+    }
+
+    // Follow-up snapshots for openings.json entries 6 and 7. Seven normally
+    // finds the second Primal at End Phase. Only play a hand Bystial there
+    // when it is already known, never predict the Regained draw.
+    private static void SeyfertFollowUp(int opening, int zones, bool protect, bool haveBaldrake = true)
+    {
+        bool neo = opening == 6;
+        string label = "Opening " + opening + (!neo && haveBaldrake ? " (later Baldrake stress case)" : "")
+            + ", free zones " + zones
+            + (!haveBaldrake ? ", no Baldrake - " : protect ? ", live counter - " : ", spent counters - ");
+        var known = new List<int> { Regained, Magnamhut, Lubellion, Primal, Destruction, Counter, Counter };
+        if (haveBaldrake) known.Add(Baldrake);
+        if (!neo) known.Add(Primal);
+        Start(2, known.ToArray());
+        duel.Player = 1;
+        var regained = bot.Hand[0];
+        var mag = bot.Hand[1];
+        var lubellion = bot.Hand[2];
+        var primal = bot.Hand[3];
+        var destruction = bot.Hand[4];
+        var counter = bot.Hand[5];
+        var baldrake = bot.Hand.SingleOrDefault(c => c.Id == Baldrake);
+        Move(regained, CardLocation.SpellZone);
+        if (protect)
+        {
+            Move(destruction, CardLocation.SpellZone, 1);
+            destruction.Position = (int)CardPosition.FaceDownDefence;
+            if (neo)
+            {
+                Move(counter, CardLocation.SpellZone, 2);
+                counter.Position = (int)CardPosition.FaceDownDefence;
+            }
+        }
+        else
+        {
+            // Both counters and Destruction's recovery have already been spent.
+            Move(destruction, CardLocation.Grave);
+            Move(counter, CardLocation.Grave);
+            Move(bot.Hand.Single(c => c.Id == Counter), CardLocation.Grave);
+        }
+        Move(mag, CardLocation.Grave);
+        Move(lubellion, CardLocation.Grave);
+        Move(primal, CardLocation.MonsterZone, 1);
+        Move(bot.ExtraDeck.First(c => c.Id == (neo ? Neo : Tachyon)), CardLocation.MonsterZone);
+        if (neo)
+        {
+            Move(bot.ExtraDeck.First(c => c.Id == Draglubion), CardLocation.MonsterZone, 2);
+            Move(bot.ExtraDeck.First(c => c.Id == Satellite), CardLocation.Grave);
+        }
+        else
+        {
+            var gift = bot.Hand.Single(c => c.Id == Primal);
+            duel.RemoveCard(CardLocation.Hand, gift, 0, gift.Sequence);
+            duel.AddCard(CardLocation.MonsterZone, gift, 1, 1, (int)CardPosition.FaceUpAttack, Primal);
+            bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == Satellite));
+            bot.MonsterZone[0].RawOverlays.Add(Satellite);
+        }
+        // Extra bodies constrain the main zones only in the stress cases.
+        if (!neo && zones < 3) Move(bot.ExtraDeck.First(c => c.Id == Draglubion), CardLocation.MonsterZone, 2);
+        if (zones == 1) Move(bot.ExtraDeck.First(c => c.Id == Harbinger), CardLocation.MonsterZone, 3);
+
+        // Assume an earlier Main Phase recycle drew a card, enabling Droll.
+        // The Draw Phase Primal search alone does not give that window.
+        ResolveDroll();
+        OpposingSummon();
+        Check(ai.OnSelectEffectYn(regained, -1), label + "revive under Droll");
+        Link(regained, Regained * 16 + 1, false);
+        duel.LastSummonPlayer = -1;
+        Check(ai.OnSelectCard(new[] { mag }, 1, 1, HintMsg.SpSummon, false).Single() == mag,
+            label + "Regained targets Magnamhut");
+        Target(mag);
+        if (haveBaldrake)
+        {
+            Check(OfferBaldrake() == (zones == 1 ? -1 : 0) && !ai.HaveSelectedCards(),
+                label + (zones == 1 ? "reserve the last zone" : "chain Baldrake"));
+            if (zones > 1) SelectLubellion(baldrake, lubellion, !neo, label);
+            var called = Make(Called, CardLocation.SpellZone, 1);
+            duel.Fields[1].SpellZone[0] = called;
+            Link(called, 0, false);
+            Target(mag);
+            int removal = duel.CurrentChain.Count;
+            if (protect)
+            {
+                Check(ai.OnSelectChain(new[] { counter }, new[] { 0 }, new[] { false }) == 0,
+                    label + (neo ? "use set Transmigration against Called" : "use Transmigration from hand against Called"));
+                if (!neo) Move(counter, CardLocation.SpellZone, 2);
+                counter.Position = (int)CardPosition.FaceUpAttack;
+                Link(counter, 0, true);
+                duel.SolvingChainIndex = removal + 1;
+                duel.NegatedChainIndexList.Add(removal);
+                ai.OnChainSolved(removal + 1);
+            }
+            duel.SolvingChainIndex = removal;
+            if (!protect) Move(mag, CardLocation.Removed);
+            ai.OnChainSolved(removal);
+            duel.Fields[1].SpellZone[0] = null;
+            if (zones > 1)
+            {
+                duel.SolvingChainIndex = 2;
+                Move(lubellion, CardLocation.Removed);
+                Summoned(baldrake, 4);
+                ai.OnChainSolved(2);
+            }
+        }
+        duel.SolvingChainIndex = 1;
+        if (mag.Location == CardLocation.Grave) Summoned(mag, haveBaldrake && zones > 1 ? 3 : 4);
+        EndLink();
+        if (protect && haveBaldrake) Move(counter, CardLocation.Grave);
+        if (!haveBaldrake || protect)
+        {
+            Check(ai.OnSelectEffectYn(mag, -1) == (!haveBaldrake || zones == 1),
+                label + "only a remaining main-deck Dragon enables GY recovery under Droll");
+            return;
+        }
+        if (zones == 1)
+        {
+            Check(OfferBaldrake() == 0, label + "Called freed the reservation for a fresh chain");
+            SelectLubellion(baldrake, lubellion, !neo, label);
+            duel.SolvingChainIndex = 1;
+            Move(lubellion, CardLocation.Removed);
+            Summoned(baldrake, 4);
+            EndLink();
+        }
+        // The failed revival has been used. Only Baldrake gets a prompt on
+        // the next opposing Xyz summon and pays before targeting that Xyz.
+        var threat = Make(Tachyon, CardLocation.MonsterZone, 1);
+        threat.Sequence = 2;
+        threat.IsSpecialSummoned = true;
+        duel.Fields[1].MonsterZone[2] = threat;
+        duel.LastSummonedCards.Clear();
+        duel.LastSummonedCards.Add(threat);
+        duel.LastSummonPlayer = 1;
+        ai.OnSpSummoned();
+        Check(mag.Location == CardLocation.Removed && lubellion.Location == CardLocation.Removed
+            && bot.MonsterZone[4] == baldrake && ai.OnSelectEffectYn(baldrake, Baldrake * 16 + 1),
+            label + "Baldrake answers the next Xyz despite losing Magnamhut");
+        Link(baldrake, Baldrake * 16 + 1, false);
+        var costs = bot.GetFaceupMonsters().Where(c => c != baldrake).ToList();
+        Check(ai.OnSelectCard(costs, 1, 1, HintMsg.Release, false).Single() == primal
+            && !ai.HaveSelectedCards(), label + "release Primal and preserve the Tachyon Xyz");
+        Move(primal, CardLocation.Grave);
+        Target(threat);
+        bool negated = zones == 1;
+        if (!negated)
+        {
+            duel.SolvingChainIndex = 1;
+            duel.RemoveCard(CardLocation.MonsterZone, threat, 1, threat.Sequence);
+            duel.AddCard(CardLocation.Removed, threat, 1, 0, (int)CardPosition.FaceUpAttack, threat.Id);
+            ai.OnMove(threat, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Removed);
+        }
+        EndLink(negated);
+        Check(primal.Location == CardLocation.Grave && !ai.HaveSelectedCards()
+            && threat.Location == (negated ? CardLocation.MonsterZone : CardLocation.Removed),
+            label + (negated ? "a negated removal still spends the tribute" : "the tribute stays spent after removal"));
+    }
+
     private static void SeventhPayment(int[] opening, bool planned, bool reverse, params int[] allowed)
     {
         // Account for the three known recruits before offering Seventh.
@@ -1503,6 +1678,16 @@ internal static class TachyonChecks
         RegainedAfterDroll();
         MagnamhutAfterDroll();
         RegainedAfterEarlierTrigger();
+        SeyfertFollowUp(6, 2, false);
+        SeyfertFollowUp(6, 1, false);
+        SeyfertFollowUp(6, 2, true);
+        SeyfertFollowUp(6, 1, true);
+        SeyfertFollowUp(7, 3, true, false);
+        SeyfertFollowUp(7, 3, false);
+        SeyfertFollowUp(7, 2, false);
+        SeyfertFollowUp(7, 1, false);
+        SeyfertFollowUp(7, 2, true);
+        SeyfertFollowUp(7, 1, true);
         InterruptedMenu();
         CloudResources();
         CloudBridge();
