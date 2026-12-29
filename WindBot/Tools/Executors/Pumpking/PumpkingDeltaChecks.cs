@@ -1600,6 +1600,87 @@ internal static class PumpkingDeltaChecks
             : "Skip Galaxy Soldier but still answer the earlier Kitkallos");
     }
 
+    private enum LegionWindow
+    {
+        Revival, Mandate, Typhoon, Announced, Draw, Negated, Valley, Belle
+    }
+
+    // S_271366984 prompts 313-315. Fonix must remain related to its
+    // graveyard trigger to return, even after Mandate and MST chain above it.
+    private static void LegionAgainstFonix(LegionWindow window)
+    {
+        const int fonix = 85315450, krosea = 16922142, mst = 5318639;
+        Start();
+        duel.Player = 1;
+        duel.Turn = 4;
+        bot.LifePoints = 1800;
+        enemy.LifePoints = 5300;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        var legion = Put(Legion, M);
+        legion.RawOverlays.AddRange(new[] { Army, Great });
+        var call = Put(Call, S, 1);
+        var swen = Put(80538047, M, 1, 1);
+        var meghala = Put(27755794, M, 2, 1);
+        var field = Put(krosea, M, 3, 1);
+        var mandate = Put(53813120, S, 2, 1);
+        var typhoon = Put(mst, G, 0, 1);
+        var grave = Put(krosea, G, 0, 1);
+        var source = Put(fonix, G, 0, 1);
+        var copy = window == LegionWindow.Mandate ? Put(fonix, G, 0, 1) : null;
+        if (window == LegionWindow.Valley)
+            Put(Necrovalley, S, 5, 1);
+        if (window == LegionWindow.Draw)
+            AddLink(Put(3717252, G, 0, 1), 1); // Shaddoll Beast draws even if moved
+        else
+            AddLink(source, 2);
+        if (window == LegionWindow.Negated)
+            duel.NegatedChainIndexList.Add(1);
+        if (window == LegionWindow.Announced)
+        {
+            AddLink(Put(Call, S, 0, 1), description: 0);
+            duel.CurrentChainInfo.Last().Targets.Add(grave);
+            duel.ChainTargets.Add(grave);
+        }
+        if (window == LegionWindow.Mandate || window == LegionWindow.Typhoon)
+        {
+            AddLink(mandate);
+            foreach (var spell in new[] { typhoon, Put(67115133, G, 0, 1), Put(20508881, G, 0, 1) })
+            {
+                duel.CurrentChainInfo.Last().Targets.Add(spell);
+                duel.ChainTargets.Add(spell);
+            }
+        }
+        if (window == LegionWindow.Belle)
+            AddLink(Put(CardId.GhostBelle, G));
+        if (window == LegionWindow.Typhoon || window == LegionWindow.Belle)
+        {
+            AddLink(Put(mst, S, 1, 1), description: 0);
+            duel.CurrentChainInfo.Last().Targets.Add(call);
+            duel.ChainTargets.Add(call);
+        }
+        int answer = ai.OnSelectChain(new[] { legion }, new[] { Legion * 16 + 1 }, new[] { false }, 0);
+        if (window == LegionWindow.Draw || window == LegionWindow.Negated
+            || window == LegionWindow.Valley || window == LegionWindow.Belle)
+        {
+            Check(answer == -1, "preserve Legion when attaching cannot stop the graveyard effect: " + window);
+            return;
+        }
+        Check(answer == 0, "activate Legion to intercept the pending revival: " + window);
+        AddLink(legion, 1);
+        var cost = Select(HintMsg.RemoveXyz, 2, 2, C(Great, CardLocation.Overlay), C(Army, CardLocation.Overlay));
+        legion.RawOverlays.Clear();
+        foreach (var card in cost)
+            Move(card, G);
+        // GameBehavior automatically cancels the optional field-only prompt (575).
+        var options = new[] { copy, field, grave, swen, meghala, source }.Where(c => c != null).ToArray();
+        if (window == LegionWindow.Typhoon)
+            Array.Reverse(options);
+        var target = Select(HintMsg.XyzMaterial, 1, 1, options).Single();
+        Check(target == (window == LegionWindow.Announced ? grave : source),
+            "attach the announced graveyard target or the exact reviving Fonix: " + window);
+    }
+
     private static void MirrorTargets(bool sendFirst)
     {
         Start();
@@ -2341,6 +2422,8 @@ internal static class PumpkingDeltaChecks
         MirrorTargets(false);
         MirrorTargets(true);
         StareBeforePendingSend();
+        foreach (LegionWindow window in Enum.GetValues(typeof(LegionWindow)))
+            LegionAgainstFonix(window);
         foreach (ImpermanenceWindow window in Enum.GetValues(typeof(ImpermanenceWindow)))
             ImpermanenceUnderTrigger(window);
         ImpermanenceUnderSoldier(3, false);

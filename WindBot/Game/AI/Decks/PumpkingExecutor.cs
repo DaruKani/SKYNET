@@ -6596,6 +6596,33 @@ namespace WindBot.Game.AI.Decks
                 .FirstOrDefault();
         }
 
+        private ClientCard GetUndyingSelfRevivalTarget()
+        {
+            // Fonix must remain related to its GY effect to summon itself.
+            // The same copy is still vulnerable beneath later chain links.
+            const int fonix = 85315450;
+            if (Duel.SolvingChainIndex != 0 || Bot.HasInSpellZone((int)Floodgate.Necrovalley, true, true)
+                || Enemy.HasInSpellZone((int)Floodgate.Necrovalley, true, true))
+                return null;
+            var links = Duel.CurrentChainInfo;
+            for (int i = links.Count - 1; i >= 0; --i)
+            {
+                var link = links[i];
+                var source = link.RelatedCard;
+                if (link.ActivatePlayer != 1 || link.ActivateLocation != Grave || !link.IsActivateCode(fonix)
+                    || link.ActivateDescription != Util.GetStringId(fonix, 2) || Duel.NegatedChainIndexList.Contains(i + 1)
+                    || !IsOpponentChainWorthNegating(source) || source.Location != Grave
+                    || !Enemy.Graveyard.Contains(source) || DefaultCheckWhetherCardIsNegated(source))
+                    continue;
+                if (i + 1 < links.Count && links[i + 1].ActivatePlayer == 0
+                    && links[i + 1].IsActivateCode(Belle, Varudras, CardId.DominusImpulse)
+                    && !Duel.NegatedChainIndexList.Contains(i + 2))
+                    continue;
+                return source;
+            }
+            return null;
+        }
+
         private ClientCard GetUndyingReactiveTarget()
         {
             if (Duel.Player != 1
@@ -6639,6 +6666,9 @@ namespace WindBot.Game.AI.Decks
                         return reviveTarget;
                 }
 
+                ClientCard selfRevival = GetUndyingSelfRevivalTarget();
+                if (selfRevival != null)
+                    return selfRevival;
 
                 if (last.Controller == 1
                     && last.Location == CardLocation.Grave
