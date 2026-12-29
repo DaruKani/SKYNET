@@ -1474,6 +1474,100 @@ internal static class InvokedChecks
         }
     }
 
+    private static Fixture BaronneStandby()
+    {
+        // Stock-control 03 after Baronne negated Impermanence and Chixiao stopped Aleister.
+        var f = SwordsoulHand();
+        f.Pay(f.Bot.Hand.Single(c => c.Id == C.InfiniteImpermanence), CardLocation.Grave);
+        var aleister = f.Bot.Hand.Single(c => c.Id == C.Aleister);
+        f.Bot.Hand.Remove(aleister);
+        aleister.Location = CardLocation.MonsterZone;
+        aleister.Position = (int)CardPosition.FaceUpAttack;
+        f.Bot.MonsterZone[0] = aleister;
+        int slot = 0;
+        foreach (var spell in f.Bot.Hand.ToArray()) PlaceSpell(f, spell, slot++, true);
+        var taia = f.Enemy.Graveyard.Single(c => c.Id == 56495147);
+        f.Enemy.Graveyard.Remove(taia);
+        taia.Location = CardLocation.Removed;
+        f.Enemy.Banished.Add(taia);
+        f.Duel.Turn++;
+        f.Duel.Player = 1;
+        f.Duel.Phase = DuelPhase.Standby;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        return f;
+    }
+
+    private static void DenyBaronneRevival()
+    {
+        foreach (bool reverse in new[] { false, true })
+        {
+            var f = BaronneStandby();
+            var called = f.Bot.GetSpells().Single(c => c.Id == C.CalledByTheGrave);
+            var target = f.Enemy.Graveyard.Single(c => c.Id == 20001443);
+            if (reverse) f.Enemy.Graveyard.Add(Fixture.OpponentCard(target.Id, CardLocation.Grave));
+            f.Link(f.Enemy.MonsterZone[2], C.Baronne * 16 + 2, false);
+            f.Duel.CurrentChainInfo.Last().Targets.Add(target);
+            f.Duel.LastChainTargets.Add(target);
+            Check(Chain(f, called, 0), "Answer Baronne's Standby revival before Mo Ye can make a token");
+            called.Position = (int)CardPosition.FaceUpAttack;
+            f.AI.OnPosChange(called, (int)CardPosition.FaceDownDefence, called.Position);
+            var grave = f.Enemy.Graveyard.ToArray();
+            if (reverse) Array.Reverse(grave);
+            Check(f.AI.OnSelectCard(grave, 1, 1, HintMsg.Remove, false).Single() == target &&
+                !f.AI.HaveSelectedCards(), "Banish the exact Mo Ye targeted by Baronne even with another copy offered");
+            f.Link(called, 0, true);
+            f.Duel.CurrentChainInfo.Last().Targets.Add(target);
+            f.Enemy.Graveyard.Remove(target);
+            target.Location = CardLocation.Removed;
+            f.Enemy.Banished.Add(target);
+            f.AI.OnMove(target, 1, (int)CardLocation.Grave, 1, (int)CardLocation.Removed);
+            f.AI.OnChainSolved(2);
+            f.End(false, 1);
+            f.Pay(called, CardLocation.Grave);
+            Check(f.Bot.GetSpells().Any(c => c.Id == C.SolemnJudgment && c.IsFacedown()) && f.Bot.LifePoints == 6800,
+                "Keep the set Judgment while denying the revival");
+        }
+    }
+
+    private static void RevivalControls()
+    {
+        foreach (var mode in new[] { "disabled", "target removed", "different link" })
+        {
+            var f = BaronneStandby();
+            var called = f.Bot.GetSpells().Single(c => c.Id == C.CalledByTheGrave);
+            var baronne = f.Enemy.MonsterZone[2];
+            var target = f.Enemy.Graveyard.Single(c => c.Id == 20001443);
+            if (mode == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(baronne, 1, null);
+            f.Link(baronne, C.Baronne * 16 + 2, false);
+            f.Duel.CurrentChainInfo.Last().Targets.Add(target);
+            if (mode != "disabled")
+            {
+                var cost = mode == "target removed" ? target : f.Enemy.Graveyard.Single(c => c.Id == 93490856);
+                f.Enemy.Graveyard.Remove(cost);
+                cost.Location = CardLocation.Removed;
+                f.Enemy.Banished.Add(cost);
+                f.AI.OnMove(cost, 1, (int)CardLocation.Grave, 1, (int)CardLocation.Removed);
+                f.Link(f.Enemy.MonsterZone[3], Chixiao * 16 + 1, false);
+                f.Duel.CurrentChainInfo.Last().Targets.Add(f.Bot.MonsterZone[0]);
+            }
+            Check(!Chain(f, called, 0) && !f.AI.HaveSelectedCards(),
+                "Do not substitute a different graveyard target, " + mode);
+            f.End(false);
+            f.Duel.Turn++;
+            f.Duel.Player = 0;
+            f.Duel.Phase = DuelPhase.Main1;
+            f.AI.OnNewTurn();
+            f.AI.OnNewPhase();
+            f.Link(f.Add(C.Meltdown, CardLocation.SpellZone, 5), 0, false);
+            var ash = Fixture.OpponentCard(C.AshBlossomJoyousSpring, CardLocation.Grave);
+            f.Enemy.Graveyard.Add(ash);
+            f.Link(ash, C.AshBlossomJoyousSpring * 16, false);
+            Check(Chain(f, called, 0) && f.AI.OnSelectCard(f.Enemy.Graveyard.ToArray(), 1, 1,
+                HintMsg.Remove, false).Single() == ash, "Preserve the normal Called by response on a new turn");
+        }
+    }
+
     private static void OmegaRoute(int enemyId, bool oceanus, bool reverse, bool negated)
     {
         var f = ColumnTurn(2);
@@ -1652,6 +1746,7 @@ internal static class InvokedChecks
             BlockedSet, NoSafeReplacement, BlockedActivation, InterruptedColumn, ReplacementInvocation,
             DiabellzeSorath, DiabellzeMechaba, ProtectAleister, SaveImpermanence,
             BaitBaronne, RaigekiFirst, BaronneWindows,
+            DenyBaronneRevival, RevivalControls,
             SpentChixiao, ClearDiabellze, BaronneControl,
             SearchLock, MeltdownChoice, DuplicateStarter, MeltdownDroll, NormalPriority, PaidReminiscent,
             OceanusZones, AeonSelection, RaidjinTargets, LittleKnight, LittleKnightReplay,

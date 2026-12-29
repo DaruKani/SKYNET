@@ -105,6 +105,7 @@ namespace WindBot.Game.AI.Decks
                 UseBody(CardId.Reminiscent, CardId.Baybarron));
             AddExecutor(ExecutorType.Activate, CardId.Sorath, () => Card.Location == CardLocation.Grave &&
                 LockedRecovery() && Field(CardId.Chorozo) && Grave(CardId.Baybarron));
+            AddExecutor(ExecutorType.Activate, CardId.CalledByTheGrave, DenyBaronneRevival);
             AddExecutor(ExecutorType.Activate, CardId.CalledByTheGrave, PressureBaronne);
             AddExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, ProtectAleister);
             AddExecutor(ExecutorType.Activate, TryPlan);
@@ -418,6 +419,25 @@ namespace WindBot.Game.AI.Decks
             return Enemy.GetFaceupMonsters().FirstOrDefault(c => c.Id == CardId.Chixiao &&
                 !DefaultCheckWhetherCardIsNegated(c) && !c.IsShouldNotBeTarget() &&
                 !c.IsShouldNotBeSpellTrapTarget() && !c.IsMonsterImmuneTrap());
+        }
+
+        private bool DenyBaronneRevival()
+        {
+            if (Duel.Phase != DuelPhase.Standby || !Respond() || !Ready() || CannotBanish() ||
+                GraveLocked() || DefaultCheckWhetherSpellActivateWillBeNegated(Card)) return false;
+            var link = Duel.CurrentChainInfo.LastOrDefault();
+            if (link == null || link.ActivatePlayer != 1 || !link.IsActivateCode(CardId.Baronne) ||
+                link.ActivateLocation != CardLocation.MonsterZone ||
+                link.ActivateDescription != Util.GetStringId(CardId.Baronne, 2) ||
+                link.RelatedCard != Duel.GetCurrentChainCard() || !Enemy.MonsterZone.Contains(link.RelatedCard) ||
+                !link.RelatedCard.IsFaceup() || DefaultCheckWhetherCardIsNegated(link.RelatedCard) ||
+                link.Targets.Count != 1) return false;
+            // Baronne returns to the Extra Deck before checking that this exact target is still there.
+            var target = link.Targets[0];
+            if (target == null || target.Controller != 1 || target.Location != CardLocation.Grave ||
+                !target.IsMonster() || !Enemy.Graveyard.Contains(target)) return false;
+            AI.SelectCard(target);
+            return true;
         }
 
         private bool PressureBaronne()
