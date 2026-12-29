@@ -1,6 +1,8 @@
 // Run with check_executor_scenarios.py --deck SacredBeastFiendsmith.
 using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using WindBot;
 using WindBot.Game;
 using WindBot.Game.AI;
@@ -938,6 +940,39 @@ internal static class SacredBeastFiendsmithChecks
         return card;
     }
 
+    private static void EngraverPayment()
+    {
+        // Inspect both simulated outcomes of the same legal offer. A negated
+        // Engraver revival has no server summon to expose a refunded model cost.
+        var f = new Fixture();
+        f.Add(C.FiendsmithEngraver, CardLocation.Grave);
+        f.Add(C.FiendsmithsSequence, CardLocation.Grave);
+        var type = typeof(SacredBeastFiendsmithExecutor);
+        var source = type.GetMethod("Observe", BindingFlags.NonPublic | BindingFlags.Instance)
+            .Invoke(f.AI.Executor, null);
+        const BindingFlags model = BindingFlags.NonPublic | BindingFlags.Static;
+        var moves = (System.Collections.IEnumerable)type.GetMethod("ExtraMoves", model)
+            .Invoke(null, new[] { source });
+        var action = moves.Cast<object>().Single();
+        var position = source.GetType();
+        var grave = position.GetField("Grave");
+        var extra = position.GetField("Extra");
+        foreach (bool negated in new[] { false, true })
+        {
+            var result = type.GetMethod("Advance", model).Invoke(null, new object[] { source, action, negated });
+            var remaining = (List<int>)grave.GetValue(result);
+            var returned = (List<int>)extra.GetValue(result);
+            bool summoned = (bool)position.GetMethod("Has").Invoke(result, new object[] { C.FiendsmithEngraver });
+            Check(returned.Contains(C.FiendsmithsSequence) && !remaining.Contains(C.FiendsmithsSequence) &&
+                remaining.Contains(C.FiendsmithEngraver) == negated && summoned != negated,
+                negated ? "Negated Engraver still paid Sequence and remains in the graveyard" :
+                    "Engraver returned Sequence and revived on successful resolution");
+            Check(((List<int>)grave.GetValue(source)).Count == 2 &&
+                !((List<int>)extra.GetValue(source)).Contains(C.FiendsmithsSequence),
+                "Simulated payment preserves the original resource snapshot");
+        }
+    }
+
     private static void CaesarPayment(bool lethal)
     {
         // Released returns Requiem and Crimson for Lacrima, then Sequence for Engraver.
@@ -1167,7 +1202,7 @@ internal static class SacredBeastFiendsmithChecks
               ExposedMartyr, OpposingReleased, OpposingHeavyPolymerization, AssaultControls, PendingTribute,
               HandRavielFirst, GraveRavielFirst, HandOnlyRaviel,
               CaesarWithTributes, CaesarWithoutHamon, CaesarDuplicateHamon, CaesarAlternatives,
-              CaesarSetup, CaesarLethal, LacrimaDamageCost, OtherDetach
+              CaesarSetup, CaesarLethal, LacrimaDamageCost, EngraverPayment, OtherDetach
         })
         {
             try { test(); }

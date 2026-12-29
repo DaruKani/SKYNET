@@ -609,6 +609,7 @@ namespace WindBot.Game.AI.Decks
                 if (n.NoBanish || !n.Grave.Remove(a.Id)) return false;
                 n.Removed.Add(a.Id);
             }
+            if (a.Id == Engraver && a.Location == CardLocation.Grave && !Recover(n, a.Payment)) return false;
             if (a.Id == CardId.Summoner && a.Location == CardLocation.MonsterZone && !Discard(n, a.Payment)) return false;
             if (a.Id == CardId.Released && a.Location == CardLocation.Hand)
             {
@@ -721,7 +722,7 @@ namespace WindBot.Game.AI.Decks
             }
             else if (id == Engraver)
             {
-                if (!Recover(n, a.Payment) || !n.Grave.Remove(id) || !n.Place(id)) return false;
+                if (!n.Grave.Remove(id) || !n.Place(id)) return false;
                 Summoned(n);
             }
             return true;
