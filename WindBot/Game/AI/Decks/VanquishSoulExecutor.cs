@@ -1448,7 +1448,18 @@ namespace WindBot.Game.AI.Decks
             if (link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Snow)
                 && link.ActivateLocation == CardLocation.SpellZone && !Duel.IsCurrentSolvingChainNegated()
                 && LethalDirectAttack() && Fighters.Contains(cardId) && positions.Contains(CardPosition.FaceUpDefence))
+            {
+                // On a clear field Caesar can trade with a Normal Monster.
+                // Keep DEF when a visible effect could change its ATK on entry.
+                ClientCard attacker = IncomingAttacker();
+                if (cardId == CardId.Caesar && positions.Contains(CardPosition.FaceUpAttack)
+                    && attacker.HasType(CardType.Normal) && attacker.Attack == BasePower(cardId)
+                    && !Enemy.SpellZone.Any(c => c != null && c.IsFaceup() && !c.IsDisabled())
+                    && !Enemy.GetFaceupMonsters().Any(c => c.IsAttack() && c.Attack > attacker.Attack
+                        || c.HasType(CardType.Effect) && !c.IsDisabled()))
+                    return CardPosition.FaceUpAttack;
                 return CardPosition.FaceUpDefence;
+            }
             return base.OnSelectPosition(cardId, positions);
         }
 

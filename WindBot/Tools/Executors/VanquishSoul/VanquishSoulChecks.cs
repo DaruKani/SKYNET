@@ -1333,6 +1333,37 @@ internal static class VanquishSoulChecks
             "Do not carry the emergency position into another summon");
     }
 
+    private static void CaesarReplay(int attackerId, bool stronger, bool canAttack, bool reverse, int modifier = 0)
+    {
+        var f = SnowBattle(modifier != 0 ? 800 : 2000, Id.Caesar);
+        ClientCard attacker = f.Put(attackerId, CardLocation.MonsterZone, 2, 1);
+        if (modifier != 0)
+            f.Put(modifier, CardLocation.SpellZone, modifier == 71645242 ? 5 : 1, 1);
+        if (stronger)
+            f.Put(23995346, CardLocation.MonsterZone, 1, 1); // Blue-Eyes Ultimate Dragon
+        Check(OfferSnow(f, attacker), "Use Snow Devil against an otherwise lethal direct attack");
+        ClientCard snow = f.Duel.Fields[0].SpellZone[2];
+        snow.Position = (int)CardPosition.FaceUpAttack;
+        ClientCard caesar = f.InHand(Id.Caesar);
+        Check(f.AI.OnSelectCard(new[] { caesar }, 1, 1, HintMsg.Confirm, false).Single() == caesar,
+            "Reveal Caesar as the only EARTH");
+        f.Begin(snow, Id.Snow * 16);
+        f.Duel.SolvingChainIndex = 1;
+        f.Duel.Fields[1].LifePoints -= 400;
+        Check(f.AI.OnSelectYesNo(Id.Snow * 16 + 1)
+            && f.AI.OnSelectCard(new[] { caesar }, 1, 1, HintMsg.SpSummon, false).Single() == caesar,
+            "Bring Caesar out before the attack replay");
+        var positions = canAttack ? new[] { CardPosition.FaceUpAttack, CardPosition.FaceUpDefence }
+            : new[] { CardPosition.FaceUpDefence };
+        if (reverse) Array.Reverse(positions);
+        bool trade = attackerId == 89631139 && !stronger && canAttack && modifier == 0;
+        Check(f.AI.OnSelectPosition(Id.Caesar, positions)
+            == (trade ? CardPosition.FaceUpAttack : CardPosition.FaceUpDefence),
+            "Trade with an equal Blue-Eyes only when safe and offered against " + attacker.Name);
+        f.AI.OnChainSolved(1);
+        f.End();
+    }
+
     private static void SnowGuards()
     {
         var safe = SnowBattle(2801, Id.Borger, Id.AshBlossomJoyousSpring);
@@ -1914,6 +1945,12 @@ internal static class VanquishSoulChecks
             RazenForSnow(Id.Caesar, true, reverse, true);
             SnowFollowUp(7200, Id.Borger, reverse);
             SnowFollowUp(4300, Id.Caesar, reverse);
+            CaesarReplay(89631139, false, true, reverse);
+            CaesarReplay(Baronne, false, true, reverse);
+            CaesarReplay(89631139, true, true, reverse);
+            CaesarReplay(89631139, false, false, reverse);
+            CaesarReplay(89631139, false, true, reverse, 44947065); // Burden of the Mighty
+            CaesarReplay(89631139, false, true, reverse, 71645242); // Black Garden
         }
         SnowDefense(false, true);
         SnowDefense(false, false);
