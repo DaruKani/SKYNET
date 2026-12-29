@@ -48,6 +48,7 @@ namespace WindBot.Game.AI.Decks
             public const int SevenStars = 45725480; // Sacred Sword of Seven Stars
             public const int Sarcophagus = 75500286; // Gold Sarcophagus
             public const int Reborn = 83764718; // Monster Reborn
+            public const int Qixing = 47710198; // Swordsoul Sinister Sovereign - Qixing Longyuan
         }
 
         private static readonly int[] Pieces = { CardId.Kazejin, CardId.Suijin, CardId.Sanga };
@@ -59,6 +60,7 @@ namespace WindBot.Game.AI.Decks
         private int _procedure;
         private int _heroAttempts;
         private bool _thunderSearchUsed;
+        private bool _qixingMonsterUsed;
 
         public GateGuardianExecutor(GameAI ai, Duel duel) : base(ai, duel)
         {
@@ -153,11 +155,23 @@ namespace WindBot.Game.AI.Decks
             base.OnChaining(player, card);
         }
 
+        public override void OnChainSolved(int chainIndex)
+        {
+            base.OnChainSolved(chainIndex);
+            ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            // The draw and spell/trap banish have separate limits. The monster
+            // effect is spent even if negated or Qixing left the field.
+            if (link != null && link.ActivatePlayer == 1 && link.ActivateLocation == CardLocation.MonsterZone
+                && link.IsActivateCode(CardId.Qixing) && link.ActivateDescription == Util.GetStringId(CardId.Qixing, 1))
+                _qixingMonsterUsed = true;
+        }
+
         public override void OnNewTurn()
         {
             _procedure = 0;
             _heroAttempts = 0;
             _thunderSearchUsed = false;
+            _qixingMonsterUsed = false;
             base.OnNewTurn();
         }
 
@@ -299,6 +313,14 @@ namespace WindBot.Game.AI.Decks
                 return false;
             if (DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck)) return false;
             if (_heroAttempts > 0 && (_heroAttempts >= 2 || !CanFinish())) return false;
+            // A special summoned Prisma can be banished before it can pay
+            // its ignition cost. A normal summon avoids that trigger.
+            if (!_qixingMonsterUsed && !resolvedEffectIdList.Contains(_CardId.ArtifactLancea)
+                && !Enemy.HasInSpellZone(_CardId.ImperialIronWall, true, true)
+                && !Bot.HasInSpellZone(_CardId.ImperialIronWall, true, true)
+                && Enemy.GetFaceupMonsters().Any(c => c.IsCode(CardId.Qixing) && !DefaultCheckWhetherCardIsNegated(c))
+                && Duel.MainPhase.SummonableCards.Any(c => c.Controller == 0 && c.IsCode(CardId.Prisma, CardId.Tank)))
+                return false;
             Materials state = Observe();
             // Prisma alone supplies only one distinct name. Hold the LP payment
             // for a pair, the last missing name, or a live Riryoku conversion.

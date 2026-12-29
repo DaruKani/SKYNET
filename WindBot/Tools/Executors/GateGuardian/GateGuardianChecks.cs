@@ -20,6 +20,8 @@ internal static class GateGuardianChecks
     private const int DarkGuardian = 26746975, DarkElement = 53194323, Prey = 33055499;
     private const int Ash = 14558127, Imperm = 10045474, Duster = 18144506;
     private const int HeroLives = 8949584, Riryoku = 96661780, DoubleAttack = 60176682, Foolish = 81439173;
+    private const int Ghoul = 62411811, Pot = 55144522, Called = 24224830;
+    private const int Qixing = 47710198, Chixiao = 69248256, MoYe = 20001443;
     private static Deck deck;
     private static List<NamedCard> remaining;
     private static Duel duel;
@@ -889,6 +891,82 @@ internal static class GateGuardianChecks
         Choose(Action.Summon, 1, "Preserve Tank's removal when both normal summons compete");
     }
 
+    // At 6800 LP in both observed going-second openings, paying half before a
+    // fresh Qixing banish left 2200 LP and no face-up Prisma for its ignition.
+    private static void QixingWindow(string state, bool reverse)
+    {
+        Start(2, DarkGuardian, Ghoul, Prisma, HeroLives, Wall);
+        bot.LifePoints = 6800;
+        Opponent(Chixiao, Zone.MonsterZone);
+        Opponent(MoYe, Zone.Grave);
+        ClientCard qixing = Opponent(Qixing, Zone.MonsterZone, 1);
+        if (state == "disabled")
+            Update(qixing, Query.Status, 1);
+        if (state == "monster" || state == "new turn")
+        {
+            // An earlier Deployment supplied a different Special Summon.
+            ClientCard victim = Move(Offer(Suijin), Zone.MonsterZone);
+            victim.IsSpecialSummoned = true;
+            Link(qixing, Qixing * 16 + 1);
+            duel.SolvingChainIndex = 1;
+            Move(victim, Zone.Removed);
+            bot.LifePoints -= 1200;
+            Resolve();
+            if (state == "new turn")
+            {
+                duel.Turn++;
+                duel.Player = 1;
+                ai.OnNewTurn();
+                duel.Turn++;
+                duel.Player = 0;
+                ai.OnNewTurn();
+                ai.OnNewPhase();
+            }
+        }
+        else if (state == "spell")
+        {
+            ClientCard pot = Move(Offer(Pot), Zone.SpellZone);
+            Link(pot);
+            Link(qixing, Qixing * 16 + 2);
+            duel.SolvingChainIndex = 2;
+            Move(pot, Zone.Removed);
+            bot.LifePoints -= 1200;
+            ai.OnChainSolved(2);
+            Resolve();
+        }
+        else if (state == "draw")
+        {
+            Link(qixing, Qixing * 16);
+            Resolve();
+        }
+        Menu().SummonableCards.Add(Hand(Prisma));
+        Activate(Hand(reverse ? HeroLives : Ghoul), reverse ? 0 : Ghoul * 16);
+        Activate(Hand(Wall));
+        Activate(Hand(reverse ? Ghoul : HeroLives), reverse ? Ghoul * 16 : 0);
+        bool safe = state == "disabled" || state == "monster";
+        Choose(Action.Activate, safe == reverse ? 0 : 2, "Qixing " + state + (reverse ? " (reversed)" : "")
+            + (safe ? " permits A Hero Lives" : " preserves LP and searches a second Wall with Ghoul"));
+    }
+
+    private static void QixingTank(bool reverse)
+    {
+        Start(2, Suijin, Tank, Prisma, HeroLives, Called);
+        bot.LifePoints = 6800;
+        Opponent(Chixiao, Zone.MonsterZone);
+        Opponent(Qixing, Zone.MonsterZone, 1);
+        Opponent(MoYe, Zone.Grave);
+        Menu();
+        foreach (int id in reverse ? new[] { Tank, Prisma } : new[] { Prisma, Tank })
+        {
+            ClientCard candidate = Hand(id);
+            candidate.ActionIndex[(int)Action.Summon] = duel.MainPhase.SummonableCards.Count;
+            duel.MainPhase.SummonableCards.Add(candidate);
+        }
+        Activate(Hand(HeroLives));
+        Activate(Hand(Called));
+        Choose(Action.Summon, reverse ? 0 : 1, "With Qixing live and no Wall, keep LP and normal summon Tank");
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -948,6 +1026,12 @@ internal static class GateGuardianChecks
                     SparePiece(Wall, name, Zone.Hand, reverse, true);
                     SparePiece(Wall, name, Zone.Deck, reverse, true);
                 }
+            }
+            foreach (bool reverse in new[] { false, true })
+            {
+                foreach (string state in new[] { "disabled", "monster", "live", "spell", "draw", "new turn" })
+                    QixingWindow(state, reverse);
+                QixingTank(reverse);
             }
             Console.WriteLine("Passed {0} GateGuardian checks.", checks);
             return 0;
