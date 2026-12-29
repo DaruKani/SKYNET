@@ -993,6 +993,201 @@ internal class OgdoadicChecks
             "Keurse can release the searched-out King" + label);
     }
 
+    private static OgdoadicChecks OpenKeurseKing(bool reverse)
+    {
+        var f = new OgdoadicChecks();
+        var nunu = f.Add(Nunu, L.Hand);
+        var keurse = f.Add(Keurse, L.Hand);
+        f.Add(14558127, L.Hand);
+        f.Add(14558127, L.Hand);
+        f.Add(23434538, L.Hand);
+        var menu = f.Menu();
+        menu.SummonableCards.Add(nunu);
+        Offer(menu, nunu, 5, Nunu * 16);
+        var action = f.ai.OnSelectIdleCmd(menu);
+        Assert(action.Action == A.Activate && action.Index == 5, "open Nunu with Keurse and three hand traps");
+        f.Chain(nunu);
+        f.Move(nunu, L.Grave);
+        f.duel.SolvingChainIndex = 1;
+        Assert(f.DeckPick(HintMsg.ToGrave, Nauya, Zohah) == Zohah, "send Zohah to load the drawn Keurse");
+        var zohah = f.Add(Zohah, L.Grave);
+        f.Solve(1);
+        menu = f.Menu();
+        if (reverse) Offer(menu, nunu, 2, Nunu * 16 + 1);
+        Offer(menu, zohah, 1, Zohah * 16 + 1);
+        if (!reverse) Offer(menu, nunu, 2, Nunu * 16 + 1);
+        action = f.ai.OnSelectIdleCmd(menu);
+        var costs = f.Bot.Hand.ToArray();
+        if (reverse) Array.Reverse(costs);
+        Assert(action.Action == A.Activate && action.Index == 1 && f.Pick(HintMsg.ToGrave, costs) == Keurse,
+            "recover Zohah by sending Keurse");
+        f.Move(keurse, L.Grave);
+        f.Chain(zohah, 1);
+        f.duel.SolvingChainIndex = 1;
+        f.Move(zohah, L.Hand);
+        f.Solve(1);
+        menu = f.Menu();
+        zohah.ActionIndex[0] = 4;
+        menu.SummonableCards.Add(zohah);
+        Offer(menu, nunu, 2, Nunu * 16 + 1);
+        action = f.ai.OnSelectIdleCmd(menu);
+        Assert(action.Action == A.Activate && action.Index == 2, "revive Nunu while the field is empty");
+        f.Chain(nunu, 1);
+        f.duel.SolvingChainIndex = 1;
+        f.Move(nunu, L.MonsterZone, 1);
+        f.Solve(1);
+        menu = f.Menu();
+        menu.SummonableCards.Add(zohah);
+        Offer(menu, keurse, 7, Keurse * 16);
+        action = f.ai.OnSelectIdleCmd(menu);
+        Assert(action.Action == A.Summon && action.Index == 4, "normal Zohah before paying Keurse");
+        f.duel.LastSummonPlayer = 0;
+        f.ai.OnSummoning();
+        f.Move(zohah, L.MonsterZone);
+        var king = f.Bot.ExtraDeck.First(c => c.Id == King);
+        menu = f.Menu();
+        Offer(menu, keurse, 7, Keurse * 16);
+        king.ActionIndex[1] = 6;
+        menu.SpecialSummonableCards.Add(king);
+        action = f.ai.OnSelectIdleCmd(menu);
+        Assert(action.Action == A.SpSummon && action.Index == 6, "make King before reviving Keurse");
+        var pair = reverse ? new[] { nunu, zohah } : new[] { zohah, nunu };
+        var materials = f.ai.OnSelectCard(pair, 2, 2, HintMsg.XyzMaterial, false);
+        f.ai.CleanSelectMaterials();
+        foreach (var material in materials)
+        {
+            f.Move(material, L.Overlay);
+            king.RawOverlays.Add(material.RawId);
+        }
+        f.Move(king, L.MonsterZone);
+        f.duel.SummoningCards.Add(king);
+        f.ai.OnSpSummoned();
+        f.duel.SummoningCards.Clear();
+        menu = f.Menu();
+        if (!reverse) Offer(menu, keurse, 7, Keurse * 16);
+        Offer(menu, king, 3, King * 16);
+        if (reverse) Offer(menu, keurse, 7, Keurse * 16);
+        action = f.ai.OnSelectIdleCmd(menu);
+        Assert(action.Action == A.Activate && action.Index == 3 && f.Pick(HintMsg.RemoveXyz, pair) == Nunu,
+            "take King's search first and detach Nunu");
+        king.RawOverlays.Remove(nunu.RawId);
+        f.Move(nunu, L.Grave);
+        f.Chain(king);
+        return f;
+    }
+
+    private enum KingBranch { Search, Ash, Direct, Belle, Crow, Veiler }
+
+    private static void KeurseAfterKing(KingBranch branch, bool reverse)
+    {
+        var f = OpenKeurseKing(reverse);
+        var king = f.Bot.MonsterZone.First(c => c != null && c.Id == King);
+        var keurse = f.Bot.Graveyard.First(c => c.Id == Keurse);
+        var nunu = f.Bot.Graveyard.First(c => c.Id == Nunu);
+        string label = ", " + branch + ", reversed " + reverse;
+        if (branch == KingBranch.Search)
+        {
+            f.duel.SolvingChainIndex = 1;
+            Assert(f.DeckPick(HintMsg.AddToHand, Nauya, Aron, Habakiri) == Habakiri,
+                "uninterrupted King keeps the Mitsurugi line" + label);
+            return;
+        }
+        f.Chain(f.Add(14558127, L.Grave, 1));
+        f.Solve(2);
+        f.Solve(1, true);
+        Assert(king.RawOverlays.SequenceEqual(new[] { Zohah }) && f.Bot.Hand.Count == 3 && !king.IsDisabled(),
+            "Ash negates the search after detaching Nunu without disabling King" + label);
+        if (branch == KingBranch.Direct)
+            Assert(f.Accept(keurse), "accept Keurse with Zohah still under the spent King" + label);
+        else
+        {
+            var menu = f.Menu();
+            Offer(menu, keurse, 7, Keurse * 16);
+            var action = f.ai.OnSelectIdleCmd(menu);
+            Assert(action.Action == A.Activate && action.Index == 7, "recover through Keurse after Ash on King" + label);
+        }
+        Assert(f.Pick(HintMsg.Release, king) == King, "release the spent King for Keurse" + label);
+        var zohah = Card(king.RawOverlays.Single(), L.Overlay);
+        king.RawOverlays.Clear();
+        f.Move(king, L.Grave);
+        f.Move(zohah, L.Grave);
+        f.Chain(keurse);
+        if (branch == KingBranch.Belle)
+        {
+            f.Chain(f.Add(73642296, L.Grave, 1));
+            f.Solve(2);
+            f.Solve(1, true);
+            Assert(f.ai.OnSelectIdleCmd(f.Menu()).Action == A.ToEndPhase && !f.ai.HaveSelectedCards()
+                && f.Bot.GetMonsterCount() == 0 && f.Bot.Graveyard.Contains(zohah),
+                "Belle stops Keurse without refunding King or inventing a revival" + label);
+            return;
+        }
+        if (branch == KingBranch.Crow)
+        {
+            f.Chain(f.Add(24508238, L.Grave, 1));
+            f.duel.SolvingChainIndex = 2;
+            f.Move(zohah, L.Removed);
+            f.Solve(2);
+        }
+        // The opponent declines the optional revival of Ash.
+        f.duel.SolvingChainIndex = 1;
+        f.Move(keurse, L.MonsterZone);
+        f.Solve(1);
+        Assert(f.Accept(keurse, 1), "Keurse can target after King and its material leave" + label);
+        if (branch == KingBranch.Crow)
+        {
+            Assert(f.Pick(HintMsg.SpSummon, nunu) == Nunu, "Crow leaves only Nunu as a legal target" + label);
+            return;
+        }
+        Assert(f.Pick(HintMsg.SpSummon, reverse ? new[] { zohah, nunu } : new[] { nunu, zohah }) == Zohah,
+            "revive the detached Zohah over the spent Nunu" + label);
+        f.Chain(keurse, 1);
+        f.duel.SolvingChainIndex = 1;
+        zohah.LastLocation = L.Grave;
+        f.Move(zohah, L.MonsterZone, 1);
+        f.Solve(1);
+        Assert(f.Accept(zohah), "use Zohah's separate on-revival effect" + label);
+        f.Chain(zohah);
+        if (branch == KingBranch.Veiler)
+        {
+            f.Chain(f.Add(97268402, L.Grave, 1));
+            f.Solve(2);
+            f.Solve(1, true);
+            Assert(f.ai.OnSelectIdleCmd(f.Menu()).Action == A.ToEndPhase && !f.ai.HaveSelectedCards()
+                && f.Bot.Hand.Count == 3 && f.Bot.HasInDeck(Aron), "stopped Zohah has no send or Aron payment" + label);
+            return;
+        }
+        f.duel.SolvingChainIndex = 1;
+        f.Add(0, L.Hand, 1);
+        Assert(f.DeckPick(HintMsg.AddToHand, reverse ? new[] { Aron, Nunu, Nauya } : new[] { Nauya, Nunu, Aron }) == Aron,
+            "find Aron when the normal summon and both Nunu effects are spent" + label);
+        var aron = f.Add(Aron, L.Hand);
+        var hand = f.Bot.Hand.ToArray();
+        if (reverse) Array.Reverse(hand);
+        Assert(f.Pick(HintMsg.ToGrave, hand) == Aron, "send the searched Aron by effect instead of a hand trap" + label);
+        f.Move(aron, L.Grave);
+        f.Solve(1);
+        if (branch == KingBranch.Direct)
+            Assert(f.Accept(aron), "take the actual Aron offer after Zohah resolves" + label);
+        else
+        {
+            var menu = f.Menu();
+            Offer(menu, aron, 9, Aron * 16);
+            var action = f.ai.OnSelectIdleCmd(menu);
+            Assert(action.Action == A.Activate && action.Index == 9, "revive Aron only after the send" + label);
+        }
+        var pair = reverse ? new[] { zohah, keurse } : new[] { keurse, zohah };
+        var tribute = f.ai.OnSelectCard(pair, 2, 2, HintMsg.Release, false);
+        Assert(tribute.Contains(keurse) && tribute.Contains(zohah) && f.Bot.Hand.Count == 3,
+            "pay both spent monsters while keeping the hand traps" + label);
+        f.Move(keurse, L.Grave);
+        f.Move(zohah, L.Removed);
+        f.Chain(aron);
+        f.duel.SolvingChainIndex = 1;
+        f.Move(aron, L.MonsterZone);
+        f.Solve(1);
+    }
+
     private static void DrawnKeurse()
     {
         var f = new OgdoadicChecks();
@@ -2360,6 +2555,13 @@ internal class OgdoadicChecks
             ProtectedKnightDamage(8001, true, false, Hamon, nextTurn: true);
             ProtectedKnightDamage(9000, false, false, Hamon, lateHamon: true, tokenOnly: true);
             ProtectedKnightDamage(9001, true, false, Knight, lateHamon: true, tokenOnly: true);
+            KeurseAfterKing(KingBranch.Search, false);
+            KeurseAfterKing(KingBranch.Ash, false);
+            KeurseAfterKing(KingBranch.Ash, true);
+            KeurseAfterKing(KingBranch.Direct, true);
+            KeurseAfterKing(KingBranch.Belle, false);
+            KeurseAfterKing(KingBranch.Crow, true);
+            KeurseAfterKing(KingBranch.Veiler, false);
             Console.WriteLine("Passed " + checkedCount + " synthetic checks.");
             return 0;
         }

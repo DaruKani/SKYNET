@@ -250,7 +250,7 @@ namespace WindBot.Game.AI.Decks
         {
             public bool Search, Draw, NoDeck, Banish, BanishSpell, Drain, NoSpecial, DarkOnly, LightOnly, NoGrave, Winda;
             public bool NoRemove, Maxx, Fuwalos, Purulia, Battle, MonsterNegate, SpellNegate, NeedsLink, OneAtOnce;
-            public bool NoGraveSummon;
+            public bool NoGraveSummon, EnemyCanDraw;
             public int WeakestVisibleAttack = int.MaxValue;
             public int Meowls, EnemyLife, EnemyPower, EnemyBackrow, EnemyArrows, FreeExtra, OpposingGY;
             public readonly HashSet<int> NonDark = new HashSet<int>();
@@ -267,7 +267,7 @@ namespace WindBot.Game.AI.Decks
             public List<int> Hand, Deck, Extra, Grave, Set, Banished, Proper;
             public List<Body> Field;
             public int Summons, Specials, Backrow, Life, Enemies, FaceUpEnemies, ZeroAttack, Draws, Pressure, Risk, EnemyRemoved;
-            public bool TrapSet, PrayersSet, TemporaryBao, Root;
+            public bool TrapSet, PrayersSet, TemporaryBao, Root, StoppedKing;
             public Use Used, Events;
 
             public Position Copy()
@@ -338,6 +338,7 @@ namespace WindBot.Game.AI.Decks
         private readonly HashSet<ClientCard> _cannotAttack = new HashSet<ClientCard>();
         private readonly HashSet<ClientCard> _immobile = new HashSet<ClientCard>();
         private readonly HashSet<ClientCard> _spentKings = new HashSet<ClientCard>();
+        private readonly HashSet<ClientCard> _stoppedKings = new HashSet<ClientCard>();
         private readonly HashSet<ClientCard> _masquerenaLinks = new HashSet<ClientCard>();
         private readonly HashSet<ClientCard> _spentHamon = new HashSet<ClientCard>();
         private ClientCard _firstWipeTarget;
@@ -413,6 +414,7 @@ namespace WindBot.Game.AI.Decks
             var rules = new Conditions
             {
                 Search = CanSearch(), Draw = DefaultCheckWhetherBotCanDraw(),
+                EnemyCanDraw = Enemy.Deck.Count > 0 && DefaultCheckWhetherEnemyCanDraw(),
                 LightOnly = live.Any(c => c.IsCode((int)Floodgate.BarrierStatueoftheHeavens)),
                 OneAtOnce = live.Any(c => c.IsCode(59822133)),
                 NoDeck = Bot.HasInSpellZone(_CardId.DeckLockdown, true, true)
@@ -490,6 +492,7 @@ namespace WindBot.Game.AI.Decks
                 if (DefaultCheckWhetherCardIdIsNegated(id))
                     rules.Negated.Add(id);
             }
+            p.StoppedKing = own.Count == 1 && _stoppedKings.Contains(own[0]) && RecoverStoppedKing(p);
             if (menu == null)
                 return p;
             for (int i = 0; i < menu.ActivableCards.Count && i < menu.ActivableDescs.Count; i++)
@@ -734,6 +737,26 @@ namespace WindBot.Game.AI.Decks
                 && p.CanSpecial(Nunu, CardLocation.Grave) && (p.Field.Count == 0
                     || p.Field.Any(b => b.FaceUp && (Remnants.Contains(b.Code) || b.Code == Keurse || b.Code == Aron || b.Code == Token)))
                 && (!p.Root || p.Rules.Offers.Any(o => o != null && o.Source == Nunu && o.From == CardLocation.Grave));
+        }
+
+        private static bool CanLoadAron(Position p)
+        {
+            return p.Rules.Search && p.Deck.Contains(Aron) && !p.Spent(Use.AronRevive)
+                && !p.Rules.Banish && !p.Rules.Maxx && !p.Rules.Winda && !p.Rules.Negated.Contains(Aron)
+                && p.CanSpecial(Aron, CardLocation.Grave, true);
+        }
+
+        private static bool RecoverStoppedKing(Position p)
+        {
+            // Releasing King drops its remaining material before Keurse
+            // chooses a target. Ash stops the search without disabling King.
+            Body king = p.Field[0];
+            return king.FaceUp && king.Code == King && king.Attached != null && king.Attached.Contains(Zohah)
+                && p.Grave.Contains(Keurse) && !p.Grave.Contains(Nauya) && !p.Hand.Contains(Nauya)
+                && !p.Spent(Use.KeurseRevive | Use.KeurseCall | Use.SendBoth)
+                && !p.Rules.Drain && !p.Rules.Negated.Contains(Keurse) && !p.Rules.Negated.Contains(Zohah)
+                && p.CanSpecial(Keurse, CardLocation.Grave, true) && p.CanSpecial(Zohah, CardLocation.Grave, true)
+                && p.Rules.EnemyCanDraw && CanLoadAron(p);
         }
 
         private static IEnumerable<Step> Raise(Position p)
@@ -1747,6 +1770,11 @@ namespace WindBot.Game.AI.Decks
         private static int Evaluate(Position p)
         {
             int value = p.Draws * 83 + p.EnemyRemoved * 110 - p.Risk - p.Pressure * (p.Rules.Maxx ? 85 : 54);
+            // Value the live trigger, without projecting the opponent's draw
+            // or putting Aron into the grave before Zohah actually resolves.
+            if (p.StoppedKing && p.Spent(Use.KeurseCall) && !p.Spent(Use.SendBoth)
+                && p.Active(Keurse) && p.Active(Zohah) && CanLoadAron(p))
+                value += 56;
             if (p.Rules.Fuwalos || p.Rules.Meowls > 0)
                 value -= Math.Max(0, p.Pressure - 2) * 114;
             int direct = 0;
@@ -2187,6 +2215,8 @@ namespace WindBot.Game.AI.Decks
                 return;
             }
             bool negated = Duel.IsCurrentSolvingChainNegated();
+            if (negated && link.IsActivateCode(King) && _spentKings.Contains(link.RelatedCard))
+                _stoppedKings.Add(link.RelatedCard);
             if (!negated)
             {
                 if (link.IsActivateCode(Echidna) && link.ActivateDescription == Util.GetStringId(Echidna, 1))
@@ -2228,6 +2258,7 @@ namespace WindBot.Game.AI.Decks
             _cannotAttack.Remove(card);
             _immobile.Remove(card);
             _spentKings.Remove(card);
+            _stoppedKings.Remove(card);
             if (currentLocation != (int)CardLocation.MonsterZone)
             {
                 _masquerenaLinks.Remove(card);
@@ -2276,6 +2307,7 @@ namespace WindBot.Game.AI.Decks
             _charged = _summons = _specials = 0;
             _spentNegates.Clear();
             _spentKings.Clear();
+            _stoppedKings.Clear();
             _spentHamon.Clear();
             _attempts.Clear();
             if (Duel.Turn <= 1)
@@ -2410,9 +2442,10 @@ namespace WindBot.Game.AI.Decks
 
         private bool ReviveKeurse()
         {
-            return Card.Location == CardLocation.Grave && !LimitSummons()
-                && (Grave(CardId.Nauya) || Hand(CardId.Daybreak) || Grave(CardId.Zohah))
-                && Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.King, CardId.Saji, CardId.Aramasa, CardId.Token, CardId.Nunu, CardId.Zohah, CardId.NightSword, CardId.Kusanagi));
+            if (Card.Location != CardLocation.Grave || LimitSummons()) return false;
+            if (!Grave(Nauya) && !Hand(Daybreak) && !Grave(Zohah))
+                return _stoppedKings.Count > 0 && Capture(null).StoppedKing;
+            return Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.King, CardId.Saji, CardId.Aramasa, CardId.Token, CardId.Nunu, CardId.Zohah, CardId.NightSword, CardId.Kusanagi));
         }
 
         private bool UseTokens()
@@ -2520,10 +2553,18 @@ namespace WindBot.Game.AI.Decks
         private bool ReviveAron()
         {
             if (Card.Location != CardLocation.Grave || LimitSummons()) return false;
+            if (KeurseAndZohah() && (_used & Use.AronRevive) == 0 && !GraveLocked())
+                return true;
             int reusable = Bot.GetFaceupMonsters().Count(c => c.IsCode(CardId.Murakumo, CardId.Futsu)
                 && !Used(c.Id, CardLocation.Grave) && CanSearch());
             int spare = Bot.GetFaceupMonsters().Count(c => c.IsCode(CardId.King, CardId.Token, CardId.Saji, CardId.Kusanagi, CardId.Aramasa, CardId.Zohah, CardId.NightSword));
             return reusable + spare >= 2 && (reusable > 0 || !Field(CardId.Murakumo) && !Field(CardId.Futsu));
+        }
+
+        private bool KeurseAndZohah()
+        {
+            return Bot.GetMonsterCount() == 2 && Field(Keurse) && Used(Keurse, CardLocation.MonsterZone)
+                && Bot.GetFaceupMonsters().Any(c => c.IsCode(Zohah) && _banishOnLeave.Contains(c));
         }
 
         private bool SymmetricWipe(ChainInfo link)
@@ -2753,6 +2794,8 @@ namespace WindBot.Game.AI.Decks
                         return Prefer(cards, min, max, Grave(CardId.Zohah) || Hand(CardId.Zohah) ? CardId.Nauya : CardId.Zohah, CardId.Nauya, CardId.Zohah, CardId.Saji);
                     break;
                 case CardId.Zohah:
+                    if (hint == HintMsg.AddToHand && KeurseAndZohah() && CanLoadAron(Capture(null)))
+                        return Prefer(cards, min, max, Aron, Nauya, Nunu, Keurse);
                     if (hint == HintMsg.AddToHand) return Prefer(cards, min, max, CardId.Nauya, CardId.Nunu, CardId.Keurse, CardId.Aron);
                     break;
                 case CardId.Nauya:
@@ -2805,6 +2848,8 @@ namespace WindBot.Game.AI.Decks
                 case CardId.Aron:
                     if (hint == HintMsg.AddToHand)
                         return Prefer(cards, min, max, _habakiriUsed ? CardId.Nauya : CardId.Habakiri, CardId.Nunu, CardId.Saji, CardId.Aramasa);
+                    if (hint == HintMsg.Release && KeurseAndZohah())
+                        return Prefer(cards, min, max, Zohah, Keurse);
                     return Prefer(cards, min, max, !Used(CardId.Futsu, CardLocation.Grave) ? CardId.Futsu : CardId.Zohah,
                         !Used(CardId.Murakumo, CardLocation.Grave) ? CardId.Murakumo : CardId.Zohah, CardId.Zohah, CardId.Token, CardId.King, CardId.Saji, CardId.Aramasa, CardId.NightSword);
                 case CardId.Echidna:
