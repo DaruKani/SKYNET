@@ -960,6 +960,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Advance, () => (Field(CardId.Dark) || Field(CardId.Golem))
                 && Hand(CardId.Fusion) && !Field(CardId.Fortress) && Searchable(CardId.Fortress) && AdvanceEffect());
             AddExecutor(ExecutorType.Activate, CardId.Fusion, () => (Field(CardId.Golem) || Field(CardId.Dark)) && FuseNow());
+            AddExecutor(ExecutorType.SpSummon, CardId.Statue, ProtectedStatue);
             AddExecutor(ExecutorType.Activate, CardId.Catapult, CatapultEffect);
             AddExecutor(ExecutorType.Activate, CardId.Advance, AdvanceEffect);
             AddExecutor(ExecutorType.Activate, CardId.Exceptional, UseExceptional);
@@ -1391,6 +1392,22 @@ namespace WindBot.Game.AI.Decks
                 return Field(CardId.Fortress) && (Grave(CardId.Dark) || Hand(CardId.Dark));
             }
             return true;
+        }
+
+        private bool ProtectedStatue()
+        {
+            // Catapult's fallback would destroy our only protection before
+            // Dark can search. Statue leaves Fortress active for both effects.
+            MainPhase menu = Duel.MainPhase;
+            if (disconnected.IsCancellationRequested || !LiveBattle() || CurrentTiming != -1 || Duel.CurrentChain.Count != 0
+                || Card.Location != CardLocation.Hand || !menu.SpecialSummonableCards.Contains(Card)
+                || statueSpecial || statueUsed || !Ready() || darkUsed || !Live(CardId.Dark)
+                || DefaultCheckWhetherCardIdIsNegated(CardId.Dark) || !Hand(CardId.Fusion) && !Searchable(CardId.Fusion)
+                || Bot.GetMonsterCount() != 0 || !Bot.HasInSpellZone(CardId.Fortress, true, true)
+                || DefaultCheckWhetherCardIdIsNegated(CardId.Fortress)
+                || Bot.SpellZone.Count(c => c != null && c.IsFaceup()) != 1) return false;
+            return menu.ActivableCards.Any(c => c.Id == CardId.Catapult && c.Location == CardLocation.Hand)
+                && Enemy.GetFaceupMonsters().Any(ActiveChixiao);
         }
 
         private bool CatapultEffect()

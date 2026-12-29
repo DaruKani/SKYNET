@@ -1548,6 +1548,60 @@ internal static class AncientGearChecks
             TankerBoost(condition, true);
     }
 
+    private static void FortressFallback(string condition)
+    {
+        int extra = condition == "Geartown" ? Id.Town : condition == "Advance" ? Id.Advance
+            : condition == "spent Statue" ? Id.Statue : Id.HarpiesFeatherDuster;
+        Start(2, Id.Statue, Id.Fortress, Id.Catapult, Id.CalledByTheGrave, extra, Id.InfiniteImpermanence);
+        LeaveHand(Id.CalledByTheGrave, CardLocation.Grave);
+        ClientCard chixiao = Opponent(69248256, 0);
+        Opponent(84815190, 1);
+        duel.AddCard(CardLocation.SpellZone, 0, 1, 0, (int)CardPosition.FaceDownDefence);
+        ClientCard taia = Make(56495147, CardLocation.Grave);
+        taia.Controller = 1;
+        UpdateStats(taia);
+        duel.Fields[1].Graveyard.Add(taia);
+        if (condition == "disabled Chixiao") Disable(chixiao);
+        if (condition == "spent Chixiao")
+        {
+            BeginLink(chixiao, chixiao.Id * 16);
+            duel.SolvingChainIndex = 1;
+            ai.OnChainSolved(1);
+            FinishChain();
+        }
+        if (extra == Id.Statue)
+        {
+            ClientCard first = LeaveHand(Id.Statue, CardLocation.MonsterZone);
+            TributeStatue(first);
+            NegateWithAsh(first, Id.Statue * 16);
+        }
+        if (condition == "no Dark")
+        {
+            bot.SetInitialDeck(new[] { NamedCard.Get(Id.Fusion), NamedCard.Get(Id.Wyvern) });
+            while (bot.Deck.Count > 2) bot.Deck.RemoveAt(bot.Deck.Count - 1);
+        }
+        ClientCard fortress = LeaveHand(Id.Fortress, CardLocation.SpellZone);
+        if (condition == "disabled Fortress") Disable(fortress);
+        ClientCard fuel = extra == Id.Town || extra == Id.Advance
+            ? LeaveHand(extra, CardLocation.SpellZone, extra == Id.Town ? 5 : 1) : null;
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        if (extra == Id.HarpiesFeatherDuster && condition != "reversed") OfferHandEffect(menu, extra);
+        int index = menu.ActivableCards.Count;
+        OfferHandEffect(menu, Id.Catapult, Id.Catapult * 16);
+        if (condition == "reversed") OfferHandEffect(menu, extra);
+        ClientCard statue = bot.Hand.Single(c => c.Id == Id.Statue);
+        if (extra != Id.Statue) menu.SummonableCards.Add(statue);
+        if (condition != "no special offer") menu.SpecialSummonableCards.Add(statue);
+        bool protect = condition == "live" || condition == "reversed";
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        Check(protect ? move.Action == Action.SpSummon && move.Index == 0 : move.Action == Action.Activate && move.Index == index,
+            "Preserve the sole live Fortress for Statue under queue pressure with " + condition);
+        if (fuel == null) return;
+        BeginLink(LeaveHand(Id.Catapult, CardLocation.SpellZone, 2), Id.Catapult * 16);
+        Check(ai.OnSelectCard(new[] { fortress, fuel }, 1, 1, HintMsg.Destroy, false).Single() == fuel,
+            "Catapult uses " + fuel.Name + " instead of Fortress");
+    }
+
     private static void BudgetChecks()
     {
         StartAdvance();
@@ -1560,6 +1614,10 @@ internal static class AncientGearChecks
         try
         {
             while (gate.Wait(0)) held++;
+            foreach (string condition in new[] { "no special offer", "spent Statue", "disabled Fortress", "disabled Chixiao",
+                "spent Chixiao", "no Dark", "Geartown", "Advance", "live", "reversed" })
+                FortressFallback(condition);
+            StartAdvance();
             var watch = Stopwatch.StartNew();
             Action fallback = StarterMenu(true).Action;
             watch.Stop();
