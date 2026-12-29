@@ -85,6 +85,13 @@ namespace WindBot.Game
 
         internal static void RunSession(WindBotInfo info)
         {
+            RunSession(info, null, CancellationToken.None);
+        }
+
+        // A desktop host can observe this client's connection and retire just
+        // this session. Keep the same tick loop and cleanup as the CLI.
+        public static void RunSession(WindBotInfo info, Action<GameClient> started, CancellationToken cancellation)
+        {
             // All errors should be caught instead of causing the program to crash.
             GameClient client = null;
             try
@@ -92,8 +99,9 @@ namespace WindBot.Game
                 client = new GameClient(info);
                 Logger.SetContext(client.GetLogContext);
                 client.Start();
+                started?.Invoke(client);
                 Logger.DebugWriteLine(client.Username + " started.");
-                while (client.Connection.IsConnected)
+                while (client.Connection.IsConnected && !cancellation.IsCancellationRequested)
                 {
                     try
                     {

@@ -23,6 +23,24 @@ The [solution](WindBot.sln) builds `WindBot/bin/Release/WindBot.exe` and `WindBo
 
 ## Join a duel
 
+### Windows room launcher
+
+1. Host a room in MDPro4. For a local room, the launcher defaults to `127.0.0.1` and port `7911`.
+2. With the [Windows build tools](#build-and-check-on-windows-or-linux) installed, double-click [Launch-Room.bat](Tools/Launch-Room.bat) to build and open the picker. For instant startup after building, open `WindBot/Tools/RoomLauncher/bin/Release/WindBotRoom.exe`. Run the batch file again after source or roster changes.
+3. Choose **Standard** or **Rush** to match your room. Search by name or deck ID with **Ctrl+F**, filter by level, or star favorites. **Shuffle** picks from the filtered list. **Local** shows unfinished test decks outside Solo. The picker uses the English roster's fixed decks and the corresponding Deck Workshop database. It skips custom deck prompts.
+4. Enter the host, port and optional password. Click **Join room** or press **Enter**. **In room** means the server acknowledged the join. Keep the launcher open during play. Use **Leave** to disconnect one bot. For a tag room, choose another bot and join again.
+
+Each window runs one instance per deck and one format at a time. Disconnect all bots before switching formats. The room must accept the selected cards and protocol `0x1362`. WindBot shortens player names to fit the protocol. Passwords must fit 19 UTF-16 code units and stay in memory. Only favorite deck IDs are saved in `%LOCALAPPDATA%\WindBot\favorites.txt`.
+
+The WPF project builds separately so the normal solution remains portable. To build without opening the window and test room joins from the **workspace root**, run the following in PowerShell. The test uses a loopback listener to check login, deck contents, ready requests and disconnects. It does not play a duel.
+
+```powershell
+.\WindBot\Tools\Launch-Room.bat --build-only
+powershell.exe -STA -NoProfile -ExecutionPolicy RemoteSigned -File WindBot/Tools/RoomLauncher/Test-RoomLauncher.ps1
+```
+
+### Command line
+
 Open a Standard room on a host with matching cards and scripts. Adjust the host and port below. Use `--version` for a different protocol version or `--host-info` for a room password.
 
 ```powershell

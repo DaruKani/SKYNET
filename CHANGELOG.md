@@ -8,6 +8,7 @@
 
 ### 29 December 2026
 
+- **WindBot** · [Pick bots for a room on Windows](WindBot/README.md#windows-room-launcher), search by deck or level, save favorites and invite multiple bots to a tag room.
 - **WindBot checks** · The [standard scenario suite](WindBot/Guides/DeckReference.md#run-the-checks) now tests GateGuardian Fusion materials and MillenniumEXOD life point costs, recovery and finishing plays.
 
 ### 28 December 2026
