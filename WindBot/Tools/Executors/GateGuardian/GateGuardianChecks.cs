@@ -1651,6 +1651,104 @@ internal static class GateGuardianChecks
         Choose(Action.Activate, 0, "A graveyard effect cannot expose the spell to Qixing at " + life + " LP");
     }
 
+    // Magnamhut can remove Sanga after Prisma pays its cost. Prisma
+    // still copies the stored name unless another link negates the effect.
+    private static void InterruptedPrisma(int recovery, bool negate, bool reverse, bool bystial)
+    {
+        const int magnamhut = 33854624, crow = 24508238, droll = 94145021;
+        bool search = recovery == DoubleAttack;
+        Start(search || recovery == Tank ? 3 : 1, Prisma, Kazejin, Suijin);
+        ClientCard followup = null;
+        if (recovery == Wall) followup = Move(Offer(Wall), Zone.SpellZone, 5);
+        if (recovery == Tank) followup = Move(Offer(Tank), Zone.MonsterZone, 1);
+        if (search)
+        {
+            followup = Move(Offer(DoubleAttack), Zone.Grave);
+            Move(Offer(Kazejin), Zone.Removed);
+            // After Pot resolved, Droll barred searches from the Deck. A
+            // banished monster may still be returned to hand.
+            ClientCard pot = Move(Offer(Pot), Zone.SpellZone);
+            Link(pot);
+            duel.SolvingChainIndex = 1;
+            Move(Offer(Ash), Zone.Hand);
+            Move(Offer(Imperm), Zone.Hand);
+            Resolve();
+            Move(pot, Zone.Grave);
+            ClientCard bird = Opponent(droll, Zone.Hand);
+            Link(bird);
+            Move(bird, Zone.Grave);
+            Resolve();
+        }
+        ClientCard prisma = Move(Hand(Prisma), Zone.MonsterZone);
+        Menu();
+        Activate(prisma, Prisma * 16);
+        Choose(Action.Activate, 0, "Use Prisma with Kazejin and Suijin in hand");
+        Link(prisma, Prisma * 16);
+        Check(Pick(HintMsg.Confirm, Extra(WindWater), Extra(Combined)) == Extra(Combined),
+            "Reveal Combined before paying Sanga");
+        ClientCard cost = Offer(Sanga);
+        ClientCard[] costs = search ? new[] { Offer(Suijin), cost } : new[] { Offer(Suijin), cost, Offer(Kazejin) };
+        if (reverse) Array.Reverse(costs);
+        Check(Pick(HintMsg.ToGrave, costs) == cost, "Pay Sanga as Prisma's activation cost");
+        Move(cost, Zone.Grave);
+        ClientCard trap = null;
+        if (negate)
+        {
+            trap = Opponent(Imperm, Zone.SpellZone);
+            Link(trap);
+            duel.CurrentChainInfo.Last().Targets.Add(prisma);
+        }
+        ClientCard removal = Opponent(bystial ? magnamhut : crow, Zone.Hand);
+        Link(removal, bystial ? 0 : crow * 16);
+        if (!bystial) Move(removal, Zone.Grave);
+        duel.CurrentChainInfo.Last().Targets.Add(cost);
+        duel.SolvingChainIndex = duel.CurrentChain.Count;
+        Move(cost, Zone.Removed);
+        if (bystial) Move(removal, Zone.MonsterZone).IsSpecialSummoned = true;
+        ai.OnChainSolved(duel.SolvingChainIndex);
+        if (negate)
+        {
+            duel.SolvingChainIndex = 2;
+            duel.NegatedChainIndexList.Add(1);
+            Update(prisma, Query.Status, 1);
+            ai.OnChainSolved(2);
+        }
+        else Update(prisma, Query.Alias, Sanga);
+        Resolve();
+        if (trap != null) Move(trap, Zone.Grave);
+
+        Menu();
+        if (!negate)
+        {
+            Special(Extra(Combined));
+            Choose(Action.SpSummon, 0, removal.Name + " alone leaves Prisma's copied Sanga live");
+            Materials(HintMsg.FusionMaterial, new[] { prisma, Hand(Suijin), Hand(Kazejin) }, Hand(Kazejin), Hand(Suijin), prisma);
+            return;
+        }
+        if (followup == null)
+        {
+            Choose(Action.ToEndPhase, 0, "With no recovery offered, stop after Impermanence and " + removal.Name);
+            return;
+        }
+        Activate(followup, recovery * 16 + 1);
+        Choose(Action.Activate, 0, "After Impermanence and " + removal.Name + " use " + followup.Name + " for Sanga");
+        Link(followup, recovery * 16 + 1);
+        if (search) Move(followup, Zone.Removed);
+        duel.SolvingChainIndex = 1;
+        ClientCard[] choices = search
+            ? new[] { bot.Banished.First(c => c.Id == Kazejin), cost }
+            : new[] { Offer(Sanga), Hand(Kazejin), Hand(Suijin), Offer(Kazejin), Offer(Suijin), cost };
+        if (reverse) Array.Reverse(choices);
+        Check(Pick(search ? HintMsg.AddToHand : HintMsg.ToField, choices) == cost,
+            search ? "Under Droll return banished Sanga ahead of the spare Kazejin" : "Place the exact Sanga banished by " + removal.Name);
+        Move(cost, search ? Zone.Hand : Zone.SpellZone);
+        Resolve();
+        Menu();
+        Special(Extra(Combined));
+        Choose(Action.SpSummon, 0, "Recovered Sanga restores the third name without using the disabled Prisma");
+        Materials(HintMsg.FusionMaterial, new[] { cost, Hand(Suijin), Hand(Kazejin) }, Hand(Kazejin), Hand(Suijin), cost);
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -1786,6 +1884,16 @@ internal static class GateGuardianChecks
             CalledAtLowLife("Ash", 700);
             QixingSpellCost(1201);
             QixingSpellCost(1200);
+            foreach (bool bystial in new[] { true, false })
+            {
+                InterruptedPrisma(0, false, false, bystial);
+                InterruptedPrisma(0, true, true, bystial);
+                foreach (int recovery in new[] { Wall, Tank, DoubleAttack })
+                {
+                    InterruptedPrisma(recovery, true, false, bystial);
+                    InterruptedPrisma(recovery, true, true, bystial);
+                }
+            }
             Console.WriteLine("Passed {0} GateGuardian checks.", checks);
             return 0;
         }
