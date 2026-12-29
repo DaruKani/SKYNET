@@ -22,6 +22,8 @@ internal static class VanquishSoulChecks
     private const int Emptiness = 5851097; // Vanity's Emptiness
     private const int Dyna = 42009836; // Fossil Dyna Pachycephalo
     private const int Wombat = 9637706; // Des Wombat
+    private const int DracoEquiste = 14017402; // Dragon Knight Draco-Equiste
+    private const int Lantron = 76865611; // Morphtronic Lantron
     private const int Droll = 94145021;
     private static int passed;
     private static Deck deck;
@@ -179,6 +181,134 @@ internal static class VanquishSoulChecks
             f.AI.OnNewTurn();
             f.AI.OnNewPhase();
             Check(f.Offer(borger, 2, 1) == 1, "Draw lock outlasted the turn");
+        }
+    }
+
+    private static void DamageReplacement(int id)
+    {
+        var partial = SnowBattle(100, Id.Borger);
+        ClientCard attacker = partial.Put(Chixiao, CardLocation.MonsterZone, 2, 1);
+        ClientCard blocker = partial.Put(id, CardLocation.MonsterZone, 1, 1);
+        Check(!OfferSnow(partial, attacker), "No damage-dependent defender against " + blocker.Name);
+        partial.Duel.Fields[1].LifePoints = 400;
+        Check(!OfferSnow(partial, attacker), "Do not count 400 damage through " + blocker.Name);
+        typeof(ClientCard).GetProperty("Disabled").SetValue(blocker, 1);
+        Check(OfferSnow(partial, attacker), "Take the 400 finish through a disabled " + blocker.Name);
+
+        var two = SnowBattle(8000, Id.Crow, Id.Razen);
+        two.Duel.Fields[1].LifePoints = 1000;
+        two.Put(id, CardLocation.MonsterZone, 1, 1);
+        Check(!OfferSnow(two, null), "Do not count 1000 damage through " + blocker.Name);
+
+        var three = SnowBattle(8000, Id.Crow, Id.Razen, Id.MaxxC);
+        three.Put(id, CardLocation.MonsterZone, 1, 1);
+        three.Put(Chixiao, CardLocation.MonsterZone, 2, 1);
+        Check(!OfferSnow(three, null), "Snow Devil needs the last 800 to clear the field against " + blocker.Name);
+        three.Duel.Fields[1].LifePoints = 1800;
+        Check(!OfferSnow(three, null), "Do not count 1800 damage through " + blocker.Name);
+
+        foreach (bool reverse in new[] { false, true })
+        {
+            var f = new Fixture(Id.Crow, Id.Razen, Id.MaxxC);
+            f.Duel.Fields[1].LifePoints = 1500;
+            ClientCard borger = f.Put(Id.Borger, CardLocation.MonsterZone);
+            blocker = f.Put(id, CardLocation.MonsterZone, 1, 1);
+            int[] offsets = reverse ? new[] { 2, 1 } : new[] { 1, 2 };
+            Check(f.Offer(borger, offsets) == Array.IndexOf(offsets, 1),
+                "Choose Borger's draw over replaced damage against " + blocker.Name);
+            Check(!f.AI.HaveSelectedCards(), "Borger does not preselect a reveal for a declined effect");
+            f = new Fixture(Id.Crow, Id.Razen, Id.MaxxC);
+            f.Duel.Fields[1].LifePoints = 1500;
+            borger = f.Put(Id.Borger, CardLocation.MonsterZone);
+            blocker = f.Put(id, CardLocation.MonsterZone, 1, 1);
+            typeof(ClientCard).GetProperty("Disabled").SetValue(blocker, 1);
+            Check(f.Offer(borger, offsets) == Array.IndexOf(offsets, 2),
+                "Take lethal damage through a disabled " + blocker.Name);
+        }
+    }
+
+    private static void DamageControls()
+    {
+        var f = new Fixture(Id.Crow);
+        f.Duel.Fields[1].LifePoints = 1500;
+        Check(f.Offer(f.Put(Id.Borger, CardLocation.MonsterZone), 1) == 0,
+            "Draw at 1500 if DARK is the only available reveal");
+
+        f = new Fixture(Id.MaxxC, Id.Razen);
+        ClientCard borger = f.Put(Id.Borger, CardLocation.MonsterZone);
+        f.Put(Id.GreedySarameya, CardLocation.MonsterZone, 1, 1);
+        Check(f.Offer(borger, 2) < 0, "Do not burn into reflection even without a draw");
+
+        // A monster taken with Sue affects its current controller. Prime Material affects both.
+        f = SnowBattle(8000, Id.Borger);
+        f.Duel.Fields[1].LifePoints = 400;
+        ClientCard prime = f.Put(Id.PrimeMaterial, CardLocation.MonsterZone);
+        Check(!OfferSnow(f, null), "Prime Material converts damage from either side");
+        prime.Position = (int)CardPosition.FaceDownDefence;
+        f.Put(Wombat, CardLocation.MonsterZone, 1);
+        Check(OfferSnow(f, null), "Our Des Wombat and a face-down Prime Material do not protect the opponent");
+
+        foreach (int id in new[] { DracoEquiste, Lantron })
+        {
+            f = SnowBattle(8000, Id.Borger);
+            f.Duel.Fields[1].LifePoints = 400;
+            f.Put(id, CardLocation.MonsterZone, 1, 1).Position = (int)CardPosition.FaceUpDefence;
+            Check(OfferSnow(f, null), "No damage reflection from a Defense Position " + id);
+        }
+    }
+
+    private static void SnowProtection(int monster, int blocker, bool protect)
+    {
+        var f = new Fixture(Id.Crow, Id.Razen);
+        f.Duel.Turn++;
+        f.Duel.Player = 1;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        ClientCard snow = f.Put(Id.Snow, CardLocation.SpellZone);
+        snow.Position = (int)CardPosition.FaceDownDefence;
+        ClientCard target = f.Put(monster, CardLocation.MonsterZone, monster == Id.Rock ? 5 : 0);
+        f.Put(blocker, CardLocation.MonsterZone, 0, 1);
+        f.OpponentLink(f.Put(Id.Raigeki, CardLocation.SpellZone, 0, 1));
+        Check((f.Offer(snow, 0) == 0) == protect, "Check Snow Devil's independent protection against Raigeki for "
+            + target.Name + " under " + blocker);
+    }
+
+    private static void ExcitonDamage(bool opponent, bool negated)
+    {
+        var f = new Fixture(Id.Crow, Id.Razen, Id.MaxxC);
+        f.Duel.Fields[1].LifePoints = 1500;
+        if (opponent)
+        {
+            f.Duel.Turn++;
+            f.Duel.Player = 1;
+            f.AI.OnNewTurn();
+            f.AI.OnNewPhase();
+            f.OpponentLink(f.Put(Id.Exciton, CardLocation.MonsterZone, 0, 1));
+        }
+        else
+            f.Begin(f.Put(Id.Exciton, CardLocation.MonsterZone), Id.Exciton * 16);
+        if (negated)
+        {
+            f.OpponentLink(f.Put(Baronne, CardLocation.MonsterZone, 1, 1));
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.Duel.SolvingChainIndex = 2;
+            f.AI.OnChainSolved(2);
+        }
+        f.Duel.SolvingChainIndex = 1;
+        f.AI.OnChainSolved(1);
+        f.End();
+
+        ClientCard borger = f.Put(Id.Borger, CardLocation.MonsterZone, 1);
+        bool blocked = !opponent && !negated;
+        Check(f.Offer(borger, 2, 1) == (blocked ? 1 : 0),
+            "Only our resolved Exciton stops Borger's damage to the opponent");
+        if (blocked)
+        {
+            f.Duel.Turn++;
+            f.Duel.Player = 1;
+            f.AI.OnNewTurn();
+            f.AI.OnNewPhase();
+            Check(f.Offer(borger, 1, 2) == 1, "Exciton's damage prevention expires at turn end");
         }
     }
 
@@ -648,6 +778,17 @@ internal static class VanquishSoulChecks
         }
         Borger(false);
         Borger(true);
+        foreach (int id in new[] { Wombat, Id.PrimeMaterial, Id.OracleKing, Id.GreedySarameya, Id.BlackWingedDragon,
+            25165047, 84425220, 92536468, DracoEquiste, Lantron })
+            DamageReplacement(id);
+        DamageControls();
+        SnowProtection(Id.Mad, Wombat, true);
+        SnowProtection(Id.Rocks, Wombat, true);
+        SnowProtection(Id.Rock, Wombat, false);
+        SnowProtection(Id.Mad, Id.GreedySarameya, false);
+        ExcitonDamage(false, false);
+        ExcitonDamage(false, true);
+        ExcitonDamage(true, false);
         Stake(false);
         Stake(false, true);
         Stake(true);

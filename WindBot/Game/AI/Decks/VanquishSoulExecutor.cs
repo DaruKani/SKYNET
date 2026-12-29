@@ -60,6 +60,11 @@ namespace WindBot.Game.AI.Decks
             public const int OracleKing = 82956492; // D/D/D Oracle King d'Arc
             public const int GreedySarameya = 21313376; // Number 14: Greedy Sarameya
             public const int BlackWingedDragon = 9012916; // Black-Winged Dragon
+            public const int LifeStreamDragon = 25165047; // Life Stream Dragon
+            public const int ArmedDragonWhite = 84425220; // Armed Dragon LV10 White
+            public const int RebelKingLeonidas = 92536468; // D/D/D Rebel King Leonidas
+            public const int DracoEquiste = 14017402; // Dragon Knight Draco-Equiste
+            public const int Lantron = 76865611; // Morphtronic Lantron
         }
 
         private static readonly int[] Starters = { CardId.Razen, CardId.Mad, CardId.Pantera };
@@ -99,7 +104,7 @@ namespace WindBot.Game.AI.Decks
         private bool normalSpent, usedRazen, usedMad, usedStart, usedStake, usedSue, usedRecruit;
         private bool usedRock, usedPantera, usedJiao, usedJiaoSearch, usedBorger;
         private int summons;
-        private bool revealStake, detachingRocks;
+        private bool revealStake, detachingRocks, excitonResolved;
         private bool MaxxActive { get { return enemyResolvedEffectIdList.Contains(_CardId.MaxxC); } }
         private bool FuwalosActive { get { return enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos); } }
         private ClientCard borrowed;
@@ -122,7 +127,7 @@ namespace WindBot.Game.AI.Decks
             public List<int> Hand, Field, Grave, Deck;
             public Dictionary<int, int> Attributes;
             public bool Normal, Razen, Mad, Start, Stake, Sue, Recruit, Rock, Pantera, Jiao, JiaoSearch, Borger;
-            public bool CanLink, ToGrave, CanSearch, CanDraw, Maxx, Fuwalos, ActiveStart, Snow, Battle;
+            public bool CanLink, ToGrave, CanSearch, CanDraw, CanBurn, Maxx, Fuwalos, ActiveStart, Snow, Battle;
             public int Free, Spells, Summons, Exposure, Borrowed, Power, OpposingPower, Enemies, EnemyLP, Backrow;
             public int DrawChances, Burn;
 
@@ -243,6 +248,7 @@ namespace WindBot.Game.AI.Decks
                 ToGrave = !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone),
                 CanSearch = DefaultCheckWhetherBotCanSearch(),
                 CanDraw = DefaultCheckWhetherBotCanDraw(),
+                CanBurn = CanInflictEffectDamage(),
                 Maxx = enemyResolvedEffectIdList.Contains(_CardId.MaxxC),
                 Fuwalos = enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos),
                 ActiveStart = Field(CardId.Start),
@@ -251,7 +257,7 @@ namespace WindBot.Game.AI.Decks
                 Spells = Bot.SpellZone.Take(5).Count(c => c == null),
                 Summons = summons,
                 Borrowed = bodies.Contains(borrowed) ? borrowed.Id : 0,
-                Battle = Duel.MainPhase.CanBattlePhase,
+                Battle = Duel.MainPhase.CanBattlePhase && !excitonResolved,
                 Power = bodies.Where(c => c.IsAttack() && !c.Attacked).Sum(c => Math.Max(0, c.Attack)),
                 OpposingPower = Enemy.GetFaceupMonsters().Select(c => c.GetDefensePower()).DefaultIfEmpty().Max(),
                 Enemies = Enemy.GetMonsterCount(),
@@ -464,7 +470,7 @@ namespace WindBot.Game.AI.Decks
                     tag.Leave(id);
                     tag.Hand.Add(id);
                     Arrive(tag, CardId.Borger, true, false);
-                    if (tag.Reveals(CardAttribute.Earth) > 0 && tag.Reveals(CardAttribute.Fire) > 0
+                    if (p.CanBurn && tag.Reveals(CardAttribute.Earth) > 0 && tag.Reveals(CardAttribute.Fire) > 0
                         && (p.EnemyLP <= 1500 || !p.CanDraw || tag.Reveals(CardAttribute.Dark) == 0))
                         tag.Burn += 1500;
                     else if (p.CanDraw && tag.Reveals(CardAttribute.Dark) > 0 && p.Deck.Count > 0)
@@ -679,6 +685,7 @@ namespace WindBot.Game.AI.Decks
             revealingSnow = revealStake = detachingRocks = false;
             normalSpent = usedRazen = usedMad = usedStart = usedStake = usedSue = usedRecruit = false;
             usedRock = usedPantera = usedJiao = usedJiaoSearch = usedBorger = false;
+            excitonResolved = false;
             summons = 0;
             if (Duel.Turn == 1) CheckList();
         }
@@ -754,6 +761,8 @@ namespace WindBot.Game.AI.Decks
                 return;
             }
             if (link.IsActivateCode(CardId.Stake)) usedStake = true;
+            // Exciton applies its damage restriction even if destruction fails.
+            if (link.IsActivateCode(CardId.Exciton)) excitonResolved = true;
         }
 
         public override void OnChainEnd()
@@ -769,7 +778,7 @@ namespace WindBot.Game.AI.Decks
         {
             if (AI.Game != null && AI.Game.Connection != null)
                 AI.Game.Connection.Disconnected += error => disconnected.Cancel();
-            AddExecutor(ExecutorType.GoToBattlePhase, () => Enemy.GetMonsterCount() == 0
+            AddExecutor(ExecutorType.GoToBattlePhase, () => !excitonResolved && Enemy.GetMonsterCount() == 0
                 && Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked && c.Id != CardId.Rock)
                     .Sum(c => Math.Max(0, c.GetAttackPower())) >= Enemy.LifePoints);
             // A live tag must precede Sue and the other free-chain effects.
@@ -782,7 +791,11 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Jiao, JiaoEffect);
             AddExecutor(ExecutorType.Activate, CardId.Sue, SueEffect);
             AddExecutor(ExecutorType.Activate, CardId.Caesar, CaesarEffect);
+            // Borger shares one use between two effects. Prefer an offered finish
+            // over a draw, then a draw over ordinary damage, in either menu order.
+            AddExecutor(ExecutorType.Activate, CardId.Borger, () => Enemy.LifePoints <= 1500 && BorgerBurn());
             AddExecutor(ExecutorType.Activate, CardId.Borger, BorgerEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Borger, BorgerBurn);
             AddExecutor(ExecutorType.Activate, CardId.Rock, RockEffect);
             AddExecutor(ExecutorType.Activate, CardId.Snow, SnowEffect);
             AddExecutor(ExecutorType.Activate, CardId.Start, StartEffect);
@@ -972,9 +985,27 @@ namespace WindBot.Game.AI.Decks
         private bool BorgerEffect()
         {
             if (Card.Location == CardLocation.Hand) return !Respond() && TagOut(requireEnemyBoard: false);
-            return Ready() && (Offset(1) ? DefaultCheckWhetherBotCanDraw() && Enemy.LifePoints > 1500
-                : Offset(2) && (Enemy.LifePoints <= 1500 || !DefaultCheckWhetherBotCanDraw()
-                    || RevealCount(CardAttribute.Dark) == 0));
+            return Offset(1) && Ready() && DefaultCheckWhetherBotCanDraw();
+        }
+
+        private bool BorgerBurn()
+        {
+            return Card.Location == CardLocation.MonsterZone && Offset(2) && Ready() && CanInflictEffectDamage();
+        }
+
+        private bool DamageReflected()
+        {
+            return Enemy.GetFaceupMonsters().Any(c => !c.IsDisabled() && (c.IsCode(CardId.GreedySarameya)
+                || c.IsAttack() && c.IsCode(CardId.DracoEquiste, CardId.Lantron)));
+        }
+
+        private bool CanInflictEffectDamage()
+        {
+            return !excitonResolved && !DamageReflected()
+                && !Bot.HasInMonstersZone(CardId.PrimeMaterial, notDisabled: true, faceUp: true)
+                && !Enemy.HasInMonstersZone(new[] { CardId.DesWombat, CardId.PrimeMaterial, CardId.OracleKing,
+                    CardId.BlackWingedDragon, CardId.LifeStreamDragon, CardId.ArmedDragonWhite, CardId.RebelKingLeonidas },
+                    notDisabled: true, faceUp: true);
         }
 
         private bool RockEffect()
@@ -1060,14 +1091,11 @@ namespace WindBot.Game.AI.Decks
         // inflict the first 400 before the hand summon is offered.
         private bool SnowBlock()
         {
-            if (!LethalDirectAttack() || Enemy.LifePoints <= 400 || !Ready()
-                || Card.Location != CardLocation.SpellZone || DefaultCheckWhetherSpellActivateWillBeNegated(Card)
-                || !Bot.Hand.Any(c => Fighters.Contains(c.Id))) return false;
-            var traps = new[] { _CardId.RoyalDecreel, CardId.VanitysEmptiness };
-            if (Enemy.HasInSpellZone(traps, true, true) || Bot.HasInSpellZone(traps, true, true)) return false;
+            if (!LethalDirectAttack() || Enemy.LifePoints <= 400 || !Bot.Hand.Any(c => Fighters.Contains(c.Id))
+                || Enemy.HasInSpellZone(CardId.VanitysEmptiness, true, true)
+                || Bot.HasInSpellZone(CardId.VanitysEmptiness, true, true)) return false;
             return !Enemy.HasInMonstersZone(new[] { CardId.FossilDyna, CardId.Kristya, CardId.VanitysFiend,
-                CardId.VanitysRuler, CardId.Jowgen, CardId.LastWarrior, CardId.Jinzo, CardId.DesWombat,
-                CardId.PrimeMaterial, CardId.OracleKing, CardId.GreedySarameya, CardId.BlackWingedDragon },
+                CardId.VanitysRuler, CardId.Jowgen, CardId.LastWarrior },
                 notDisabled: true, faceUp: true);
         }
 
@@ -1085,14 +1113,28 @@ namespace WindBot.Game.AI.Decks
         {
             int types = Bot.Hand.Where(c => c.HasAttribute(CardAttribute.Fire | CardAttribute.Dark | CardAttribute.Earth))
                 .Select(c => c.Attribute).Distinct().Count();
-            revealingSnow = Enemy.LifePoints <= (types == 3 ? 1800 : types == 2 ? 1000 : 400)
-                || types == 3 && (Enemy.GetMonsterCount() >= 2
-                    || Enemy.GetFaceupMonsters().Any(c => c.Attack >= 2400) && !Field(CardId.Sue)
-                    || Enemy.GetMonsterCount() > 0 && (Duel.Player == 0 || Enemy.BattlingMonster != null))
-                || Respond() && types >= 2 && DefaultOnBecomeTarget()
-                || (types == 1 || types == 2) && SnowBlock();
+            if (types == 0 || !Ready() || DefaultCheckWhetherSpellActivateWillBeNegated(Card)
+                || Enemy.HasInSpellZone(_CardId.RoyalDecreel, true, true) || Bot.HasInSpellZone(_CardId.RoyalDecreel, true, true)
+                || Enemy.HasInMonstersZone(CardId.Jinzo, notDisabled: true, faceUp: true)
+                || Bot.HasInMonstersZone(CardId.Jinzo, notDisabled: true, faceUp: true)) return false;
+
+            // Both the summon and wipe need positive damage. Two reveals still
+            // protect a threatened fighter even when the damage becomes zero.
+            ChainInfo incoming = Duel.CurrentChainInfo.LastOrDefault();
+            bool protect = types >= 2 && Respond() && incoming != null && !DamageReflected()
+                && incoming.IsActivateCode(CardId.Raigeki, _CardId.DarkHole, _CardId.TorrentialTribute, CardId.Exciton)
+                && Bot.GetFaceupMonsters().Any(c => (Fighters.Contains(c.Id) || c.Id == CardId.Rocks)
+                    && DefaultOnBecomeTarget(c));
+            bool finish = Enemy.LifePoints <= (types == 3 ? 1800 : types == 2 ? 1000 : 400);
+            bool wipe = types == 3 && (Enemy.GetMonsterCount() >= 2
+                || Enemy.GetFaceupMonsters().Any(c => c.Attack >= 2400) && !Field(CardId.Sue)
+                || Enemy.GetMonsterCount() > 0 && (Duel.Player == 0 || Enemy.BattlingMonster != null));
+            bool useDamage = CanInflictEffectDamage() && (finish || wipe
+                || Respond() && types >= 2 && DefaultOnBecomeTarget() || types < 3 && SnowBlock());
+            if (!protect && !useDamage) return false;
             snowReveals.Clear();
-            return revealingSnow;
+            revealingSnow = true;
+            return true;
         }
 
         private bool SummonRocks()
@@ -1169,7 +1211,7 @@ namespace WindBot.Game.AI.Decks
 
         public override BattlePhaseAction OnBattle(IList<ClientCard> attackers, IList<ClientCard> defenders)
         {
-            if (defenders.Count == 0)
+            if (!excitonResolved && defenders.Count == 0)
             {
                 ClientCard finisher = attackers.FirstOrDefault(c => c.GetAttackPower() >= Enemy.LifePoints);
                 if (finisher != null) return AI.Attack(finisher, null);
@@ -1181,6 +1223,7 @@ namespace WindBot.Game.AI.Decks
             ClientCard preferred, IList<ClientCard> legalTargets, bool cancelable)
         {
             if (attacker == null) return null;
+            if (excitonResolved) return base.OnSelectLegalAttackTarget(attacker, preferred, legalTargets, cancelable);
             foreach (var target in legalTargets.Where(c => c.Controller == 1 && c.IsFaceup() && c.IsAttack())
                 .OrderBy(c => c.GetDefensePower()))
             {
