@@ -22,6 +22,7 @@ internal static class GateGuardianChecks
     private const int HeroLives = 8949584, Riryoku = 96661780, DoubleAttack = 60176682, Foolish = 81439173;
     private const int Ghoul = 62411811, Pot = 55144522, Called = 24224830;
     private const int Qixing = 47710198, Chixiao = 69248256, MoYe = 20001443;
+    private const int Chengying = 96633955, Baxia = 83755611;
     private static Deck deck;
     private static List<NamedCard> remaining;
     private static Duel duel;
@@ -967,6 +968,40 @@ internal static class GateGuardianChecks
         Choose(Action.Summon, reverse ? 0 : 1, "With Qixing live and no Wall, keep LP and normal summon Tank");
     }
 
+    private static void GhoulBattle(string state)
+    {
+        Start(1, Ghoul, Wall, Tank);
+        ClientCard ghoul = Move(Hand(Ghoul), Zone.Grave);
+        Move(Hand(Wall), Zone.SpellZone, 5);
+        ClientCard tank = Move(Hand(Tank), Zone.MonsterZone);
+        ClientCard chengying = Opponent(Chengying, Zone.MonsterZone);
+        ClientCard baxia = Opponent(Baxia, Zone.MonsterZone, 1);
+        if (state != "empty") Opponent(MoYe, Zone.Grave);
+        if (state == "disabled") Update(chengying, Query.Status, 1);
+        duel.Turn++;
+        duel.Player = 1;
+        duel.Phase = DuelPhase.Damage;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        bot.LifePoints = state == "lethal" ? chengying.Attack - tank.Attack : 6800;
+        bot.BattlingMonster = tank;
+        duel.Fields[1].BattlingMonster = chengying;
+        int choice = ai.OnSelectChain(new[] { ghoul }, new[] { 0 }, new[] { false });
+        if (state != "protected")
+        {
+            Check(choice == 0, "Take Ghoul's destruction opportunity against Chengying (" + state + ")");
+            return;
+        }
+        Check(choice == -1 && bot.Graveyard.Contains(ghoul) && !ai.HaveSelectedCards(),
+            "Keep Ghoul when Chengying can replace destruction and the hit is survivable");
+        bot.LifePoints -= chengying.Attack - tank.Attack;
+        Move(tank, Zone.Grave);
+        bot.BattlingMonster = null;
+        duel.Fields[1].BattlingMonster = baxia;
+        Check(ai.OnSelectChain(new[] { ghoul }, new[] { 0 }, new[] { false }) == 0,
+            "Banish the saved Ghoul against Baxia's direct attack");
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -1033,6 +1068,8 @@ internal static class GateGuardianChecks
                     QixingWindow(state, reverse);
                 QixingTank(reverse);
             }
+            foreach (string state in new[] { "empty", "disabled", "lethal", "protected" })
+                GhoulBattle(state);
             Console.WriteLine("Passed {0} GateGuardian checks.", checks);
             return 0;
         }

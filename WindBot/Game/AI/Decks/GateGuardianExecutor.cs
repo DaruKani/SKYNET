@@ -49,6 +49,7 @@ namespace WindBot.Game.AI.Decks
             public const int Sarcophagus = 75500286; // Gold Sarcophagus
             public const int Reborn = 83764718; // Monster Reborn
             public const int Qixing = 47710198; // Swordsoul Sinister Sovereign - Qixing Longyuan
+            public const int Chengying = 96633955; // Swordsoul Supreme Sovereign - Chengying
         }
 
         private static readonly int[] Pieces = { CardId.Kazejin, CardId.Suijin, CardId.Sanga };
@@ -393,8 +394,18 @@ namespace WindBot.Game.AI.Decks
             if (Card.Location != CardLocation.Grave) return false;
             ClientCard enemy = Enemy.BattlingMonster;
             ClientCard own = Bot.BattlingMonster;
-            return enemy != null && (own == null || enemy.GetDefensePower() >= own.GetDefensePower()
-                || enemy.IsMonsterDangerous() || enemy.IsMonsterInvincible());
+            if (enemy == null) return false;
+            // Chengying can replace effect destruction by banishing a grave
+            // card. Both banishes widen the ATK gap. Save Ghoul for another
+            // battle unless taking this hit would already end the duel.
+            if (enemy.IsFaceup() && enemy.IsCode(CardId.Chengying) && !DefaultCheckWhetherCardIsNegated(enemy)
+                && Enemy.Graveyard.Count > 0)
+            {
+                int damage = own == null ? enemy.Attack : own.IsAttack() ? enemy.GetDefensePower() - own.Attack : 0;
+                return damage >= Bot.LifePoints;
+            }
+            return own == null || enemy.GetDefensePower() >= own.GetDefensePower()
+                || enemy.IsMonsterDangerous() || enemy.IsMonsterInvincible();
         }
 
         private bool GuardianEffect()
