@@ -1619,13 +1619,30 @@ namespace WindBot.Game.AI.Decks
                 && !DefaultCheckWhetherCardIdIsNegated(CardId.Core);
         }
 
+        private bool AttackBeforeDawn()
+        {
+            // Dawn has no ATK. Keep the attack on a clear board, but take the
+            // protection now when there is backrow or a developed board to defend.
+            if (!LiveBattle() || !Bot.HasInExtra(CardId.Dawn) || Enemy.GetSpellCount() != 0
+                || !Card.IsFaceup() || !Card.IsAttack() || Card.Attacked || Card.Attack <= 0
+                || Bot.GetMonsters().Any(c => c != Card && !(c.IsFaceup() && c.IsCode(CardId.Herz, CardId.Nachster))))
+                return false;
+            return Enemy.GetMonsterCount() == 0 || Enemy.GetMonsterCount() == 1
+                && Enemy.GetFaceupMonsters().Any(c => c.IsAttack() && c.Attack < Card.Attack
+                    && (c.HasType(CardType.Normal) || c.IsDisabled()) && !c.IsMonsterInvincible());
+        }
+
         private bool LuminousEffect()
         {
             if (!Ready()) return false;
             if (AI.SelectingEffectYn || ActivateDescription == Util.GetStringId(CardId.Luminous, 0))
                 return Enemy.GetFaceupMonsters().Any(c => !c.IsDisabled());
-            return !usedLuminousFusion && ActivateDescription == Util.GetStringId(CardId.Luminous, 1)
-                && (Monster(CardId.Nachster) || Hand(CardId.Herz) || Hand(CardId.Dragon) || RampageStarter());
+            if (usedLuminousFusion || ActivateDescription != Util.GetStringId(CardId.Luminous, 1)) return false;
+            if (RampageStarter()) return true;
+            // A spare normal summon can move the intended partner out of hand before battle.
+            return (Monster(CardId.Nachster) || Hand(CardId.Herz) || Hand(CardId.Dragon)
+                || Duel.Phase == DuelPhase.Main2 && Monster(CardId.Herz) && Bot.HasInExtra(CardId.Dawn))
+                && !AttackBeforeDawn();
         }
 
         private bool ReviveKaiju()

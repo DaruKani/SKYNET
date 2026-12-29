@@ -1364,6 +1364,105 @@ internal static class CyberDragonFusionChecks
         FinishChain();
     }
 
+    private static Action OfferLuminous(ClientCard luminous, ClientCard normal = null)
+    {
+        var menu = duel.MainPhase = new MainPhase
+        {
+            CanEndPhase = true,
+            CanBattlePhase = duel.Turn > 1 && duel.Phase == DuelPhase.Main1
+        };
+        menu.ActivableIndexes.Add(0);
+        menu.ActivableCards.Add(luminous);
+        menu.ActivableDescs.Add(Id.Luminous * 16 + 1);
+        if (normal != null) menu.SummonableCards.Add(normal);
+        return ai.OnSelectIdleCmd(menu).Action;
+    }
+
+    private static void BattleBeforeDawn(bool recovery)
+    {
+        ClientCard luminous;
+        if (recovery)
+        {
+            Start(7, Id.Core, Id.Herz, Id.Realm, Id.AshBlossomJoyousSpring, Id.Night,
+                Id.Cyberload, Id.InfiniteImpermanence, Id.InfiniteImpermanence, Id.CalledByTheGrave);
+            bot.LifePoints = 3000;
+            int slot = 0;
+            foreach (int id in new[] { Id.Cyberload, Id.InfiniteImpermanence, Id.InfiniteImpermanence, Id.CalledByTheGrave })
+                LeaveHand(id, CardLocation.SpellZone, slot++).Position = (int)CardPosition.FaceDownDefence;
+            LeaveHand(Id.Night, CardLocation.SpellZone, 4);
+            luminous = ResolveCore(Id.Luminous, "Recover Luminous with Clockwork Night and a full back row",
+                Id.Nachster, Id.Luminous, Id.Dragon);
+            UpdateStats(luminous, 2600);
+            UpdateStats(duel.Fields[1].MonsterZone[0], 1500);
+        }
+        else
+        {
+            Start(2, Id.Luminous, Id.Herz, Id.Herz, Id.AshBlossomJoyousSpring, Id.AshBlossomJoyousSpring, Id.EffectVeiler);
+            luminous = LeaveHand(Id.Luminous, CardLocation.MonsterZone);
+            duel.AddCard(CardLocation.MonsterZone, 69247929, 1, 0, (int)CardPosition.FaceUpAttack); // Gene-Warped Warwolf
+            UpdateStats(duel.Fields[1].MonsterZone[0]);
+        }
+        ClientCard warwolf = duel.Fields[1].MonsterZone[0];
+        ClientCard herz = bot.Hand.First(c => c.Id == Id.Herz);
+        Check(OfferLuminous(luminous, herz) == Action.Summon && !ai.HaveSelectedCards(),
+            "Preserve Luminous's attack instead of making Dawn before battle on turn " + duel.Turn);
+        LeaveHand(Id.Herz, CardLocation.MonsterZone, 1);
+        duel.LastSummonPlayer = 0;
+        duel.SummoningCards.Add(herz);
+        ai.OnSummoning();
+        duel.SummoningCards.Clear();
+        Check(OfferLuminous(luminous) == Action.ToBattlePhase, "Retain the attack after normal summoning Herz");
+        duel.Phase = DuelPhase.BattleStep;
+        ai.OnNewPhase();
+        duel.BattlePhase.CanMainPhaseTwo = true;
+        duel.BattlePhase.AttackableCards.Add(herz);
+        luminous.ActionIndex[(int)BattlePhaseAction.BattleAction.Attack] = 1;
+        duel.BattlePhase.AttackableCards.Add(luminous);
+        BattlePhaseAction attack = ai.OnSelectBattleCmd(duel.BattlePhase);
+        Check(attack.Action == BattlePhaseAction.BattleAction.Attack && attack.Index == 1
+            && ai.OnSelectCard(new[] { warwolf }, 1, 1, HintMsg.AttackTarget, false).Single() == warwolf,
+            "Attack Warwolf at " + warwolf.Attack + " ATK with " + luminous.Attack + " ATK Luminous");
+        luminous.Attacked = true;
+        duel.RemoveCard(CardLocation.MonsterZone, warwolf, 1, warwolf.Sequence);
+        duel.AddCard(CardLocation.Grave, warwolf, 1, 0, warwolf.Position, warwolf.RawId);
+        ai.OnMove(warwolf, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Grave);
+        duel.Phase = DuelPhase.Main2;
+        ai.OnNewPhase();
+        Check(OfferLuminous(luminous) == Action.Activate, "Fuse after combat with Herz on the field");
+        BeginLink(luminous, Id.Luminous * 16 + 1);
+        duel.SolvingChainIndex = 1;
+        ClientCard dawn = bot.ExtraDeck.Single(c => c.Id == Id.Dawn);
+        ClientCard rampage = bot.ExtraDeck.First(c => c.Id == Id.Rampage);
+        var partners = new[] { herz }.Concat(bot.Hand.Where(c => c.Id == Id.Herz)).ToArray();
+        Check(ai.OnSelectCard(new[] { rampage, dawn }, 1, 1, HintMsg.SpSummon, false).Single() == dawn
+            && ai.OnSelectCard(new[] { luminous }, 1, 1, HintMsg.FusionMaterial, false).Single() == luminous
+            && ai.OnSelectCard(partners, 1, 1, HintMsg.FusionMaterial, false).Single() == herz,
+            "Complete the delayed Dawn material prompts with Luminous and the summoned Herz");
+        ai.OnChainSolved(1);
+        FinishChain();
+    }
+
+    private static void DawnTimingLimits()
+    {
+        Start(1, Id.Luminous, Id.Herz, Id.Herz);
+        Check(OfferLuminous(LeaveHand(Id.Luminous, CardLocation.MonsterZone)) == Action.Activate,
+            "Use the available Fusion on turn one");
+        Start(2, Id.Luminous, Id.Herz);
+        duel.AddCard(CardLocation.MonsterZone, 69247929, 1, 0, (int)CardPosition.FaceUpAttack);
+        UpdateStats(duel.Fields[1].MonsterZone[0]);
+        Check(OfferLuminous(LeaveHand(Id.Luminous, CardLocation.MonsterZone)) == Action.Activate,
+            "A live Rampage starter still takes priority over attacking Warwolf");
+        Start(2, Id.Luminous, Id.Herz, Id.Herz);
+        ClientCard luminous = LeaveHand(Id.Luminous, CardLocation.MonsterZone);
+        duel.AddCard(CardLocation.MonsterZone, 6631034, 1, 0, (int)CardPosition.FaceUpAttack); // Frostosaurus
+        UpdateStats(duel.Fields[1].MonsterZone[0]);
+        Check(OfferLuminous(luminous) == Action.Activate, "Make Dawn before combat against a stronger monster");
+        duel.AddCard(CardLocation.MonsterZone, 69247929, 1, 0, (int)CardPosition.FaceUpAttack);
+        UpdateStats(duel.Fields[1].MonsterZone[0]);
+        duel.AddCard(CardLocation.SpellZone, 0, 1, 2, (int)CardPosition.FaceDownDefence);
+        Check(OfferLuminous(luminous) == Action.Activate, "Keep Dawn protection when the opponent has an unknown set");
+    }
+
     private static void BudgetChecks()
     {
         Start(1, Id.Future, Id.Core);
@@ -1469,6 +1568,9 @@ internal static class CyberDragonFusionChecks
         NachsterRevival(Id.Herz);
         MirrorForceResponses(false);
         MirrorForceResponses(true);
+        BattleBeforeDawn(false);
+        BattleBeforeDawn(true);
+        DawnTimingLimits();
         BudgetChecks();
         Console.WriteLine("Passed {0} CyberDragonFusion checks.", checks);
         return 0;
