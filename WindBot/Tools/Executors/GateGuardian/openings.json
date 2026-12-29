@@ -94,5 +94,57 @@
     ],
     "board": ["Gate Guardians Combined"],
     "spells": ["Labyrinth Wall Shadow","Infinite Impermanence"]
+  },
+  {
+    "name": "Place one held Suijin and keep the other for Combined",
+    "hand": ["A Hero Lives","Labyrinth Wall Shadow","Sanga of the Thunder","Suijin","Suijin"],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      ["A Hero Lives", "SpellZone"],
+      ["Elemental HERO Prisma", "MonsterZone"],
+      ["Kazejin", "Grave"],
+      ["Labyrinth Wall Shadow", "SpellZone"],
+      ["Suijin", "SpellZone"],
+      ["Suijin", "Removed"],
+      ["Kazejin", "Removed"],
+      ["Gate Guardians Combined", "MonsterZone"],
+      ["Elemental HERO Prisma", "Removed"],
+      ["Suijin", "Removed"],
+      ["Gate Guardian of Wind and Water", "MonsterZone"]
+    ],
+    "board": ["Gate Guardians Combined","Gate Guardian of Wind and Water"],
+    "spells": ["Labyrinth Wall Shadow"]
+  },
+  {
+    "name": "Deploy one held Kazejin after Prisma sends Suijin",
+    "hand": ["Elemental HERO Prisma","Fusion Deployment","Sanga of the Thunder","Kazejin","Kazejin"],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      ["Elemental HERO Prisma", "MonsterZone"],
+      ["Suijin", "Grave"],
+      ["Fusion Deployment", "SpellZone"],
+      ["Kazejin", "MonsterZone"],
+      ["Suijin", "Removed"],
+      ["Gate Guardians Combined", "MonsterZone"],
+      ["Kazejin", "Removed"],
+      ["Gate Guardian of Wind and Water", "MonsterZone"]
+    ],
+    "board": ["Gate Guardians Combined","Gate Guardian of Wind and Water"]
+  },
+  {
+    "name": "Deploy one held Suijin after Prisma sends Kazejin",
+    "hand": ["Elemental HERO Prisma","Fusion Deployment","Sanga of the Thunder","Suijin","Suijin"],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      ["Elemental HERO Prisma", "MonsterZone"],
+      ["Kazejin", "Grave"],
+      ["Fusion Deployment", "SpellZone"],
+      ["Suijin", "MonsterZone"],
+      ["Kazejin", "Removed"],
+      ["Gate Guardians Combined", "MonsterZone"],
+      ["Suijin", "Removed"],
+      ["Gate Guardian of Wind and Water", "MonsterZone"]
+    ],
+    "board": ["Gate Guardians Combined","Gate Guardian of Wind and Water"]
   }
 ]

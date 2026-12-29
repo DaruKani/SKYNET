@@ -197,13 +197,17 @@ namespace WindBot.Game.AI.Decks
         {
             public int Field;
             public int Reserve;
+            public int DuplicateReserve;
             public int Removed;
             public int All { get { return Field | Reserve; } }
 
             public int Score(int name, bool onField, bool reserve, bool takeHand, bool finisher, bool reduceAttack)
             {
                 int nextField = Field | (onField ? name : 0);
-                int nextReserve = (takeHand ? Reserve & ~name : Reserve) | (reserve ? name : 0);
+                // A placement spends only the offered hand copy. Another copy
+                // in hand or grave still pays for Combined, saving the field pair.
+                int nextReserve = takeHand && (DuplicateReserve & name) == 0 ? Reserve & ~name : Reserve;
+                if (reserve) nextReserve |= name;
                 int all = nextField | nextReserve;
                 int score = all == Trio ? 1000 : (All & name) == 0 ? 300 : 0;
                 // What can stay on field when Combined uses one of each name?
@@ -234,7 +238,11 @@ namespace WindBot.Game.AI.Decks
             foreach (ClientCard c in Bot.GetFaceupMonsters().Concat(Bot.GetSpells().Where(c => c.IsFaceup())))
                 state.Field |= NameBit(c.CurrentCode);
             foreach (ClientCard c in Bot.Graveyard.Concat(Bot.Hand))
-                state.Reserve |= NameBit(c.CurrentCode);
+            {
+                int name = NameBit(c.CurrentCode);
+                state.DuplicateReserve |= state.Reserve & name;
+                state.Reserve |= name;
+            }
             foreach (ClientCard c in Bot.Banished.Where(c => c.IsFaceup()))
                 state.Removed |= NameBit(c.CurrentCode);
             return state;

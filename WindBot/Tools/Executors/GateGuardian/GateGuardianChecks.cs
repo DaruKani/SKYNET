@@ -736,6 +736,84 @@ internal static class GateGuardianChecks
             "The negated cost stays paid and no Prisma appeared");
     }
 
+    // Moving a single hand copy preserves a same-name reserve in hand or grave.
+    // Combined can spend the reserve and leave both field names for Wind and Water.
+    private static void SparePiece(int source, int held, Zone other, bool reverse)
+    {
+        bool deploy = source == Deployment;
+        int missing = held == Kazejin ? Suijin : Kazejin;
+        Start(1, deploy ? Prisma : HeroLives, source, Sanga, held, other == Zone.Hand ? held : other == Zone.Grave ? Foolish : Ash);
+        ClientCard prisma;
+        if (deploy)
+        {
+            Menu().SummonableCards.Add(Hand(Prisma));
+            Activate(Hand(Deployment));
+            Choose(Action.Summon, 0, "Take Prisma before Deployment");
+            prisma = Move(Hand(Prisma), Zone.MonsterZone);
+            Menu();
+            Activate(Hand(Deployment));
+            Activate(prisma, Prisma * 16);
+            Choose(Action.Activate, 1, "Establish Prisma's name first");
+        }
+        else
+        {
+            // Begin just after A Hero Lives and, in the mixed reserve case, Foolish Burial.
+            bot.LifePoints = 4000;
+            Move(Hand(HeroLives), Zone.Grave);
+            prisma = Move(Offer(Prisma), Zone.MonsterZone);
+            if (other == Zone.Grave)
+            {
+                Move(Hand(Foolish), Zone.Grave);
+                Move(Offer(held), Zone.Grave);
+            }
+        }
+        Link(prisma, Prisma * 16);
+        Check(Pick(HintMsg.Confirm, Extra(WaterThunder), Extra(Combined)) == Extra(Combined), "Prisma reveals Combined");
+        var costs = new List<ClientCard> { Offer(Sanga), Offer(missing), Offer(missing) };
+        if (other == Zone.Deck) costs.Add(Offer(held));
+        if (reverse) costs.Reverse();
+        ClientCard cost = Pick(HintMsg.ToGrave, costs.ToArray());
+        Check(cost.Id == missing, "Pay the missing name before choosing a field copy");
+        Move(cost, Zone.Grave);
+        Update(prisma, Query.Alias, missing);
+        Resolve();
+
+        ClientCard spell = Hand(source);
+        if (!deploy) Move(spell, Zone.SpellZone, 5);
+        Menu();
+        Activate(spell, deploy ? 0 : Wall * 16 + 1);
+        Special(Extra(Combined));
+        Choose(Action.Activate, 0, "Extend before committing all names to Combined");
+        if (deploy) Move(spell, Zone.SpellZone);
+        Link(spell, deploy ? 0 : Wall * 16 + 1);
+        duel.SolvingChainIndex = 1;
+        if (deploy)
+            Check(Pick(HintMsg.Confirm, Extra(ThunderWind), Extra(Combined)) == Extra(Combined), "Deployment reveals Combined");
+        ClientCard thunder = Hand(Sanga);
+        var offers = new List<ClientCard> { Offer(Sanga), Offer(missing), thunder };
+        offers.AddRange(bot.Hand.Where(c => c.Id == held));
+        if (other == Zone.Deck) offers.Add(Offer(held));
+        if (reverse) offers.Reverse();
+        ClientCard fieldPiece = Pick(deploy ? HintMsg.SpSummon : HintMsg.ToField, offers.ToArray());
+        Check(fieldPiece.Id == held && fieldPiece.Location == (other == Zone.Deck ? Zone.Deck : Zone.Hand),
+            spell.Name + " selects spare " + Hand(held).Name + " with another copy in " + other
+            + (reverse ? " (reversed)" : "") + ", got " + fieldPiece.Name + " from " + fieldPiece.Location);
+        Move(fieldPiece, deploy ? Zone.MonsterZone : Zone.SpellZone, 2);
+        Resolve();
+        if (deploy) Move(spell, Zone.Grave);
+        ClientCard reserved = other == Zone.Grave ? bot.Graveyard.Single(c => c.Id == held) : Hand(held);
+        Menu();
+        Special(Extra(WindWater), Extra(Combined));
+        Choose(Action.SpSummon, 1, "Make Combined while preserving a second field-only fusion");
+        Materials(HintMsg.FusionMaterial, new[] { cost, reserved, thunder }, fieldPiece, prisma, reserved, cost, thunder);
+        foreach (ClientCard piece in new[] { cost, reserved, thunder }) Move(piece, Zone.Removed);
+        Move(Extra(Combined), Zone.MonsterZone, 1);
+        Menu();
+        Special(Extra(WindWater));
+        Choose(Action.SpSummon, 0, "Use the retained piece and renamed Prisma for Wind and Water");
+        Materials(HintMsg.FusionMaterial, new[] { fieldPiece, prisma }, prisma, fieldPiece);
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -774,6 +852,16 @@ internal static class GateGuardianChecks
             Redirect(true);
             Redirect(false);
             PreserveLife();
+            foreach (bool reverse in new[] { false, true })
+            {
+                foreach (Zone other in new[] { Zone.Deck, Zone.Hand, Zone.Grave })
+                    SparePiece(Wall, Suijin, other, reverse);
+                foreach (int name in new[] { Kazejin, Suijin })
+                {
+                    SparePiece(Deployment, name, Zone.Deck, reverse);
+                    SparePiece(Deployment, name, Zone.Hand, reverse);
+                }
+            }
             Console.WriteLine("Passed {0} GateGuardian checks.", checks);
             return 0;
         }
