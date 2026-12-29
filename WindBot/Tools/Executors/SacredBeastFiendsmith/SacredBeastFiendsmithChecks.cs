@@ -953,6 +953,147 @@ internal static class SacredBeastFiendsmithChecks
         return card;
     }
 
+    private static ClientCard OpposingGrave(Fixture f, int id)
+    {
+        var card = Card(id, CardLocation.Grave, 1);
+        ReadStats(card);
+        f.Duel.AddCard(CardLocation.Grave, card, 1, 0, card.Position, card.RawId);
+        return card;
+    }
+
+    private static Fixture BaronneStandby(bool spent)
+    {
+        // Stock-control 07. Go second and draw Summoner into the five-card opening.
+        var f = DefensiveResponse(2, false);
+        var released = f.Hand(C.Released);
+        var assault = f.Hand(C.Assault);
+        var martyr = f.Hand(C.Martyr);
+        var paradise = f.Hand(C.Paradise);
+        var called = f.Hand(C.CalledByTheGrave);
+        var summoner = f.Hand(C.Summoner);
+        f.Bot.LifePoints = 6800;
+        var chixiao = OpposingMonster(f, 69248256, 0);
+        var baronne = OpposingMonster(f, C.Baronne, 1);
+        OpposingGrave(f, MoYe);
+        var taia = OpposingGrave(f, 56495147);
+        OpposingGrave(f, 93490856);
+        f.Enemy.SpellZone[3] = new ClientCard(0, CardLocation.SpellZone, 3,
+            (int)CardPosition.FaceDownDefence) { Controller = 1 };
+        var menu = new MainPhase { CanBattlePhase = true };
+        menu.SummonableCards.Add(martyr);
+        Fixture.Offer(menu, called, 0);
+        Fixture.Offer(menu, summoner, C.Summoner * 16);
+        Fixture.Offer(menu, paradise, 0);
+        Fixture.Offer(menu, released, C.Released * 16);
+        Check(f.Select(menu) == released, "Open Released into Baronne and Chixiao with Summoner drawn");
+        f.Move(released, CardLocation.SpellZone);
+        f.Link(released, C.Released * 16, false);
+        f.Link(baronne, C.Baronne * 16 + 1, true);
+        f.Duel.NegatedChainIndexList.Add(1);
+        f.Move(released, CardLocation.Grave);
+        f.End(false);
+        f.Move(paradise, CardLocation.SpellZone, 5);
+        f.Link(paradise, 0, true);
+        f.End(false);
+        f.Link(summoner, C.Summoner * 16, true);
+        Check(f.AI.OnSelectCard(new[] { assault, called, summoner }, 1, 1, HintMsg.Discard, false).Single() == summoner,
+            "Keep both settable answers while Summoner brings out Martyr");
+        f.Move(summoner, CardLocation.Grave);
+        f.Move(martyr, CardLocation.MonsterZone, 1);
+        martyr.Position = (int)CardPosition.FaceUpDefence;
+        f.Summoned(martyr);
+        f.End(false);
+        f.Link(martyr, C.Martyr * 16, false);
+        f.Link(chixiao, chixiao.Id * 16 + 1, true);
+        f.Enemy.Graveyard.Remove(taia);
+        f.Duel.AddCard(CardLocation.Removed, taia, 1, 0, taia.Position, taia.RawId);
+        f.Duel.CurrentChainInfo.Last().Targets.Add(martyr);
+        f.Duel.NegatedChainIndexList.Add(1);
+        f.End(false);
+        f.Move(called, CardLocation.SpellZone, 1);
+        f.Move(assault, CardLocation.SpellZone, 2);
+        called.Position = assault.Position = (int)CardPosition.FaceDownDefence;
+        f.Duel.Turn = 3;
+        f.Duel.Player = 1;
+        f.Duel.Phase = DuelPhase.Draw;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        if (spent)
+        {
+            // Alternate line where Assault already resolved during the Draw Phase.
+            assault.Position = (int)CardPosition.FaceUpAttack;
+            f.Link(assault, C.Assault * 16, true);
+            f.Move(summoner, CardLocation.MonsterZone);
+            summoner.Position = (int)CardPosition.FaceUpDefence;
+            f.Summoned(summoner);
+            f.Move(assault, CardLocation.Grave);
+            f.End(false);
+        }
+        f.Duel.Phase = DuelPhase.Standby;
+        f.AI.OnNewPhase();
+        f.Link(baronne, C.Baronne * 16 + 2, false);
+        var target = f.Enemy.Graveyard.Single(c => c.Id == MoYe);
+        f.Duel.CurrentChainInfo.Last().Targets.Add(target);
+        f.Duel.ChainTargets.Add(target);
+        f.Duel.LastChainTargets.Add(target);
+        return f;
+    }
+
+    private static void StopBaronneRevival()
+    {
+        foreach (string state in new[] { "saved", "reversed", "spent", "alternate target" })
+        {
+            var f = BaronneStandby(state == "spent");
+            var called = f.Bot.SpellZone[1];
+            var assault = f.Bot.SpellZone[2];
+            var target = f.Duel.CurrentChainInfo.Last().Targets.Single();
+            var other = state == "saved" ? null : OpposingGrave(f, MoYe);
+            var answers = assault == null ? new[] { called } : new[] { assault, called };
+            if (state == "reversed") Array.Reverse(answers);
+            int choice = f.AI.OnSelectChain(answers, answers.Select(c => c == called ? 0 : C.Assault * 16).ToArray(),
+                new bool[answers.Length]);
+            Check(choice == Array.IndexOf(answers, called), "Answer Baronne's Mo Ye revival with Called by (" +
+                state + ", index " + choice + ")");
+            called.Position = (int)CardPosition.FaceUpAttack;
+            f.Link(called, 0, false);
+            var offered = f.Enemy.Graveyard.ToList();
+            if (state == "reversed") offered.Reverse();
+            if (state == "alternate target") offered.Remove(target);
+            var picked = f.AI.OnSelectCard(offered, 1, 1, HintMsg.Remove, false).Single();
+            Check(picked == (offered.Contains(target) ? target : other) && !f.AI.HaveSelectedCards(),
+                "Banish Baronne's exact target before an alternate same-name copy");
+            if (assault != null)
+                Check(f.AI.OnSelectChain(new[] { assault }, new[] { C.Assault * 16 }, new[] { false }) == -1 &&
+                    assault.IsFacedown(), "Keep Assault set after committing Called by");
+        }
+    }
+
+    private static void BaronneRevivalControls()
+    {
+        foreach (string state in new[] { "disabled", "different link", "target spent" })
+        {
+            var f = BaronneStandby(true);
+            if (state == "disabled")
+                typeof(ClientCard).GetProperty("Disabled").SetValue(f.Enemy.MonsterZone[1], 1, null);
+            else
+            {
+                var chixiao = f.Enemy.MonsterZone[0];
+                f.Link(chixiao, chixiao.Id * 16 + 1, false);
+                var cost = f.Enemy.Graveyard.Single(c => c.Id == (state == "target spent" ? MoYe : 93490856));
+                f.Enemy.Graveyard.Remove(cost);
+                f.Duel.AddCard(CardLocation.Removed, cost, 1, 0, cost.Position, cost.RawId);
+                f.Duel.CurrentChainInfo.Last().Targets.Add(f.Bot.MonsterZone[1]);
+            }
+            Check(f.AI.OnSelectChain(new[] { f.Bot.SpellZone[1] }, new[] { 0 }, new[] { false }) == -1 &&
+                !f.AI.HaveSelectedCards(), "Do not inherit a stale Baronne target (" + state + ")");
+            f.End(false);
+            f.Duel.Phase = DuelPhase.Main1;
+            f.AI.OnNewPhase();
+            Check(f.AI.OnSelectChain(new[] { f.Bot.SpellZone[1] }, new[] { 0 }, new[] { false }) == -1 &&
+                !f.AI.HaveSelectedCards(), "Release the revival context after the chain");
+        }
+    }
+
     private static ClientCard OpenBlackout(Fixture f, ClientCard first, ClientCard second)
     {
         var wyrm = OpposingMonster(f, MoYe, 0);
@@ -1461,7 +1602,7 @@ internal static class SacredBeastFiendsmithChecks
               CaesarWithTributes, CaesarWithoutHamon, CaesarDuplicateHamon, CaesarAlternatives,
               CaesarSetup, CaesarLethal, LacrimaDamageCost, BlackoutTributes, BlackoutDisable,
               BlackoutColumn, BlackoutRequiem, BlackoutImmunity, EngraverPayment,
-              BlackoutRaviel, BaronneAssault, OtherDetach
+              BlackoutRaviel, BaronneAssault, OtherDetach, StopBaronneRevival, BaronneRevivalControls
         })
         {
             try { test(); }

@@ -63,6 +63,7 @@ namespace WindBot.Game.AI.Decks
             // handler can spend a different copy of Impermanence.
             int imperm = Executors.IndexOf(Executors.First(e => e.CardId == CardId.InfiniteImpermanence));
             Executors.Insert(imperm, new CardExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, CoverBlackout));
+            Executors.Insert(imperm, new CardExecutor(ExecutorType.Activate, CardId.CalledByTheGrave, StopBaronneRevival));
             AddExecutor(ExecutorType.Activate, CardId.Varudras, VarudrasEffect);
             AddExecutor(ExecutorType.Activate, CardId.Chaos, () => Ready() && Enemy.GetFaceupMonsters().Any(c => !c.IsDisabled())
                 && (Duel.Player == 0 || Respond() || Enemy.BattlingMonster != null));
@@ -1096,6 +1097,13 @@ namespace WindBot.Game.AI.Decks
         private bool _normalUsed, _requiemUsed, _thunderUsed, _inResponse, _taxStop, _directStop;
         private int _summonBodies, _specialEvents, _paradiseUses;
 
+        private bool CannotBanish()
+        {
+            return resolvedEffectIdList.Contains(_CardId.ArtifactLancea) ||
+                Bot.HasInSpellZone(_CardId.ImperialIronWall, true, true) ||
+                Enemy.HasInSpellZone(_CardId.ImperialIronWall, true, true);
+        }
+
         private Position Observe()
         {
             var x = new Position
@@ -1104,9 +1112,7 @@ namespace WindBot.Game.AI.Decks
                 SpecialEvents = _specialEvents, RequiemUsed = _requiemUsed, ThunderUsed = _thunderUsed,
                 ParadiseUses = _paradiseUses, Search = DefaultCheckWhetherBotCanSearch(),
                 Draw = Bot.Deck.Count >= 2 && DefaultCheckWhetherBotCanDraw(),
-                NoBanish = resolvedEffectIdList.Contains(_CardId.ArtifactLancea) ||
-                    Bot.HasInSpellZone(_CardId.ImperialIronWall, true, true) ||
-                    Enemy.HasInSpellZone(_CardId.ImperialIronWall, true, true),
+                NoBanish = CannotBanish(),
                 BanishMonster = DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone),
                 GraveLocked = Enemy.HasInSpellZone((int)Enums.Floodgate.Necrovalley, true, true),
                 BanishSpell = DefaultCheckWhetherBotWillBeBanished(CardType.Spell, CardLocation.SpellZone),
@@ -1681,6 +1687,30 @@ namespace WindBot.Game.AI.Decks
                 if (link.Targets.Any(c => c != solving?.RelatedCard && BlackoutThreatens(link, c))) return link;
             }
             return null;
+        }
+
+        private bool StopBaronneRevival()
+        {
+            // Let Baronne return to the Extra Deck, then its missing target
+            // prevents the revival. Keep Impermanence and Assault available.
+            if (Duel.Phase != DuelPhase.Standby || !Respond() || !Ready() || CannotBanish() ||
+                DefaultCheckWhetherSpellActivateWillBeNegated(Card) ||
+                Enemy.HasInSpellZone((int)Enums.Floodgate.Necrovalley, true, true) ||
+                Bot.HasInSpellZone((int)Enums.Floodgate.Necrovalley, true, true)) return false;
+            var link = Duel.CurrentChainInfo.LastOrDefault();
+            if (link == null || link.ActivatePlayer != 1 || !link.IsActivateCode(CardId.Baronne) ||
+                link.ActivateLocation != CardLocation.MonsterZone || link.ActivateDescription != Util.GetStringId(CardId.Baronne, 2) ||
+                link.RelatedCard != Duel.GetCurrentChainCard() || !Enemy.MonsterZone.Contains(link.RelatedCard) ||
+                !link.RelatedCard.IsFaceup() || DefaultCheckWhetherCardIsNegated(link.RelatedCard) ||
+                Duel.NegatedChainIndexList.Contains(Duel.CurrentChainInfo.Count) || link.Targets.Count != 1) return false;
+            var target = link.Targets[0];
+            if (target == null || target.Controller != 1 || target.Location != CardLocation.Grave ||
+                !target.IsMonster() || !Enemy.Graveyard.Contains(target)) return false;
+            // If that instance isn't offered, another copy can still negate
+            // the revived monster's effects by original name.
+            AI.SelectCard(Enemy.Graveyard.Where(c => c.OriginalCodeRule == target.OriginalCodeRule)
+                .OrderByDescending(c => c == target).ToList());
+            return true;
         }
 
         private bool CoverBlackout()
