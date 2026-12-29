@@ -1057,6 +1057,106 @@ internal static class RaiseMoonChecks
         }
     }
 
+    private static void SwordReveals(int first, int second, int expected, bool monster, bool spell, bool spent = false)
+    {
+        foreach (bool reverse in new[] { false, true })
+        {
+            // State immediately after Sword drew two. Its Lapi payment is
+            // outside the hand and is never an eligible reveal.
+            Open(Sword, Lapi, 14558127, 14558127, 27204311, 59438930, first, second);
+            duel.Turn = 2;
+            var sword = bot.Hand[0];
+            var paid = bot.Hand[1];
+            Move(sword, CardLocation.Grave);
+            Move(paid, CardLocation.Removed);
+            if (spent)
+            {
+                duel.LastSummonPlayer = 0;
+                ai.OnSummoning();
+            }
+            const int fissure = 81674782;
+            var front = monster ? Monster(BlueEyes, 0, 1) : null;
+            var back = spell ? (enemy.SpellZone[0] = Card(fissure, CardLocation.SpellZone, 1)) : null;
+            var cards = bot.Hand.Skip(4).ToArray();
+            if (reverse)
+                Array.Reverse(cards);
+            var descriptions = cards.Select(c => Desc(c.Id, 0)).ToArray();
+            string label = first + "/" + second + " vs " +
+                (monster && spell ? "both" : monster ? "monster" : spell ? "spell" : "empty field") +
+                (spent ? " normal spent" : " normal free") + " reverse=" + reverse;
+            int reply = ai.OnSelectChain(cards, descriptions, new[] { false, false }, 0);
+            Check("Choose the live Sword reveal " + label,
+                reply >= 0 && reply < cards.Length && cards[reply].IsCode(expected) && !ai.HaveSelectedCards());
+            var selected = cards[reply];
+            Link(selected, 0);
+            Move(selected, CardLocation.MonsterZone);
+            bot.MonsterZone[0] = selected;
+            duel.SummoningCards.Add(selected);
+            ai.OnSpSummoned();
+            duel.SummoningCards.Clear();
+            Finish();
+
+            if (expected == Sharna && front == null || expected == Kulshe && back == null)
+            {
+                // Special Summon the body with no target. Carol can still
+                // Normal Summon, draw and make a Rank 7 with that body.
+                var carol = cards[1 - reply];
+                Check("Reserve Carol after Sword " + label, carol.IsCode(Carol) &&
+                    bot.Hand.Contains(carol) && bot.Banished.Single() == paid);
+                Idle().SummonableCards.Add(carol);
+                Planned("Normal Summon Carol " + label, MainPhaseAction.MainAction.Summon, 0);
+                duel.LastSummonPlayer = 0;
+                ai.OnSummoning();
+                Move(carol, CardLocation.MonsterZone);
+                carol.Sequence = 1;
+                bot.MonsterZone[1] = carol;
+                Check("Take Carol's summon draw " + label, ai.OnSelectEffectYn(carol, Desc(Carol, 2)));
+                Link(carol, 2, true);
+                ai.OnDraw(0);
+                Finish();
+                if (back != null)
+                {
+                    var main = Idle();
+                    main.SpecialSummonableCards.Add(Extra(Jackpot));
+                    Extra(Bets).ActionIndex[1] = 1;
+                    main.SpecialSummonableCards.Add(Extra(Bets));
+                    Planned("Protect Bets against Dimensional Fissure " + label, MainPhaseAction.MainAction.SpSummon, 1);
+                    var pair = ai.OnSelectCard(new[] { carol, selected }, 2, 2, HintMsg.XyzMaterial, false);
+                    Check("Convert both Sword draws " + label, pair.Contains(carol) && pair.Contains(selected));
+                }
+                continue;
+            }
+
+            int offset = expected == Carol || expected == Cielo ? 2 : 1;
+            Check("Accept the summoned monster's follow-up " + label,
+                ai.OnSelectChain(new[] { selected }, new[] { Desc(expected, offset) }, new[] { false }, 0) == 0 &&
+                bot.Banished.Single() == paid && bot.Hand.Contains(cards[1 - reply]));
+            Link(selected, offset);
+            var target = expected == Sharna ? front : expected == Kulshe ? back : null;
+            if (target != null)
+                Check("Return the relevant card " + label, Pick(HintMsg.ToDeck, target) == target);
+            Finish();
+        }
+    }
+
+    private static void CompetingSwordDraws()
+    {
+        SwordReveals(Sharna, Kulshe, Kulshe, false, true);
+        SwordReveals(Sharna, Kulshe, Sharna, true, true);
+        foreach (int id in new[] { Lapi, Carol })
+        {
+            SwordReveals(Sharna, id, id == Carol ? Sharna : id, false, true);
+            SwordReveals(Kulshe, id, id == Carol ? Kulshe : id, true, false);
+            SwordReveals(Kulshe, id, Kulshe, false, true);
+            SwordReveals(Sharna, id, Sharna, true, false);
+            SwordReveals(Sharna, id, id == Carol ? Sharna : id, false, false);
+        }
+        SwordReveals(Cielo, Carol, Cielo, false, false);
+        SwordReveals(Sharna, Carol, Carol, false, true, true);
+        SwordReveals(Kulshe, Carol, Carol, true, false, true);
+        SwordReveals(Sharna, Carol, Carol, false, false, true);
+    }
+
     private static void PlannerDecisions()
     {
         CompareBosses(0, Bets);
@@ -2277,6 +2377,7 @@ internal static class RaiseMoonChecks
         DisPaterResponses();
         DrawBeforeJackpot();
         ReserveJackpotReturn();
+        CompetingSwordDraws();
         PlannerIsolation();
         DelayedChoices();
         BeastBattleForecast();

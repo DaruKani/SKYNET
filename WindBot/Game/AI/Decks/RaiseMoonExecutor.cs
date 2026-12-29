@@ -171,12 +171,16 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Stars, StarsDraw);
             AddExecutor(ExecutorType.Activate, CardId.Stars, StarsStack);
             AddExecutor(ExecutorType.Activate, CardId.City, CityRemoval);
+            AddExecutor(ExecutorType.Activate, CardId.Sharna, PreferReturnTrigger);
+            AddExecutor(ExecutorType.Activate, CardId.Kulshe, PreferReturnTrigger);
             AddExecutor(ExecutorType.Activate, CardId.Lapi, PreferDrawTrigger);
             AddExecutor(ExecutorType.Activate, CardId.Carol, PreferDrawTrigger);
             AddExecutor(ExecutorType.Activate, CardId.Sharna, ReturnOrDraw);
             AddExecutor(ExecutorType.Activate, CardId.Kulshe, ReturnOrDraw);
             AddExecutor(ExecutorType.Activate, CardId.SacredSwordOfSevenStars, SevenStarsDraw);
             AddExecutor(ExecutorType.Activate, CardId.Cielo, CieloEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Lapi, () => Card.Location == CardLocation.Hand && Effect(0) &&
+                SaveCarolForNormal() && LapiEffect());
             AddExecutor(ExecutorType.Activate, CardId.Carol, CarolEffect);
             AddExecutor(ExecutorType.Activate, CardId.Lapi, LapiEffect);
             AddExecutor(ExecutorType.Activate, CardId.City, CityEffect);
@@ -2022,13 +2026,30 @@ namespace WindBot.Game.AI.Decks
             return CanDraw && (Threatened() || (OpenChain && !HoldStack && (OwnTurn || EnemyDeployed())));
         }
 
+        private bool PreferReturnTrigger()
+        {
+            // A simultaneous draw can offer only one reveal. Prefer the
+            // monster whose return matches an actual opposing card.
+            return Card.Location == CardLocation.Hand && Effect(0) && HasReturnTarget() && Ready() && !StopHandSummons();
+        }
+
+        private bool SaveCarolForNormal()
+        {
+            return OwnTurn && (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2) &&
+                !_normalUsed && !DrawPenalty && FreeZones >= 2 && _carolRefusedAt != Bot.GetMonsterCount() &&
+                Bot.Hand.Count(c => c.IsCode(CardId.Carol)) == 1;
+        }
+
         private bool PreferDrawTrigger()
         {
-            // A simultaneous draw can offer only one reveal. Keep Sharna or
-            // Kulshe first against a board and preserve an unlocked third
-            // material for Arise-Heart before taking a LIGHT-only draw.
-            if (CurrentTiming == -1 || Card.Location != CardLocation.Hand || !Effect(0) ||
-                !CanDraw || HoldStack || Enemy.GetFieldCount() != 0 || !Ready() || StopHandSummons())
+            // Let another offered reveal make the first Level 7. Carol can
+            // still summon herself below if no other hand trigger is usable.
+            if (Card.IsCode(CardId.Carol) && SaveCarolForNormal())
+                return false;
+            // Preserve an unlocked third material for Arise-Heart before
+            // taking a LIGHT-only draw.
+            if (Card.Location != CardLocation.Hand || !Effect(0) ||
+                !CanDraw || HoldStack || !Ready() || StopHandSummons())
                 return false;
             return _lightXyzOnly || LevelSevens().Count < 2 || !Bot.HasInExtra(CardId.AriseHeart);
         }
@@ -2042,10 +2063,9 @@ namespace WindBot.Game.AI.Decks
         {
             if (!Ready())
                 return false;
+            bool target = HasReturnTarget();
             if (OnField())
-                return HasReturnTarget();
-            bool sharna = Card.IsCode(CardId.Sharna);
-            bool target = sharna ? Enemy.GetMonsterCount() > 0 : Enemy.GetSpellCount() > 0;
+                return target;
             if (Card.Location != CardLocation.Hand)
                 return false;
             if (Effect(0) || (ActivateDescription == -1 && AI.SelectingEffectYn))
