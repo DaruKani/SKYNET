@@ -1818,6 +1818,37 @@ namespace WindBot.Game.AI.Decks
                 card.Location == CardLocation.MonsterZone && card.IsFaceup();
         }
 
+        private bool SaveAssault()
+        {
+            // Summoner alone is a blocker. Keep the trap for Martyr's
+            // on-summon placement or a Level 10 unless we need that body now.
+            if (Card.Location != CardLocation.SpellZone || !Card.IsFacedown() || Enemy.BattlingMonster != null ||
+                !Hand(CardId.Summoner) && !Grave(CardId.Summoner) || Hand(CardId.Martyr) || Grave(CardId.Martyr) ||
+                Beasts.Any(id => Field(id) || Hand(id) || Grave(id))) return false;
+
+            var blackout = PendingBlackout();
+            if (blackout != null && Duel.CurrentChainInfo.Count == 2)
+            {
+                // A live set Impermanence already covers this column. Do
+                // not chain the threatened Assault to our own protection.
+                var cover = Duel.CurrentChainInfo[1];
+                var trap = cover.RelatedCard;
+                if (cover.ActivatePlayer == 0 && cover.IsActivateCode(CardId.InfiniteImpermanence) &&
+                    cover.ActivateLocation == CardLocation.SpellZone && !Duel.NegatedChainIndexList.Contains(2) &&
+                    Bot.SpellZone.Contains(trap) && trap.IsFaceup() && !_leftFieldThisChain.Contains(trap) &&
+                    trap.Sequence == 4 - blackout.ActivateSequence && !DefaultCheckWhetherCardIsNegated(trap) &&
+                    !DefaultCheckWhetherSpellActivateWillBeNegated(trap) && cover.Targets.Any(c =>
+                        Enemy.MonsterZone.Contains(c) && c.IsFaceup() && !c.IsDisabled() &&
+                        !_leftFieldThisChain.Contains(c) && !c.IsMonsterImmuneTrap())) return true;
+            }
+            if (Duel.Player != 1 || DefaultOnBecomeTarget() ||
+                Duel.CurrentChainInfo.Any(link => link.IsActivateCode(_CardId.HeavyStorm)) ||
+                Bot.Graveyard.Any(c => c.Id == CardId.Summoner && DefaultOnBecomeTarget(c))) return false;
+            // At Battle Start let Blackout put Martyr in the grave first.
+            return Duel.Phase < DuelPhase.BattleStart || Duel.Phase == DuelPhase.BattleStart &&
+                Bot.GetFaceupMonsters().Any(c => c.Id == CardId.Martyr && BlackoutThreatens(blackout, c));
+        }
+
         private bool CombinedAssault()
         {
             if (Card.Location == CardLocation.Grave)
@@ -1833,7 +1864,7 @@ namespace WindBot.Game.AI.Decks
                     Enemy.GetMonsterCount() == 0 && Enemy.LifePoints <= 5000 ||
                     available.Any(c => c.Location == CardLocation.MonsterZone && Duel.ChainTargets.Contains(c));
             }
-            return Enemy.GetMonsters().Concat(Enemy.GetSpells()).Any(c => c.IsFaceup() && !c.IsDisabled()) &&
+            return !SaveAssault() && Enemy.GetMonsters().Concat(Enemy.GetSpells()).Any(c => c.IsFaceup() && !c.IsDisabled()) &&
                 (Duel.Player == 0 || Respond() || Duel.Phase >= DuelPhase.BattleStart);
         }
 

@@ -85,10 +85,11 @@ internal static class SacredBeastFiendsmithChecks
         internal void Move(ClientCard card, CardLocation destination, int slot = 0)
         {
             var previous = card.Location;
+            int player = card.Controller;
             card.LastLocation = previous;
-            Duel.RemoveCard(previous, card, 0, card.Sequence);
-            Duel.AddCard(destination, card, 0, slot, (int)CardPosition.FaceUpAttack, card.RawId);
-            AI.OnMove(card, 0, (int)previous, 0, (int)destination);
+            Duel.RemoveCard(previous, card, player, card.Sequence);
+            Duel.AddCard(destination, card, player, slot, (int)CardPosition.FaceUpAttack, card.RawId);
+            AI.OnMove(card, player, (int)previous, player, (int)destination);
         }
 
         internal void Summoned(params ClientCard[] cards)
@@ -147,6 +148,9 @@ internal static class SacredBeastFiendsmithChecks
             AI.OnChainEnd();
             Duel.CurrentChain.Clear();
             Duel.CurrentChainInfo.Clear();
+            Duel.ChainTargets.Clear();
+            Duel.LastChainTargets.Clear();
+            Duel.ChainTargetOnly.Clear();
             Duel.NegatedChainIndexList.Clear();
             Duel.SolvingChainIndex = 0;
             Duel.LastChainPlayer = -1;
@@ -1146,6 +1150,132 @@ internal static class SacredBeastFiendsmithChecks
         }
     }
 
+    private static void ReserveAssault()
+    {
+        // Without Called by, a lone Level 8 Summoner does not interfere with
+        // Baronne's revival, Mo Ye's token or Chixiao's monster negate.
+        var f = DefensiveResponse(3);
+        var martyr = f.Add(C.Martyr, CardLocation.MonsterZone, 1);
+        f.Add(C.Summoner, CardLocation.Grave);
+        f.Add(C.Paradise, CardLocation.SpellZone, 5);
+        var trap = f.Add(C.Assault, CardLocation.SpellZone, 2);
+        trap.Position = (int)CardPosition.FaceDownDefence;
+        var baronne = OpposingMonster(f, C.Baronne, 1);
+        var chixiao = OpposingMonster(f, 69248256, 2);
+        var moYe = OpposingGrave(f, MoYe);
+        var fuel = OpposingGrave(f, 93490856);
+        f.Duel.Phase = DuelPhase.Standby;
+        f.AI.OnNewPhase();
+        f.Link(baronne, C.Baronne * 16 + 2, false);
+        f.Duel.CurrentChainInfo.Last().Targets.Add(moYe);
+        Func<int> answer = () => f.AI.OnSelectChain(new[] { trap }, new[] { C.Assault * 16 }, new[] { false });
+        Check(answer() == -1 && !f.AI.HaveSelectedCards(), "Hold Assault through the Standby revival");
+        f.Move(baronne, CardLocation.Extra);
+        f.Move(moYe, CardLocation.MonsterZone);
+        f.End(false);
+        f.Link(moYe, MoYe * 16, false);
+        Check(answer() == -1 && !f.AI.HaveSelectedCards(), "Do not spend Assault on the Mo Ye token trigger");
+        f.End(false);
+        f.Duel.Phase = DuelPhase.Main1;
+        f.AI.OnNewPhase();
+        f.Link(chixiao, chixiao.Id * 16 + 1, false);
+        f.Move(fuel, CardLocation.Removed);
+        f.Duel.CurrentChainInfo.Last().Targets.Add(martyr);
+        Check(answer() == -1 && !f.AI.HaveSelectedCards(), "Hold Assault while Chixiao targets Martyr");
+        f.End(false);
+        f.Duel.Phase = DuelPhase.BattleStart;
+        f.AI.OnNewPhase();
+        Check(answer() == 0, "Use the saved Assault when Summoner's 3000 DEF matters in battle");
+    }
+
+    private static void AssaultAfterBlackout()
+    {
+        foreach (bool reversed in new[] { false, true })
+        {
+            var f = DefensiveResponse(3);
+            f.Duel.Phase = DuelPhase.BattleStart;
+            f.AI.OnNewPhase();
+            f.Add(C.Released, CardLocation.Grave);
+            var martyr = f.Add(C.Martyr, CardLocation.MonsterZone);
+            var summoner = f.Add(C.Summoner, CardLocation.Grave);
+            var paradise = f.Add(C.Paradise, CardLocation.SpellZone, 5);
+            var trap = f.Add(C.Assault, CardLocation.SpellZone, 2);
+            trap.Position = (int)CardPosition.FaceDownDefence;
+            OpposingMonster(f, 69248256, 1);
+            var blackout = OpenBlackout(f, martyr, paradise);
+            Check(f.AI.OnSelectChain(new[] { trap }, new[] { C.Assault * 16 }, new[] { false }) == -1 &&
+                !f.AI.HaveSelectedCards(), "Wait for Blackout to put Martyr in reach of the surviving Assault");
+            f.Duel.SolvingChainIndex = 1;
+            f.Move(f.Enemy.MonsterZone[0], CardLocation.Grave);
+            f.Move(martyr, CardLocation.Grave);
+            f.Move(paradise, CardLocation.Grave);
+            f.Move(blackout, CardLocation.Grave);
+            f.End(false);
+            Check(f.AI.OnSelectChain(new[] { trap }, new[] { C.Assault * 16 }, new[] { false }) == 0,
+                "Use the saved Assault after Blackout resolves");
+            trap.Position = (int)CardPosition.FaceUpAttack;
+            f.Link(trap, C.Assault * 16, true);
+            var offers = new[] { summoner, martyr };
+            if (reversed) Array.Reverse(offers);
+            Check(f.AI.OnSelectCard(offers, 1, 1, HintMsg.SpSummon, false).Single() == martyr,
+                "Revive the newly available Martyr before Summoner");
+            f.Move(martyr, CardLocation.MonsterZone);
+            martyr.Position = (int)CardPosition.FaceUpDefence;
+            f.Summoned(martyr);
+            f.Move(trap, CardLocation.Grave);
+            f.End(false);
+            Check(f.AI.OnSelectEffectYn(martyr, C.Martyr * 16), "Use the revived Martyr's placement trigger");
+            f.Link(martyr, C.Martyr * 16, true);
+            var field = Card(C.Paradise, CardLocation.Deck, 0);
+            var clap = Card(C.Thunderclap, CardLocation.Deck, 0);
+            Check(f.AI.OnSelectCard(new[] { field, clap }, 1, 1, HintMsg.ToField, false).Single() == clap,
+                "Prepare Thunderclap with Released available to find a Level 10 next turn");
+        }
+    }
+
+    private static void MirroredAssault()
+    {
+        foreach (string state in new[] { "off-column", "mirrored", "reversed" })
+        {
+            int slot = state == "off-column" ? 0 : 1;
+            var f = DefensiveResponse(3);
+            f.Duel.Phase = DuelPhase.BattleStart;
+            f.AI.OnNewPhase();
+            var paradise = f.Add(C.Paradise, CardLocation.SpellZone, 5);
+            var trap = f.Add(C.Assault, CardLocation.SpellZone, 2);
+            var imperm = f.Add(C.InfiniteImpermanence, CardLocation.SpellZone, slot);
+            trap.Position = imperm.Position = (int)CardPosition.FaceDownDefence;
+            var summoner = f.Add(C.Summoner, CardLocation.Grave);
+            OpenBlackout(f, trap, paradise);
+            var answers = new[] { trap, imperm };
+            var descriptions = new[] { C.Assault * 16, 0 };
+            if (state == "reversed")
+            {
+                Array.Reverse(answers);
+                Array.Reverse(descriptions);
+            }
+            int answer = f.AI.OnSelectChain(answers, descriptions, new bool[2]);
+            if (slot != 1)
+            {
+                Check(answer == 0, "Spend targeted Assault when the set Impermanence is off-column");
+                trap.Position = (int)CardPosition.FaceUpAttack;
+                f.Link(trap, C.Assault * 16, true);
+                Check(f.AI.OnSelectCard(new[] { summoner }, 1, 1, HintMsg.SpSummon, false).Single() == summoner,
+                    "The summoned defender is outside Blackout's fixed targets");
+                continue;
+            }
+            Check(answer == Array.IndexOf(answers, imperm), "Use mirrored Impermanence first to save both targets");
+            imperm.Position = (int)CardPosition.FaceUpAttack;
+            f.Link(imperm, 0, false);
+            var moYe = f.Enemy.MonsterZone[0];
+            Check(f.AI.OnSelectCard(new[] { moYe }, 1, 1, HintMsg.Disable, false).Single() == moYe,
+                "Target Mo Ye to disable Blackout's column");
+            f.Duel.CurrentChainInfo.Last().Targets.Add(moYe);
+            Check(f.AI.OnSelectChain(new[] { trap }, new[] { C.Assault * 16 }, new[] { false }) == -1 &&
+                !f.AI.HaveSelectedCards(), "Keep Assault set behind the pending mirrored Impermanence");
+        }
+    }
+
     private static void BlackoutDisable()
     {
         foreach (bool reversed in new[] { false, true })
@@ -1602,7 +1732,8 @@ internal static class SacredBeastFiendsmithChecks
               CaesarWithTributes, CaesarWithoutHamon, CaesarDuplicateHamon, CaesarAlternatives,
               CaesarSetup, CaesarLethal, LacrimaDamageCost, BlackoutTributes, BlackoutDisable,
               BlackoutColumn, BlackoutRequiem, BlackoutImmunity, EngraverPayment,
-              BlackoutRaviel, BaronneAssault, OtherDetach, StopBaronneRevival, BaronneRevivalControls
+              BlackoutRaviel, BaronneAssault, OtherDetach, StopBaronneRevival, BaronneRevivalControls,
+              ReserveAssault, AssaultAfterBlackout, MirroredAssault
         })
         {
             try { test(); }
