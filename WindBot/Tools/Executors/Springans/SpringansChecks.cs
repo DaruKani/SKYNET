@@ -1519,45 +1519,8 @@ internal static class SpringansChecks
         champion.RawOverlays.Remove(Id.Captain);
         captain.OwnTargets.Clear();
         duel.AddCard(CardLocation.Grave, captain, 0, bot.Graveyard.Count, captain.Position, captain.Id);
-        BeginLink(LeaveHand(Id.Tally, CardLocation.SpellZone), Id.Tally * 16);
-        if (scenario == "Crow") BanishWithCrow(captain);
-        duel.SolvingChainIndex = 1;
-        ClientCard kitt = ai.OnSelectCard(new[] { DeckCard(Id.Rockey), DeckCard(Id.SpringKitt), DeckCard(Id.Brothers) },
-            1, 1, HintMsg.AddToHand, false).Single();
-        Check(kitt.Id == Id.SpringKitt, "Search Kitt after paying with Captain");
-        duel.AddCard(CardLocation.Hand, kitt, 0, bot.Hand.Count, kitt.Position, kitt.Id);
-        ai.OnMove(kitt, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
-        var bodies = scenario == "Crow" ? new[] { kitt } : new[] { kitt, captain };
-        Check(ai.OnSelectYesNo(Id.Tally * 16 + 2)
-            && ai.OnSelectCard(bodies, 1, 1, 0, false).Single() == bodies.Last(),
-            "Use the single revival for Captain unless banished, " + scenario);
-        if (scenario == "Crow") return;
-        bot.Graveyard.Remove(captain);
-        duel.AddCard(CardLocation.MonsterZone, captain, 0, 1, captain.Position, captain.Id);
-        ai.OnMove(captain, 0, (int)CardLocation.Grave, 0, (int)CardLocation.MonsterZone);
-        ai.OnChainSolved(1);
-        duel.RemoveCard(CardLocation.SpellZone, tally, 0, 0);
-        duel.AddCard(CardLocation.Grave, tally, 0, bot.Graveyard.Count, tally.Position, tally.Id);
-        FinishChain();
-        Check(ChainOffer(champion, 2), "Trigger Champion after detaching Captain");
-        BeginLink(champion, Id.Champion * 16 + 2);
-        Check(ai.OnSelectCard(new[] { field, captain, champion, chixiao, qixing }, 1, 1, HintMsg.Target, false).Single() == qixing,
-            "Remove Qixing while retaining Captain and Champion");
-        duel.SolvingChainIndex = 1;
-        duel.RemoveCard(CardLocation.MonsterZone, qixing, 1, 1);
-        duel.AddCard(CardLocation.Extra, qixing, 1, 0, (int)CardPosition.FaceDownDefence, qixing.Id);
-        ai.OnMove(qixing, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Extra);
-        ai.OnChainSolved(1);
-        FinishChain();
-        menu = Menu();
-        Normal(menu, Id.SpringKitt);
-        OfferHandEffect(menu, Id.SpringKitt, Id.SpringKitt * 16);
-        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Kitt joins Captain without spending the normal summon");
-        BeginLink(kitt, Id.SpringKitt * 16);
-        duel.SolvingChainIndex = 1;
-        LeaveHand(Id.SpringKitt, CardLocation.MonsterZone, 2);
-        ai.OnChainSolved(1);
-        FinishChain();
+        ClientCard kitt = ReviveCaptain(scenario, captain, champion, qixing);
+        if (kitt == null) return;
         duel.Turn = 3;
         OpposingMain();
         ClientCard threat = Opponent(Id.Dragite, 1);
@@ -1578,6 +1541,200 @@ internal static class SpringansChecks
         Check(ai.OnSelectCard(new[] { field, champion, captain, kitt, chixiao }, 1, 1, HintMsg.Target, false).Single() == chixiao
             && ai.OnSelectOption(new[] { Id.Champion * 16 + 3, Id.Champion * 16 + 4 }) == 1,
             "Return the remaining Chixiao to the Extra Deck");
+    }
+
+    private static ClientCard ReviveCaptain(string scenario, ClientCard captain, ClientCard champion, ClientCard target)
+    {
+        ClientCard tally = LeaveHand(Id.Tally, CardLocation.SpellZone);
+        BeginLink(tally, Id.Tally * 16);
+        if (scenario == "Crow") BanishWithCrow(captain);
+        duel.SolvingChainIndex = 1;
+        ClientCard kitt = ai.OnSelectCard(new[] { DeckCard(Id.Rockey), DeckCard(Id.SpringKitt), DeckCard(Id.Brothers) },
+            1, 1, HintMsg.AddToHand, false).Single();
+        Check(kitt.Id == Id.SpringKitt, "Search Kitt for the separate hand summon");
+        duel.AddCard(CardLocation.Hand, kitt, 0, bot.Hand.Count, kitt.Position, kitt.Id);
+        ai.OnMove(kitt, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
+        var bodies = scenario == "Crow" ? new[] { kitt } : new[] { kitt, captain };
+        Check(ai.OnSelectYesNo(Id.Tally * 16 + 2)
+            && ai.OnSelectCard(bodies, 1, 1, 0, false).Single() == bodies.Last(),
+            "Use the single revival for Captain unless banished, " + scenario);
+        if (scenario == "Crow") return null;
+        bot.Graveyard.Remove(captain);
+        duel.AddCard(CardLocation.MonsterZone, captain, 0, 1, captain.Position, captain.Id);
+        ai.OnMove(captain, 0, (int)CardLocation.Grave, 0, (int)CardLocation.MonsterZone);
+        ai.OnChainSolved(1);
+        duel.RemoveCard(CardLocation.SpellZone, tally, 0, 0);
+        duel.AddCard(CardLocation.Grave, tally, 0, bot.Graveyard.Count, tally.Position, tally.Id);
+        FinishChain();
+        Check(ChainOffer(champion, 2), "Trigger Champion after paying for Tally");
+        BeginLink(champion, Id.Champion * 16 + 2);
+        var offers = new[] { bot.SpellZone[5], captain, champion }.Concat(duel.Fields[1].GetFaceupMonsters()).ToList();
+        Check(ai.OnSelectCard(offers, 1, 1, HintMsg.Target, false).Single() == target,
+            "Remove the strongest opposing monster while retaining Captain and Champion");
+        duel.SolvingChainIndex = 1;
+        duel.RemoveCard(CardLocation.MonsterZone, target, 1, target.Sequence);
+        duel.AddCard(CardLocation.Extra, target, 1, 0, (int)CardPosition.FaceDownDefence, target.Id);
+        ai.OnMove(target, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Extra);
+        ai.OnChainSolved(1);
+        FinishChain();
+        MainPhase menu = Menu();
+        Normal(menu, Id.SpringKitt);
+        OfferHandEffect(menu, Id.SpringKitt, Id.SpringKitt * 16);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Kitt joins Captain without spending the normal summon");
+        BeginLink(kitt, Id.SpringKitt * 16);
+        duel.SolvingChainIndex = 1;
+        LeaveHand(Id.SpringKitt, CardLocation.MonsterZone, 2);
+        ai.OnChainSolved(1);
+        FinishChain();
+        return kitt;
+    }
+
+    private static void MagiaWindow(string scenario)
+    {
+        const int magiaId = 12381100, monsterHint = magiaId * 16 + 3;
+        Start(2, Id.Golgonda, Id.Booty, Id.Fraktall, Id.Barrage, Id.Captain, Id.InfiniteImpermanence);
+        ClientCard magia = Opponent(magiaId, 0);
+        Opponent(89604813, 1); // Blue-Eyes Ultimate Spirit Dragon
+        Opponent(26268488, 2); // Stardust Sifr Divine Dragon
+        duel.AddCard(CardLocation.Removed, 21123811, 1, 0, (int)CardPosition.FaceUpAttack);
+        LeaveHand(Id.InfiniteImpermanence, CardLocation.Grave);
+        LeaveHand(Id.Fraktall, CardLocation.Grave);
+        LeaveHand(Id.Barrage, CardLocation.Grave);
+        // Magia negated the first field spell. Its monster response has a separate player hint.
+        ClientCard first = LeaveHand(Id.Golgonda, CardLocation.SpellZone, 5);
+        BeginLink(first);
+        BeginLink(magia, magiaId * 16 + 1);
+        duel.SolvingChainIndex = 2;
+        duel.NegatedChainIndexList.Add(1);
+        duel.RemoveCard(CardLocation.SpellZone, first, 0, 5);
+        duel.AddCard(CardLocation.Grave, first, 0, bot.Graveyard.Count, first.Position, first.Id);
+        ai.OnChainSolved(2);
+        duel.SolvingChainIndex = 1;
+        ai.OnChainSolved(1);
+        FinishChain();
+        if (scenario == "spent" || scenario == "reset" || scenario == "our hint")
+            ai.OnPlayerHint(scenario == "our hint" ? 0 : 1, (int)PlayerHintType.DescAdd, monsterHint);
+        if (scenario == "reset")
+        {
+            ai.OnPlayerHint(1, (int)PlayerHintType.DescRemove, monsterHint);
+            duel.Turn = 4;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+        }
+        if (scenario == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(magia, 1, null);
+        if (scenario == "no Champion") ExtraGrave(Id.Champion);
+        if (scenario == "Necrovalley") duel.AddCard(CardLocation.SpellZone, Id.Necrovalley, 1, 5, (int)CardPosition.FaceUpAttack);
+        LeaveHand(Id.Booty, CardLocation.Grave);
+        ClientCard field = DeckCard(Id.Golgonda);
+        duel.AddCard(CardLocation.SpellZone, field, 0, 5, (int)CardPosition.FaceUpAttack, field.Id);
+        ClientCard captain = LeaveHand(Id.Captain, scenario == "banished" ? CardLocation.Removed : CardLocation.Grave);
+        if (scenario == "spent Captain") ResolveSetup(captain, 0);
+        if (scenario != "proper")
+        {
+            BeginLink(field, Id.Golgonda * 16);
+            duel.SolvingChainIndex = 1;
+        }
+        bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == Id.Merrymaker));
+        ClientCard merry = Body(Id.Merrymaker, 0);
+        duel.LastSummonPlayer = 0;
+        duel.LastSummonedCards.Add(merry);
+        ai.OnSpSummoned();
+        duel.LastSummonedCards.Clear();
+        if (scenario != "proper")
+        {
+            ai.OnChainSolved(1);
+            FinishChain();
+        }
+        bool skip = scenario == "Veiler" || scenario == "negated" || scenario == "reported" || scenario == "attach"
+            || scenario == "reset" || scenario == "our hint";
+        bool mill = scenario == "attach" ? ChainOffer(merry, 0)
+            : ai.OnSelectEffectYn(merry, scenario == "Veiler" ? -1 : Id.Merrymaker * 16);
+        Check(mill != skip && !ai.HaveSelectedCards(), (skip ? "Preserve Merry against Magia" : "Take Merry's send") + ", " + scenario);
+        if (!skip || scenario == "reset" || scenario == "our hint") return;
+        MainPhase menu = Menu();
+        ClientCard champion = bot.ExtraDeck.Single(c => c.Id == Id.Champion);
+        OfferExtra(menu, champion);
+        OfferEffect(menu, captain, Id.Captain * 16);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Try Captain from the GY before ranking up");
+        BeginLink(captain, Id.Captain * 16);
+        Check(ai.OnSelectCard(new[] { merry }, 1, 1, HintMsg.Target, false).Single() == merry, "Offer Captain to Merry");
+        if (scenario == "attach")
+        {
+            bot.Graveyard.Remove(captain);
+            captain.Location = CardLocation.Overlay;
+            merry.RawOverlays.Add(Id.Captain);
+        }
+        else
+        {
+            ai.OnPlayerHint(1, (int)PlayerHintType.DescAdd, monsterHint);
+            BeginLink(magia, magiaId * 16 + 1);
+            duel.SolvingChainIndex = 2;
+            duel.NegatedChainIndexList.Add(1);
+            ai.OnChainSolved(2);
+        }
+        // An activation negated by Magia can end the chain without a
+        // separate solved message for the original attachment.
+        if (scenario == "attach" || scenario == "reported")
+        {
+            duel.SolvingChainIndex = 1;
+            ai.OnChainSolved(1);
+        }
+        FinishChain();
+        menu = Menu();
+        OfferExtra(menu, champion);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.SpSummon
+            && ai.OnSelectCard(new[] { merry }, 1, 1, HintMsg.XyzMaterial, false).Single() == merry,
+            "Rank up the surviving Merry, " + scenario);
+        ai.CleanSelectMaterials();
+        merry.Location = CardLocation.Overlay;
+        ai.OnMove(merry, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Overlay);
+        bot.ExtraDeck.Remove(champion);
+        duel.AddCard(CardLocation.MonsterZone, champion, 0, 0, (int)CardPosition.FaceUpAttack, champion.Id);
+        if (scenario == "attach") champion.RawOverlays.Add(Id.Captain);
+        champion.RawOverlays.Add(Id.Merrymaker);
+        merry.OwnTargets.Add(champion);
+        duel.LastSummonedCards.Add(champion);
+        ai.OnSpSummoned();
+        duel.LastSummonedCards.Clear();
+        menu = Menu();
+        OfferEffect(menu, champion, Id.Champion * 16 + 1);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Use Champion's search, " + scenario);
+        BeginLink(champion, Id.Champion * 16 + 1);
+        if (scenario == "Veiler")
+        {
+            ClientCard veiler = Make(97268402, CardLocation.Hand);
+            veiler.Controller = 1;
+            BeginLink(veiler);
+            duel.AddCard(CardLocation.Grave, veiler, 1, 0, veiler.Position, veiler.Id);
+            duel.CurrentChainInfo.Last().Targets.Add(champion);
+            duel.SolvingChainIndex = 2;
+            typeof(ClientCard).GetProperty("Disabled").SetValue(champion, 1, null);
+            duel.NegatedChainIndexList.Add(1);
+            ai.OnChainSolved(2);
+            duel.SolvingChainIndex = 1;
+            ai.OnChainSolved(1);
+            FinishChain();
+            Check(ai.OnSelectIdleCmd(Menu()).Action == Action.ToBattlePhase && !ai.HaveSelectedCards(),
+                "Do not retain a search choice after Veiler stops Champion");
+            return;
+        }
+        duel.SolvingChainIndex = 1;
+        ClientCard tally = ai.OnSelectCard(new[] { DeckCard(Id.Regulus), DeckCard(Id.Tally), DeckCard(Id.SpringKitt) },
+            1, 1, HintMsg.AddToHand, false).Single();
+        Check(tally.Id == Id.Tally, "Find Tally after Magia's response");
+        duel.AddCard(CardLocation.Hand, tally, 0, bot.Hand.Count, tally.Position, tally.Id);
+        ai.OnMove(tally, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
+        ai.OnChainSolved(1);
+        FinishChain();
+        if (scenario == "attach") return; // The two-material continuation is covered by CaptainPayment.
+        menu = Menu();
+        OfferHandEffect(menu, Id.Tally, Id.Tally * 16);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate && ai.OnSelectYesNo(Id.Tally * 16 + 1)
+            && ai.OnSelectCard(new[] { merry }, 1, 1, HintMsg.RemoveXyz, false).Single() == merry,
+            "Pay Tally with the lone Merry after Magia stopped Captain");
+        champion.RawOverlays.Clear();
+        duel.AddCard(CardLocation.Grave, merry, 0, bot.Graveyard.Count, merry.Position, merry.Id);
+        ReviveCaptain(scenario, captain, champion, magia);
     }
 
     private static void TallyRecovery()
@@ -2645,6 +2802,9 @@ internal static class SpringansChecks
         foreach (string scenario in new[] { "absent", "disabled", "spent", "Lancea", "no discard", "no Merry",
             "admitted", "Called By", "Ash", "direct", "reset" })
             ProtectGolgonda(scenario);
+        foreach (string scenario in new[] { "spent", "disabled", "no Champion", "Necrovalley", "proper", "banished",
+            "spent Captain", "Veiler", "negated", "reported", "attach", "reset", "our hint" })
+            MagiaWindow(scenario);
         Console.WriteLine("Passed {0} Springans checks.", checks);
         return 0;
     }

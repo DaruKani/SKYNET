@@ -58,6 +58,7 @@ namespace WindBot.Game.AI.Decks
             public const int Dragite = 9464441; // Adamancipator Risen - Dragite
             public const int Qixing = 47710198; // Swordsoul Sinister Sovereign - Qixing Longyuan
             public const int Chengying = 96633955; // Swordsoul Supreme Sovereign - Chengying
+            public const int Magia = 12381100; // Dragon Master Magia
         }
 
         private static readonly int[] MainList =
@@ -1073,6 +1074,10 @@ namespace WindBot.Game.AI.Decks
         public override void OnChainEnd()
         {
             base.OnChainEnd();
+            // Magia can negate the activation before the attachment resolves.
+            // Count the attempted effect while all activation links remain.
+            if (Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Captain)
+                && link.ActivateDescription == Util.GetStringId(CardId.Captain, 0))) spent.Add(CardId.Captain);
             hammerForShuraig = null;
             gungHoRegulus = null;
             payingTally = false;
@@ -1710,6 +1715,15 @@ namespace WindBot.Game.AI.Decks
             if (!Ready()) return false;
             if (ActivateDescription == Util.GetStringId(CardId.Merrymaker, 1))
                 return Duel.Player == 1 && (Util.IsChainTarget(Card) || Enemy.GetMonsterCount() > 0);
+            // Magia's monster negate destroys Merry if we use the optional
+            // mill. Captain can offer its attachment from the GY first.
+            if (Duel.Player == 0 && Card == cheatedMerry && Card.OverlayCount == 0 && !Card.IsMonsterNotBeXyzMaterial()
+                && !bearLock && !hammerLock && !GraveLocked() && Grave(CardId.Captain)
+                && !spent.Contains(CardId.Captain) && !DefaultCheckWhetherCardIdIsNegated(CardId.Captain)
+                && Bot.HasInExtra(CardId.Champion) && !spent.Contains(CardId.Tally) && Live(CardId.Tally)
+                && Searchable(CardId.SpringKitt) && !Enemy.HintDescriptions.Contains(Util.GetStringId(CardId.Magia, 3))
+                && Enemy.GetFaceupMonsters().Any(c => c.IsCode(CardId.Magia) && !DefaultCheckWhetherCardIsNegated(c)))
+                return false;
             return Bot.HasInDeck(CardId.Rockey, CardId.Brothers, CardId.Captain, CardId.SpringKitt);
         }
 
@@ -1790,7 +1804,8 @@ namespace WindBot.Game.AI.Decks
         private bool CaptainFollowup(int freeZones)
         {
             return cheatedHost && !properHost && CanExtendWithKitt(freeZones)
-                && Body(CardId.Champion).Overlays.Contains(CardId.Merrymaker)
+                && (Body(CardId.Champion).Overlays.Contains(CardId.Merrymaker)
+                    || Body(CardId.Champion).OverlayCount == 0 && spent.Contains(CardId.Captain))
                 && !Hand(CardId.Regulus) && !GraveLocked() && !disconnected.IsCancellationRequested
                 && !enemyResolvedEffectIdList.Contains(_CardId.MaxxC)
                 && !enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos)
