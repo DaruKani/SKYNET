@@ -475,6 +475,27 @@ namespace WindBot.Game.AI.Decks
             return 4;
         }
 
+        private bool NeedBlazeNextTurn()
+        {
+            if (Duel.Player != 1 || Duel.Phase != DuelPhase.End || Bot.HasInHandOrInSpellZone(CardId.Blaze))
+                return false;
+            List<ClientCard> monsters = Bot.GetFaceupMonsters();
+            var bosses = monsters.Where(c => c.IsCode(CardId.Exodia) && !c.IsDisabled()).ToList();
+            int upkeep = 1000 * bosses.Count;
+            int nextLife = Bot.LifePoints - upkeep;
+            // Prioritize a finish only when we can survive exactly one more
+            // Standby. An empty field may already be lethal without halving LP.
+            if (nextLife <= 0 || nextLife > upkeep || bosses.All(_piercing.Contains)) return false;
+            if (Enemy.IsFieldEmpty() && monsters.Where(c => c.IsAttack()).Sum(c => c.Attack)
+                + nextLife * bosses.Count >= Enemy.LifePoints) return false;
+
+            // The granted effect cannot destroy its own Normal Spell or a
+            // Field Spell, and cannot equip a piece placed by Temple.
+            bool fuel = Bot.GetSpellCountWithoutField() + Enemy.GetSpellCountWithoutField() > 0
+                || Bot.Hand.Any(c => c.IsTrap() || c.IsSpell() && !c.IsCode(CardId.Ankh, CardId.Temple));
+            return fuel && Pieces.All(id => Bot.HasInHand(id) || Bot.DeckTrackingActive && Bot.HasInDeck(id));
+        }
+
         public override IList<ClientCard> OnSelectCard(IList<ClientCard> cards, int min, int max, int hint, bool cancelable)
         {
             if (cards.Count == 0 || max < 1) return base.OnSelectCard(cards, min, max, hint, cancelable);
@@ -510,7 +531,7 @@ namespace WindBot.Game.AI.Decks
                 return cards.OrderByDescending(c => c.IsCode(CardId.Exodia)).Take(1).ToList();
             if (link.IsActivateCode(CardId.Exodia) && hint == HintMsg.Set)
             {
-                int preferred = Bot.HasInSpellZone(CardId.Fires) ? CardId.Blaze : CardId.Fires;
+                int preferred = Bot.HasInSpellZone(CardId.Fires) || NeedBlazeNextTurn() ? CardId.Blaze : CardId.Fires;
                 return cards.OrderByDescending(c => c.IsCode(preferred)).Take(1).ToList();
             }
             if (link.IsActivateCode(CardId.Blaze) && hint == HintMsg.Faceup)

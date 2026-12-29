@@ -739,6 +739,148 @@ internal static class MillenniumEXODChecks
         Check(Picks(golem, golem), "Golem may search a fresh Temple after the turn reset, negate=" + negate);
     }
 
+    // Incarnate loses 1000 per copy at our next Standby. A Set during
+    // the opponent's End Phase is usable before the next Battle Phase.
+    private static void EndPhaseSet(int life, string board, int expected)
+    {
+        bool own = board == "our turn";
+        Start(own ? 3 : 4, Shield, Golem, Sengenjin, Temple, Arm);
+        duel.Player = own ? 0 : 1;
+        duel.Phase = DuelPhase.End;
+        ai.OnNewPhase();
+        bot.LifePoints = life;
+        var body = Move(bot.ExtraDeck[0], CardLocation.MonsterZone);
+        Move(InHand(Temple), CardLocation.SpellZone, 5);
+        if (board == "field spell only") Move(InHand(Shield), CardLocation.Grave);
+        else Move(InHand(Shield), CardLocation.SpellZone);
+        if (board == "missing limb") Move(InHand(Arm), CardLocation.Grave);
+        if (board == "placed limb") Move(InHand(Arm), CardLocation.SpellZone, 1);
+        if (board == "two copies")
+        {
+            Move(bot.ExtraDeck[0], CardLocation.MonsterZone, 1);
+        }
+        else
+        {
+            Move(InHand(Golem), CardLocation.MonsterZone, 1);
+            Move(InHand(Sengenjin), CardLocation.MonsterZone, 2);
+        }
+        if (board == "already lethal") duel.Fields[1].LifePoints = 5000;
+        Link(body, Desc(Incarnate, 2));
+        duel.SolvingChainIndex = 1;
+        var options = new[] { FromDeck(Fires), FromDeck(Blaze) };
+        if (expected == Fires) Array.Reverse(options);
+        Check(ai.OnSelectCard(options, 1, 1, HintMsg.Set, false).Single() == options[1] &&
+            !ai.HaveSelectedCards(), "Set " + options[1].Name + " at " + life + " LP, " + board);
+    }
+
+    private static void AnkhLock(bool negated)
+    {
+        Start(negated ? 3 : 1, Ankh, Ankh, Golem);
+        var ankh = Move(InHand(Ankh), CardLocation.SpellZone);
+        Link(ankh);
+        if (negated)
+        {
+            Link(Make(41420027, CardLocation.SpellZone, 0, 1)); // Solemn Judgment
+            duel.Fields[1].LifePoints /= 2;
+            duel.SolvingChainIndex = 2;
+            duel.NegatedChainIndexList.Add(1);
+            ai.OnChainSolved(2);
+            Move(ankh, CardLocation.Grave);
+        }
+        else
+        {
+            duel.SolvingChainIndex = 1;
+            Move(bot.ExtraDeck[0], CardLocation.MonsterZone);
+            duel.RemoveCard(CardLocation.SpellZone, ankh, 0, 0);
+            remaining.Add(ankh.Data);
+            bot.SetInitialDeck(remaining);
+            duel.AddCard(CardLocation.Deck, 0, 0, 0, (int)CardPosition.FaceDownDefence);
+        }
+        EndChain();
+        // Placing a Golem from hand is a legal offer even during the summon lock.
+        var golem = InHand(Golem);
+        if (negated)
+        {
+            Check(Picks(InHand(Ankh), InHand(Ankh)), "A negated Ankh did not impose the summon lock on the second copy");
+            return;
+        }
+        Check(Menu(golem).Action == Command.ToEndPhase && !ai.HaveSelectedCards(),
+            "Skip a stranded Golem placement after Ankh resolves");
+        NextOwnTurn();
+        Check(Picks(golem, golem), "Reconsider Golem after the Ankh lock expires");
+    }
+
+    private static void BlazeTiming()
+    {
+        Start(2, Blaze, Imperm, Arm);
+        var body = Move(bot.ExtraDeck[0], CardLocation.MonsterZone);
+        var blaze = InHand(Blaze);
+        bot.LifePoints = 6000;
+        var defender = Make(BlueEyes, CardLocation.MonsterZone, 0, 1);
+        Check(Picks(blaze, blaze), "Blaze is live when the LP boost alone cannot close");
+        Link(Move(blaze, CardLocation.SpellZone));
+        duel.SolvingChainIndex = 1;
+        Check(ai.OnSelectCard(new[] { body }, 1, 1, HintMsg.Faceup, false).Single() == body,
+            "Grant the effect to the offered Incarnate");
+        Move(blaze, CardLocation.Grave);
+        EndChain();
+        var menu = duel.MainPhase = new MainPhase { CanBattlePhase = true, CanEndPhase = true };
+        var fuel = InHand(Imperm);
+        menu.SpellSetableCards.Add(fuel);
+        Check(ai.OnSelectIdleCmd(menu).Action == Command.SetSpell,
+            "When both back rows are empty, give Blaze a card to destroy");
+        Move(fuel, CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+        menu = duel.MainPhase = new MainPhase { CanBattlePhase = true, CanEndPhase = true };
+        menu.ActivableIndexes.Add(0);
+        menu.ActivableCards.Add(body);
+        menu.ActivableDescs.Add(Desc(Blaze, 1));
+        Check(ai.OnSelectIdleCmd(menu).Action == Command.Activate && bot.LifePoints == 6000,
+            "Use the granted ignition on Incarnate with the spell description");
+        Link(body, Desc(Blaze, 1));
+        bot.LifePoints -= bot.LifePoints / 2;
+        duel.SolvingChainIndex = 1;
+        Move(fuel, CardLocation.Grave);
+        var pieces = Pieces.Select(id => id == Arm ? InHand(Arm) : FromDeck(id)).ToArray();
+        var equip = ai.OnSelectCard(pieces, 5, 5, 0, false);
+        Check(equip.Count == 5 && pieces.All(equip.Contains) && !ai.HaveSelectedCards(),
+            "Use all five offered pieces for the equipment prompt with no explicit hint");
+        EndChain();
+        duel.Phase = DuelPhase.DamageCal;
+        bot.BattlingMonster = body;
+        duel.Fields[1].BattlingMonster = defender;
+        Check(Offer(body, 0), "Blaze still permits the same Incarnate's damage-calculation effect");
+    }
+
+    private static void LethalChecks()
+    {
+        Start(2, Blaze, Imperm);
+        var body = Move(bot.ExtraDeck[0], CardLocation.MonsterZone);
+        Check(Menu(InHand(Blaze)).Action == Command.ToBattlePhase && !ai.HaveSelectedCards(),
+            "Keep Blaze and all LP when a direct attack already wins");
+        Start(2);
+        body = Move(bot.ExtraDeck[0], CardLocation.MonsterZone);
+        duel.Phase = DuelPhase.BattleStep;
+        ai.OnNewPhase();
+        var battle = duel.BattlePhase = new BattlePhase { CanMainPhaseTwo = true, CanEndPhase = true };
+        battle.AttackableCards.Add(body);
+        Make(88033975, CardLocation.MonsterZone, 0, 1); // Armades, Keeper of Boundaries
+        Check(ai.OnSelectBattleCmd(battle).Action != BattlePhaseAction.BattleAction.Attack,
+            "Do not count on the damage-calculation boost against Armades");
+
+        Start(2);
+        body = Move(bot.ExtraDeck[0], CardLocation.MonsterZone);
+        var blueEyes = Make(BlueEyes, CardLocation.MonsterZone, 0, 1);
+        var weaker = Make(Golem, CardLocation.MonsterZone, 1, 1);
+        duel.Fields[1].LifePoints = 6000;
+        duel.Phase = DuelPhase.BattleStep;
+        ai.OnNewPhase();
+        battle = duel.BattlePhase = new BattlePhase { CanMainPhaseTwo = true, CanEndPhase = true };
+        battle.AttackableCards.Add(body);
+        Check(ai.OnSelectBattleCmd(battle).Action == BattlePhaseAction.BattleAction.Attack &&
+            ai.OnSelectCard(new[] { blueEyes, weaker }, 1, 1, HintMsg.AttackTarget, true).Single() == weaker,
+            "Take exact lethal through the 2000 ATK target ahead of the stronger monster");
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -795,6 +937,20 @@ internal static class MillenniumEXODChecks
             TempleInterruption(true, negate);
             TempleInterruption(false, negate);
         }
+        EndPhaseSet(2000, "last attack", Blaze);
+        EndPhaseSet(4000, "two copies", Blaze);
+        EndPhaseSet(4001, "two copies", Fires);
+        EndPhaseSet(2001, "safe next turn", Fires);
+        EndPhaseSet(1000, "cannot survive Standby", Fires);
+        EndPhaseSet(2000, "our turn", Fires);
+        EndPhaseSet(2000, "already lethal", Fires);
+        EndPhaseSet(2000, "missing limb", Fires);
+        EndPhaseSet(2000, "placed limb", Fires);
+        EndPhaseSet(2000, "field spell only", Fires);
+        AnkhLock(true);
+        AnkhLock(false);
+        BlazeTiming();
+        LethalChecks();
         Console.WriteLine("Passed {0} MillenniumEXOD checks.", passed);
         return 0;
     }
