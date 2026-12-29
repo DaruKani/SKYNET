@@ -3136,6 +3136,94 @@ internal static class GateGuardianChecks
         Check(Pick(HintMsg.Remove, targets) == expected, "Select the highest live Fusion trigger by exact instance");
     }
 
+    // After Red Zone destroys Wall, two held pieces leave Prisma able to
+    // complete Combined at activation, without a second Burial.
+    private static void TwoAfterWall(int missing, string state, bool reverse)
+    {
+        int[] held = new[] { Sanga, Kazejin, Suijin }.Where(id => id != missing).ToArray();
+        Start(2, Prisma, Tank, held[0], state == "same" ? held[0] : held[1]);
+        bot.LifePoints = 4000;
+        Move(Offer(HeroLives), Zone.Grave);
+        if (state != "no Wall") Move(Offer(Wall), Zone.Grave);
+        if (state == "live Wall") Move(Offer(Wall), Zone.SpellZone, 5);
+        if (state == "duplicate") Move(Offer(held[0]), Zone.Grave);
+        if (state == "grave") Move(Hand(held[1]), Zone.Grave);
+        if (state == "unavailable")
+        {
+            Move(Offer(missing), Zone.Removed).Position = (int)CardPosition.FaceDownDefence;
+            Move(Offer(missing), Zone.Removed).Position = (int)CardPosition.FaceDownDefence;
+        }
+        Opponent(state == "Qixing" ? Qixing : 30698243, Zone.MonsterZone, 6);
+        // Crimson Blade Dragon is small enough for a boosted Thunder and Wind
+        // to win. Neither held name can pay for that field-only Fusion.
+        if (state == "bone") Opponent(3294539, Zone.MonsterZone);
+        Opponent(50056656, Zone.SpellZone, 1);
+        ClientCard set = state == "clear" ? null : Opponent(0, Zone.SpellZone);
+        if (state == "Macro") Opponent(30241314, Zone.SpellZone, 2);
+        if (state == "locked") Opponent(30459350, Zone.SpellZone, 2);
+        Menu();
+        foreach (int id in reverse ? new[] { Prisma, Tank } : new[] { Tank, Prisma })
+        {
+            ClientCard card = Hand(id);
+            card.ActionIndex[(int)Action.Summon] = duel.MainPhase.SummonableCards.Count;
+            duel.MainPhase.SummonableCards.Add(card);
+        }
+        if (state == "Burial") Activate(Move(Offer(Foolish), Zone.Hand));
+        if (state == "Deployment") Activate(Move(Offer(Deployment), Zone.Hand));
+        if (state != "bone" && state != "open" && state != "removed")
+        {
+            Choose(Action.Summon, reverse ? 1 : 0, "Keep Tank outside the two-piece Prisma route, " + state);
+            return;
+        }
+        Choose(Action.Summon, reverse ? 0 : 1, "After Red Zone, summon Prisma with two held names, " + state);
+        ClientCard prisma = Move(Hand(Prisma), Zone.MonsterZone, 2);
+        if (state == "removed")
+        {
+            set.SetId(94192409); // Compulsory Evacuation Device at the summon window.
+            set.Position = (int)CardPosition.FaceUpAttack;
+            Update(set, Query.Type, set.Data.Type);
+            Link(set);
+            Target(prisma);
+            Move(prisma, Zone.Hand);
+            Resolve();
+            Move(set, Zone.Grave);
+            Menu();
+            Choose(Action.ToEndPhase, 0, "Removal before ignition leaves neither a third name nor an attacker");
+            return;
+        }
+        Menu();
+        Activate(prisma, Prisma * 16);
+        Choose(Action.Activate, 0, "Pay the missing name at Prisma activation");
+        Link(prisma, Prisma * 16);
+        Check(Pick(HintMsg.Confirm, Extra(WaterThunder), Extra(Combined), Extra(ThunderWind)) == Extra(Combined),
+            "Reveal Combined for the independent third name");
+        ClientCard cost = Offer(missing);
+        ClientCard[] offered = { Offer(held[0]), Offer(held[1]), cost };
+        if (reverse) Array.Reverse(offered);
+        Check(Pick(HintMsg.ToGrave, offered) == cost, "Send the one name missing from hand");
+        Move(cost, Zone.Grave);
+        if (state == "bone")
+        {
+            set.SetId(Imperm);
+            set.Position = (int)CardPosition.FaceUpAttack;
+            Update(set, Query.Type, set.Data.Type);
+            Link(set);
+            Target(prisma);
+            duel.SolvingChainIndex = 2;
+            duel.NegatedChainIndexList.Add(1);
+            Update(prisma, Query.Status, 1);
+            ai.OnChainSolved(2);
+        }
+        else Update(prisma, Query.Alias, missing);
+        Resolve();
+        if (state == "bone") Move(set, Zone.Grave);
+        Menu();
+        Special(Extra(Combined));
+        Choose(Action.SpSummon, 0, "Combined is legal even when Imperm negates Prisma");
+        ClientCard[] materials = { cost, Hand(held[0]), Hand(held[1]) };
+        Materials(HintMsg.FusionMaterial, materials, state == "bone" ? materials : materials.Concat(new[] { prisma }).ToArray());
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -3405,6 +3493,14 @@ internal static class GateGuardianChecks
                 CalledAgainstTear(id, "Fusion", true);
                 CalledAgainstTear(id, "other", true);
             }
+            foreach (string state in new[] { "no Wall", "live Wall", "same", "grave", "duplicate", "unavailable", "clear",
+                "Qixing", "Macro", "locked", "Burial", "Deployment", "bone", "open", "removed" })
+            {
+                TwoAfterWall(Kazejin, state, false);
+                TwoAfterWall(Kazejin, state, true);
+            }
+            TwoAfterWall(Sanga, "bone", true);
+            TwoAfterWall(Suijin, "bone", false);
             Console.WriteLine("Passed {0} GateGuardian checks.", checks);
             return 0;
         }

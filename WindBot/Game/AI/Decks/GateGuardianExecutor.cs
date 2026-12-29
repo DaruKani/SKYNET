@@ -416,24 +416,30 @@ namespace WindBot.Game.AI.Decks
         private bool PrismaAfterLostWall()
         {
             // Without Wall, Tank cannot destroy a monster. Prisma pays a
-            // missing name before the opponent can negate its effect, leaving
-            // Foolish Burial able to complete Combined even after a negate.
+            // missing name before the opponent can negate its effect. That
+            // payment can finish Combined alone or alongside Foolish Burial.
             if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || Enemy.GetMonsterCount() == 0
                 || !EnemyHasSetBackrow() || !Bot.HasInGraveyard(CardId.Wall) || Bot.HasInHandOrInSpellZone(CardId.Wall)
                 || Bot.GetMonsterCount() != 0 || Duel.MainPhase.SpecialSummonableCards.Count != 0
                 || !Duel.MainPhase.SummonableCards.Any(c => c.Controller == 0 && c.IsCode(CardId.Tank))
-                || Duel.MainPhase.ActivableCards.Any(c => c.Controller == 0 && c.IsCode(CardId.Deployment))
-                || !Duel.MainPhase.ActivableCards.Any(c => c.Controller == 0 && c.IsCode(CardId.Foolish)
-                    && !DefaultSpellWillBeNegated(c))) return false;
-            if (!Bot.HasInExtra(CardId.Combined) || !CanBanish() || QixingActive() || CanFinish() || CanSendDarkGuardian()
+                || Duel.MainPhase.ActivableCards.Any(c => c.Controller == 0 && c.IsCode(CardId.Deployment))) return false;
+            if (!Bot.HasInExtra(CardId.Combined) || !CanBanish() || QixingActive() || CanSendDarkGuardian()
                 || DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck)
                 || DefaultCheckWhetherCardIdIsNegated(CardId.Combined)
                 || Bot.HasInSpellZone(_CardId.SkillDrain, true, true) || Enemy.HasInSpellZone(_CardId.SkillDrain, true, true)
                 || Bot.HasInSpellZone(CardId.Necrovalley, true, true) || Enemy.HasInSpellZone(CardId.Necrovalley, true, true))
                 return false;
             Materials state = Observe();
-            return state.Field == 0 && Bot.Hand.Count(c => c.IsCode(Pieces)) == 1
+            if (state.Field != 0) return false;
+            bool burial = Duel.MainPhase.ActivableCards.Any(c => c.Controller == 0 && c.IsCode(CardId.Foolish)
+                && !DefaultSpellWillBeNegated(c));
+            int held = Bot.Hand.Count(c => c.IsCode(Pieces));
+            if (burial) return !CanFinish() && held == 1
                 && Pieces.Count(id => (state.Reserve & NameBit(id)) == 0 && Bot.HasInDeck(id)) == 2;
+            // A weak defender alone cannot enable Thunder and Wind. Both
+            // pieces are in hand and the normal summon supplies just one body.
+            return held == 2 && state.DuplicateReserve == 0
+                && Pieces.Any(id => NameBit(id) == (Trio & ~state.Reserve) && Bot.HasInDeck(id));
         }
 
         private bool SetStrandedPrisma()
