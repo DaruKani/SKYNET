@@ -3164,6 +3164,102 @@ internal static class MillenniumEXODChecks
             "Incarnate can gain 6000 ATK for 3000 battle damage through Unicorn");
     }
 
+    // On turn one Gaia can consume the last hand material after Sengenjin
+    // is placed. Search a Shield for next turn before paying Gaia's cost.
+    private static void ShieldForNextTurn(string scenario, bool reverse = false)
+    {
+        var hand = new List<int> { Heart, Shield, Sengenjin, Fires, scenario == "no Gaia" ? Imperm : Gaia };
+        if (scenario == "spare") hand.Add(37552929);
+        var grave = new List<int>();
+        if (scenario == "lost limb") grave.Add(Arm);
+        if (scenario == "no Shield") grave.AddRange(new[] { Shield, Shield });
+        StartWithGrave(scenario == "battle turn" ? 2 : 1, grave.ToArray(), hand.ToArray());
+        HeraldStopsHandEffect(InHand(Heart));
+        HeraldStopsHandEffect(InHand(Shield));
+        var seng = InHand(Sengenjin);
+        if (scenario == "live")
+            Check(Picks(seng, seng), "A live route exists while Gaia is still possible Temple material");
+        Link(seng, Desc(Sengenjin, 0));
+        duel.SolvingChainIndex = 1;
+        Move(seng, CardLocation.SpellZone);
+        EndChain();
+        ClientCard gaia = null;
+        if (scenario != "no Gaia")
+        {
+            gaia = InHand(Gaia);
+            if (scenario == "live")
+            {
+                var menu = duel.MainPhase = new MainPhase { CanEndPhase = true };
+                menu.SummonableCards.Add(gaia);
+                OfferActivation(menu, seng, Desc(Sengenjin, 1));
+                Check(ai.OnSelectIdleCmd(menu).Action == Command.Summon,
+                    "Normal Summon Gaia using the high-level monster card in the S/T Zone");
+            }
+            ObserveSummon(Move(gaia, CardLocation.MonsterZone), false);
+            if (scenario == "disabled") Update(gaia, true);
+        }
+        if (scenario == "Macro") Make(30241314, CardLocation.SpellZone, 0, 1);
+        if (scenario == "Droll")
+        {
+            Link(Make(94145021, CardLocation.Grave, duel.Fields[1].Graveyard.Count, 1));
+            EndChain();
+        }
+        int life = scenario == "live" ? 8000 : scenario == "low LP" ? 5000 : scenario == "spare" ? 7001 : 5001;
+        bot.LifePoints = life;
+        bool live = scenario == "live" || scenario == "spare" || scenario == "threshold";
+        string label = scenario + ", reverse=" + reverse;
+        Check(Picks(seng, seng) == live && !ai.HaveSelectedCards(),
+            "Fund a delayed Shield only behind live Gaia with enough LP, " + label);
+        if (!live) return;
+        Link(seng, Desc(Sengenjin, 1));
+        bot.LifePoints -= 2000;
+        duel.SolvingChainIndex = 1;
+        Move(seng, CardLocation.MonsterZone, 1);
+        var shield = FromDeck(Shield);
+        var golem = FromDeck(Golem);
+        var choices = new[] { golem, FromDeck(Heart), shield };
+        if (reverse) Array.Reverse(choices);
+        var desired = scenario == "spare" ? golem : shield;
+        Check(ai.OnSelectYesNo(Desc(Sengenjin, 3))
+            && ai.OnSelectCard(choices, 1, 1, HintMsg.AddToHand, false).Single() == desired,
+            "Use Golem with spare material, otherwise keep Shield for turn three, " + label);
+        TakeFromDeck(desired, CardLocation.Hand);
+        EndChain();
+        if (scenario == "spare")
+        {
+            Check(Picks(golem, golem), "Keep immediate access to the Golem and Temple route");
+            return;
+        }
+
+        duel.Turn = 2;
+        duel.Player = 1;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        Link(Make(23434538, CardLocation.Grave, duel.Fields[1].Graveyard.Count, 1));
+        Check(Offer(gaia, 2), "Gaia can still answer the next public monster effect");
+        Link(gaia, Desc(Gaia, 2));
+        Check(ai.OnSelectCard(new[] { seng }, 1, 1, HintMsg.ToGrave, false).Single() == seng,
+            "Send the spent Sengenjin and keep Shield in hand");
+        Move(seng, CardLocation.Grave);
+        duel.SolvingChainIndex = 2;
+        duel.NegatedChainIndexList.Add(1);
+        ai.OnChainSolved(2);
+        EndChain();
+        duel.Turn = 3;
+        duel.Player = 0;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        Check(Picks(shield, shield), "The saved Shield has a fresh hand placement on turn three");
+        Link(shield, Desc(Shield, 0));
+        duel.SolvingChainIndex = 1;
+        Move(shield, CardLocation.SpellZone);
+        EndChain();
+        Check(Picks(shield, shield), "Pay for Shield with at least 3001 LP remaining");
+        SummonPlaced(shield, 1);
+        Check(bot.LifePoints == life - 4000 && Picks(InHand(Ankh), InHand(Ankh)) && !ai.HaveSelectedCards(),
+            "Gaia's defense leaves the saved Shield route to Ankh open");
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -3456,6 +3552,14 @@ internal static class MillenniumEXODChecks
                 ShangriBattle(scenario, reverse);
         foreach (string scenario in new[] { "live", "disabled", "no material" })
             ShangriExtension(scenario);
+        foreach (bool reverse in new[] { false, true })
+        {
+            ShieldForNextTurn("live", reverse);
+            ShieldForNextTurn("spare", reverse);
+        }
+        foreach (string scenario in new[] { "threshold", "low LP", "no Gaia", "disabled", "battle turn", "Droll",
+            "Macro", "no Shield", "lost limb" })
+            ShieldForNextTurn(scenario);
         Console.WriteLine("Passed {0} MillenniumEXOD checks.", passed);
         return 0;
     }

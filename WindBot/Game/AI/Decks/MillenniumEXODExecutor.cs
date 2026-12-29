@@ -357,8 +357,23 @@ namespace WindBot.Game.AI.Decks
             if (!line.Reveal && (Bot.HasInSpellZone(CardId.Ankh) || Bot.HasInMonstersZone(CardId.Exodia, faceUp: true)))
                 return false;
             if (!line.Reveal && !line.Heart && _shieldPlacementUsed && Card.IsCode(CardId.Sengenjin))
+            {
+                if (!hand && BankShieldBehindGaia() && line.CanReachAnkh(CardId.Sengenjin)) return true;
                 return ReachShieldViaTemple(line);
+            }
             return line.CanReachAnkh(Card.Id);
+        }
+
+        private bool BankShieldBehindGaia()
+        {
+            // Gaia used the last spare monster. It may send Sengenjin away
+            // on the opponent's turn, so secure Shield before spending that
+            // body. Its hand placement will be available again next turn.
+            return Duel.Turn == 1 && Duel.Player == 0 && Duel.Phase == DuelPhase.Main1
+                && _heartUsed && _shieldPlacementUsed && !Bot.Hand.Any(c => c.IsMonster())
+                && LiveStarter(CardId.Shield) && InDeck(CardId.Shield)
+                && Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Gaia) && !DefaultCheckWhetherCardIsNegated(c))
+                && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone);
         }
 
         private bool ReachShieldViaTemple(Opening line)
@@ -854,7 +869,8 @@ namespace WindBot.Game.AI.Decks
             if (!Bot.HasInHand(CardId.Ankh))
             {
                 if (c.IsCode(CardId.Heart) && !_heartUsed && !DefaultCheckWhetherCardIdIsNegated(CardId.Heart)) return 0;
-                if (_shieldPlacementUsed && !Bot.HasInHandOrInSpellZone(CardId.Temple) && !Bot.HasInHand(CardId.Golem))
+                if (_shieldPlacementUsed && !BankShieldBehindGaia()
+                    && !Bot.HasInHandOrInSpellZone(CardId.Temple) && !Bot.HasInHand(CardId.Golem))
                 {
                     if (c.IsCode(CardId.Golem) && !_golemPlacementUsed && LiveStarter(CardId.Golem)) return 1;
                 }
