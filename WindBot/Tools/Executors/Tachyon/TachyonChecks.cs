@@ -1182,6 +1182,33 @@ internal static class TachyonChecks
         Check(materials.Count == 2 && materials.Contains(mag) && materials.Contains(spiral),
             "Use Spiral and Magnamhut as materials, keeping any fielded Druiswurm");
         ai.CleanSelectMaterials();
+        foreach (var material in materials)
+        {
+            duel.RemoveCard(CardLocation.MonsterZone, material, 0, material.Sequence);
+            material.Location = CardLocation.Overlay;
+            rank.RawOverlays.Add(material.RawId);
+        }
+        Summoned(rank, 1);
+        if (boss != Dragluxion) return;
+        Check(ai.OnSelectEffectYn(rank, Dragluxion * 16),
+            "The restored Dragluxion can search after Droll expires");
+        Link(rank, Dragluxion * 16, true);
+        Check(Pick(HintMsg.AddToHand, CardLocation.Deck, Counter, Primal) == Primal,
+            "Find Primal to continue the recovered Xyz line");
+        bot.Hand.Add(Make(Primal, CardLocation.Hand));
+        EndLink();
+        menu = Menu();
+        Activate(menu, rank, Dragluxion * 16 + 1);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate,
+            "Use the two materials for Dragluxion's overlay effect");
+        Link(rank, Dragluxion * 16 + 1, false);
+        rank.RawOverlays.Clear();
+        foreach (var material in materials)
+            Move(material, CardLocation.Grave);
+        duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.SpSummon, CardLocation.Extra, Harbinger, Tachyon, Draglubion) == Tachyon,
+            "Overlay into 107 after paying both materials");
+        EndLink();
     }
 
     private static void DruiswurmOrSpiral(bool reverse, bool target = true, bool monster = true,
@@ -1241,6 +1268,63 @@ internal static class TachyonChecks
         Summoned(druis, 3);
         EndLink();
         NextSpiralXyz(spiral, mag, Harbinger);
+    }
+
+    private enum SpiralBoard
+    {
+        Spent, Spare, Unknown, TachyonReady, LoneDragon, Full, LiveDruiswurm, StrandedDruiswurm
+    }
+
+    private static void DragluxionOrSpiral(SpiralBoard board, bool reverse = false)
+    {
+        Start(4, Magnamhut, Spiral, Druiswurm);
+        duel.Player = 1;
+        var mag = bot.Hand[0];
+        var spiral = bot.Hand[1];
+        var druis = bot.Hand[2];
+        var drag = bot.ExtraDeck.First(c => c.Id == Dragluxion);
+        Move(spiral, CardLocation.Grave);
+        Move(drag, CardLocation.Grave);
+        if (board != SpiralBoard.Spare)
+        {
+            foreach (var copy in bot.ExtraDeck.Where(c => c.Id == Dragluxion).ToArray())
+                Move(copy, CardLocation.Removed);
+        }
+        if (board == SpiralBoard.Unknown) bot.ExtraDeck.First(c => c.Id == Sentry).SetId(0);
+        if (board != SpiralBoard.LoneDragon)
+        {
+            int partner = board == SpiralBoard.TachyonReady ? Tachyon : Draglubion;
+            Move(bot.ExtraDeck.First(c => c.Id == partner), CardLocation.MonsterZone);
+        }
+        if (board == SpiralBoard.LiveDruiswurm || board == SpiralBoard.StrandedDruiswurm)
+            Move(druis, CardLocation.Grave);
+        else
+            Move(druis, CardLocation.Removed);
+        OpposingSummon();
+        if (board == SpiralBoard.LiveDruiswurm) duel.Fields[1].Graveyard.Add(Make(Veiler, CardLocation.Grave, 1));
+        ResolveDroll();
+        Summoned(mag, 1);
+        if (board == SpiralBoard.Full)
+        {
+            foreach (int id in new[] { Harbinger, Harbinger, Numeron })
+                Move(bot.ExtraDeck.First(c => c.Id == id), CardLocation.MonsterZone, bot.GetMonsterCount());
+        }
+        Check(ai.OnSelectEffectYn(mag, -1), "Register the delayed recovery before comparing Spiral and Dragluxion");
+        Link(mag, 0, true);
+        EndLink();
+        duel.Phase = DuelPhase.End;
+        ai.OnNewPhase();
+        var offered = bot.Graveyard.ToList();
+        if (reverse) offered.Reverse();
+        var expected = board == SpiralBoard.LiveDruiswurm ? druis
+            : board == SpiralBoard.Spent || board == SpiralBoard.StrandedDruiswurm ? drag : spiral;
+        var chosen = ai.OnSelectCard(offered, 1, 1, HintMsg.AddToHand, false).Single();
+        Check(chosen == expected && !ai.HaveSelectedCards(), "Recover " + expected.Name + " under Droll ("
+            + board + (reverse ? ", reversed)" : ")"));
+        if (chosen != drag) return;
+        Move(drag, CardLocation.Extra, bot.ExtraDeck.Count);
+        drag.Position = (int)CardPosition.FaceDownDefence;
+        NextSpiralXyz(spiral, mag, Dragluxion);
     }
 
     private static void MagnamhutAfterDroll()
@@ -2188,6 +2272,15 @@ internal static class TachyonChecks
         DruiswurmOrSpiral(false, room: 0);
         DruiswurmOrSpiral(true, room: 1);
         DruiswurmOrSpiral(true, spent: true);
+        DragluxionOrSpiral(SpiralBoard.Spent);
+        DragluxionOrSpiral(SpiralBoard.Spent, true);
+        DragluxionOrSpiral(SpiralBoard.LiveDruiswurm);
+        DragluxionOrSpiral(SpiralBoard.StrandedDruiswurm, true);
+        DragluxionOrSpiral(SpiralBoard.Spare);
+        DragluxionOrSpiral(SpiralBoard.Unknown);
+        DragluxionOrSpiral(SpiralBoard.TachyonReady);
+        DragluxionOrSpiral(SpiralBoard.LoneDragon);
+        DragluxionOrSpiral(SpiralBoard.Full);
         SeyfertFollowUp(6, 2, false);
         SeyfertFollowUp(6, 1, false);
         SeyfertFollowUp(6, 2, true);

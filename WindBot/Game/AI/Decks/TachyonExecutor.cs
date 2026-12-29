@@ -1150,8 +1150,7 @@ namespace WindBot.Game.AI.Decks
             {
                 // A spent Dragluxion can restore its Extra Deck summon search.
                 // Keep Satellite in the GY and skip redundant copies.
-                if (!DefaultCheckWhetherBotCanDraw() && Grave(CardId.Dragluxion)
-                    && Bot.ExtraDeck.All(c => c != null && c.Id != 0 && !c.IsCode(CardId.Dragluxion)))
+                if (!DefaultCheckWhetherBotCanDraw() && Grave(CardId.Dragluxion) && OutOfDragluxion())
                     return true;
 
                 // Droll still permits the End Phase add from our graveyard.
@@ -1208,6 +1207,25 @@ namespace WindBot.Game.AI.Decks
                 && !usedBystials.Contains(CardId.Druiswurm) && !DefaultCheckWhetherCardIdIsNegated(CardId.Druiswurm)
                 && Bot.MonsterZone.Take(5).Count(c => c == null) >= 2
                 && Bot.GetFaceupMonsters().Any(c => LightOrDark(c) && c.HasRace(CardRace.Dragon));
+        }
+
+        private bool OutOfDragluxion()
+        {
+            return Bot.ExtraDeck.All(c => c != null && c.Id != 0 && !c.IsCode(CardId.Dragluxion));
+        }
+
+        private bool CanRebuildDragluxion()
+        {
+            // Recover the missing Xyz while Spiral can still supply an eight
+            // from the GY and raise the other material's level next turn.
+            if (Duel.Player != 1 || TachyonReady() || Field(CardId.Dragluxion) || !OutOfDragluxion()
+                || !Bot.MonsterZone.Take(5).Any(c => c == null)
+                || DefaultCheckWhetherCardIdIsNegated(CardId.Spiral)
+                || DefaultCheckWhetherCardIdIsNegated(CardId.Dragluxion))
+                return false;
+            var monsters = Bot.GetFaceupMonsters();
+            return monsters.Count(c => LightOrDark(c) && c.HasRace(CardRace.Dragon)) >= 2
+                && monsters.Any(c => c.Level > 0 && !c.HasType(CardType.Token) && !c.IsMonsterNotBeXyzMaterial());
         }
 
         private bool SawOpposingSummon()
@@ -1552,6 +1570,8 @@ namespace WindBot.Game.AI.Decks
                     preferred = Prefer(cards, min, max, search ? CardId.Lubellion : CardId.Spiral) ?? preferred;
                     if (preferred != null && preferred[0].IsCode(CardId.Spiral) && CanExtendWithDruiswurm())
                         preferred = Prefer(cards, min, max, CardId.Druiswurm) ?? preferred;
+                    if (preferred != null && preferred[0].IsCode(CardId.Spiral) && CanRebuildDragluxion())
+                        preferred = Prefer(cards, min, max, CardId.Dragluxion) ?? preferred;
                     // The host can also offer Dragons that return to the Extra
                     // Deck. Take a hand card first and save Satellite for battle.
                     if (preferred == null && min == 1 && max == 1 && cards.Count > 0)
