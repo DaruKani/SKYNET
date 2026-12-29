@@ -2207,6 +2207,13 @@ namespace WindBot.Game.AI.Decks
                 return 0;
             if (source == CardId.Diabellze && c.Id == CardId.Tales && CanReset(c))
                 return 0;
+            // Spend a doomed set copy before the same resource in hand.
+            // With no opposing monster, set Impermanence has no other use
+            // before a wipe. Save Woes to resolve above Queen.
+            if (_pure && source == CardId.Diabell && Duel.Player == 1 && c.Location == CardLocation.SpellZone
+                && c.IsFacedown() && c.Id != CardId.Woes && PendingBackrowWipe()
+                && (CanReset(c) || c.Id == CardId.InfiniteImpermanence && Enemy.GetFaceupMonsters().Count == 0))
+                return 0;
             // A second payment for Rciela must not trade the live Woes
             // for a reset that cannot answer this turn's Synchro materials.
             if (_pure && source == CardId.Rciela && Duel.Player == 1 && c.Id == CardId.Woes

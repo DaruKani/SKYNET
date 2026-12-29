@@ -1778,6 +1778,41 @@ internal static class WhiteForestChecks
         }
     }
 
+    private static void ChoosePaymentBeforeWipe()
+    {
+        foreach (int spell in new[] { 18144506, 19613556, 60600126 })
+        foreach (bool reversed in new[] { false, true })
+        foreach (bool duplicate in new[] { false, true })
+        {
+            Start(Diabell);
+            DrawHand(duplicate ? new[] { Woes, Tales, Tales } : new[] { Woes, InfiniteImpermanence });
+            duel.Turn = 4;
+            duel.Player = 1;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            var woes = bot.SpellZone[0] = bot.Hand[0];
+            var payment = bot.SpellZone[1] = bot.Hand[1];
+            bot.Hand.Remove(woes);
+            bot.Hand.Remove(payment);
+            woes.Location = payment.Location = CardLocation.SpellZone;
+            woes.Position = payment.Position = (int)CardPosition.FaceDownDefence;
+            payment.Sequence = 1;
+            Chain(Card(spell, CardLocation.SpellZone, 1), -spell * 16);
+            Check(Accept(bot.MonsterZone[0], 1), "Queen responds with two sets");
+            Chain(bot.MonsterZone[0], 1);
+            var menu = new List<ClientCard> { woes, payment };
+            if (duplicate)
+                menu.Insert(0, bot.Hand.Single());
+            if (reversed)
+                menu.Reverse();
+            ClientCard choice = Select(HintMsg.ToGrave, 1, 1, menu.ToArray()).Single();
+            if (spell == 60600126)
+                Check(duplicate ? choice.Id == Tales : choice == woes, "do not sacrifice a safe set Imperm");
+            else
+                Check(choice == payment, "spend a doomed set before hand copies and live Woes");
+        }
+    }
+
     private static void ResetMorrianAfterRemoval()
     {
         foreach (int spell in new[] { 18144506, 19613556, 60600126 })
@@ -2263,6 +2298,7 @@ internal static class WhiteForestChecks
             SearchVeilerWithRciela();
             RetainWoesForAstellar();
             RecycleForWoes();
+            ChoosePaymentBeforeWipe();
             ResetMorrianAfterRemoval();
             WaitForBaronneOnWipe();
             WoesUnderRemoval();
