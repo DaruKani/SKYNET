@@ -425,10 +425,11 @@ internal static class GateGuardianChecks
         Resolve();
     }
 
-    private static void HeroOpening(int turn, bool heldWind = false, bool heldThunder = false)
+    private static void HeroOpening(int turn, bool heldWind = false, bool heldThunder = false, bool chaos = false)
     {
         Start(turn, HeroLives, Wall, heldThunder ? Sanga : Ash, Imperm, heldWind ? Kazejin : Imperm);
-        ClientCard defender = heldWind ? Opponent(69247929, Zone.MonsterZone) : null;
+        ClientCard defender = chaos ? Opponent(Manju, Zone.MonsterZone) : heldWind ? Opponent(Warwolf, Zone.MonsterZone) : null;
+        ClientCard boss = chaos ? Opponent(ChaosMax, Zone.MonsterZone, 1) : null;
         Menu();
         Activate(Hand(Wall));
         Activate(Hand(HeroLives));
@@ -519,7 +520,10 @@ internal static class GateGuardianChecks
         Check(attack.Action == BattlePhaseAction.BattleAction.Attack && attack.Index == 0
             && fusion.Attack == 6500 && duel.Fields[1].LifePoints == 4000,
             "Attack at 6500 ATK into 4000 LP");
-        if (defender != null)
+        if (chaos)
+            Check(Pick(HintMsg.AttackTarget, boss, defender) == defender && fusion.Attack - defender.Attack >= duel.Fields[1].LifePoints,
+                "After searching the boost, end the duel through Manju despite the 4000 ATK defender");
+        else if (defender != null)
             Check(Pick(HintMsg.AttackTarget, defender) == defender && fusion.Attack - defender.Attack >= duel.Fields[1].LifePoints,
                 "Attack through Gene-Warped Warwolf for lethal despite an opening Kazejin");
     }
@@ -1297,6 +1301,33 @@ internal static class GateGuardianChecks
             Check(target == large, "Keep the safe ordinary target when Manju lethal is unavailable (" + state + ")");
     }
 
+    private static void SearchBattle(string state, bool reverse)
+    {
+        Start(2);
+        bot.LifePoints = 4000;
+        ClientCard prisma = Move(Offer(Prisma), Zone.MonsterZone);
+        Update(prisma, Query.Alias, Kazejin);
+        Move(Offer(Kazejin), Zone.Grave);
+        Move(Offer(Sanga), Zone.SpellZone);
+        Move(Offer(Suijin), Zone.MonsterZone, 1);
+
+        int first = state == "two weak" ? Luster : state == "set" ? 0 : state == "lock" ? 21887175 : ChaosMax;
+        int second = state == "two weak" || state == "set" ? Warwolf : state == "danger" ? Yubel
+            : state == "hidden" ? 0 : Manju;
+        Opponent(first, Zone.MonsterZone, reverse ? 1 : 0);
+        ClientCard victim = Opponent(second, Zone.MonsterZone, reverse ? 0 : 1);
+        if (state == "defense") victim.Position = (int)CardPosition.FaceUpDefence;
+        if (state == "shield") Opponent(19508728, Zone.SpellZone).SetEquipTarget(victim); // Moon Mirror Shield
+
+        Menu();
+        ClientCard[] fusions = { Extra(Combined), Extra(ThunderWind), Extra(WindWater), Extra(WaterThunder) };
+        if (reverse) Array.Reverse(fusions);
+        Special(fusions);
+        bool lethal = state == "open" || state == "two weak" || state == "set";
+        Choose(Action.SpSummon, Array.IndexOf(fusions, Extra(lethal ? ThunderWind : Combined)),
+            (lethal ? "Search for a safe Riryoku lethal" : "Keep Combined without a safe attack") + " (" + state + ")");
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -1389,6 +1420,12 @@ internal static class GateGuardianChecks
                 RiryokuBattle(state, false);
                 RiryokuBattle(state, true);
             }
+            foreach (string state in new[] { "defense", "hidden", "danger", "shield", "lock", "open", "two weak", "set" })
+            {
+                SearchBattle(state, false);
+                SearchBattle(state, true);
+            }
+            HeroOpening(2, chaos: true);
             Console.WriteLine("Passed {0} GateGuardian checks.", checks);
             return 0;
         }

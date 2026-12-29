@@ -453,15 +453,20 @@ namespace WindBot.Game.AI.Decks
 
         private bool CanFinish()
         {
-            // Thunder and Wind + Riryoku deals the remaining LP through a
-            // single attack-position monster no stronger than our unboosted ATK.
             if (Duel.Player != 0 || Duel.Turn <= 1 || Duel.Phase != DuelPhase.Main1
+                || Duel.MainPhase == null || !Duel.MainPhase.CanBattlePhase
                 || Bot.LifePoints >= Enemy.LifePoints || !Bot.HasInDeck(CardId.Riryoku)
                 || !DefaultCheckWhetherBotCanSearch() || Bot.HasInHand(CardId.Riryoku)) return false;
             if (_thunderSearchUsed || DefaultCheckWhetherCardIdIsNegated(CardId.ThunderWind)
                 || Enemy.HasInSpellZone(_CardId.SkillDrain, true, true)) return false;
-            return Enemy.GetMonsterCount() == 0 || Enemy.GetMonsterCount() == 1
-                && Enemy.GetFaceupMonsters().Any(c => c.IsAttack() && c.Attack <= 2500 && !c.IsMonsterDangerous());
+            ClientCard fusion = Bot.ExtraDeck.FirstOrDefault(c => c.IsCode(CardId.ThunderWind));
+            if (fusion == null || fusion.Data == null) return false;
+            if (Enemy.GetMonsterCount() == 0) return true;
+            // Riryoku grants the opponent's remaining LP as ATK. Just one
+            // accessible attack-position monster at or below base ATK suffices.
+            int remaining = (Enemy.LifePoints + 1) / 2;
+            return Enemy.GetFaceupMonsters().Any(c => c.IsAttack() && c.Attack <= fusion.Data.Attack
+                && BattleMargin(fusion, c, fusion.Data.Attack + remaining) >= remaining);
         }
 
         private bool NeedAttackReduction()
@@ -469,6 +474,25 @@ namespace WindBot.Game.AI.Decks
             return Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1
                 && Enemy.GetFaceupMonsters().Any(c => c.IsAttack() && c.Attack >= 2450
                     && !c.IsShouldNotBeTarget() && !c.IsShouldNotBeMonsterTarget());
+        }
+
+        private int BattleMargin(ClientCard attacker, ClientCard defender, int power)
+        {
+            // The pre-battle rules use temporary power values. A projection
+            // for a Fusion still in the Extra Deck must not change live values.
+            int previousAttack = attacker.RealPower;
+            int previousDefense = defender.RealPower;
+            try
+            {
+                attacker.RealPower = power;
+                defender.RealPower = GetBattleTargetPower(defender);
+                return OnPreBattleBetween(attacker, defender) ? attacker.RealPower - defender.RealPower : int.MinValue;
+            }
+            finally
+            {
+                attacker.RealPower = previousAttack;
+                defender.RealPower = previousDefense;
+            }
         }
 
         private ClientCard BattleTarget(ClientCard attacker, IList<ClientCard> defenders, bool lethalOnly)
@@ -482,10 +506,7 @@ namespace WindBot.Game.AI.Decks
                 int defense = GetBattleTargetPower(defender);
                 bool lethal = defender.IsFaceup() && defender.IsAttack() && power - defense >= Enemy.LifePoints;
                 if (lethalOnly && !lethal) continue;
-                attacker.RealPower = power;
-                defender.RealPower = defense;
-                if (!OnPreBattleBetween(attacker, defender)) continue;
-                int margin = attacker.RealPower - defender.RealPower;
+                int margin = BattleMargin(attacker, defender, power);
                 if (lethal && margin >= Enemy.LifePoints) finisher = defender;
                 if (fallback == null && (margin > 0 || margin == 0 && attacker.IsLastAttacker && defender.IsAttack()))
                     fallback = defender;
