@@ -1478,6 +1478,76 @@ internal static class GateGuardianChecks
         Resolve();
     }
 
+    // Qixing is not the largest defender. Saving Wall through Main Phase 1
+    // should influence both attack planning and the server's target prompt.
+    private static void WallAttack(string state, bool reverse)
+    {
+        Start(4, Sanga, Suijin, Kazejin, Wall);
+        QixingHistory("monster");
+        ClientCard qixing = duel.Fields[1].MonsterZone[1];
+        ClientCard dragon = Opponent(89631139, Zone.MonsterZone); // Blue-Eyes White Dragon
+        ClientCard lethal = null;
+        if (state == "lethal")
+        {
+            duel.Fields[1].LifePoints = 2000;
+            lethal = Opponent(Manju, Zone.MonsterZone, 2);
+        }
+        bot.LifePoints = 3900;
+        if (state == "no Wall") Move(Hand(Wall), Zone.Grave);
+        Menu();
+        Special(Extra(Combined));
+        if (state != "no Wall") Activate(Hand(Wall));
+        Choose(Action.SpSummon, 0, "Summon Combined with a larger attacker beside Qixing");
+        ClientCard[] pieces = { Hand(Sanga), Hand(Suijin), Hand(Kazejin) };
+        Materials(HintMsg.FusionMaterial, pieces, pieces);
+        foreach (ClientCard piece in pieces) Move(piece, Zone.Removed);
+        ClientCard boss = Move(Extra(Combined), Zone.MonsterZone);
+        boss.IsSpecialSummoned = true;
+        Menu();
+        if (state != "no Wall") Activate(Hand(Wall));
+        Choose(Action.ToBattlePhase, 0, "Take battle before spending Wall");
+        duel.Phase = DuelPhase.BattleStep;
+        ai.OnNewPhase();
+        if (state == "disabled") Update(qixing, Query.Status, 1);
+        if (state == "spent")
+        {
+            ClientCard called = Move(Offer(Called), Zone.SpellZone);
+            Opponent(MoYe, Zone.Grave);
+            Link(called);
+            Link(qixing, Qixing * 16 + 2);
+            duel.SolvingChainIndex = 2;
+            Move(called, Zone.Removed);
+            bot.LifePoints -= 1200;
+            ai.OnChainSolved(2);
+            Resolve();
+        }
+        var battle = duel.BattlePhase = new BattlePhase { CanMainPhaseTwo = true, CanEndPhase = true };
+        battle.AttackableCards.Add(boss);
+        var defenders = new List<ClientCard> { dragon, qixing };
+        if (lethal != null) defenders.Add(lethal);
+        if (reverse) defenders.Reverse();
+        BattlePhaseAction attack = state == "plan"
+            ? ai.Executor.OnBattle(battle.AttackableCards, defenders) : ai.OnSelectBattleCmd(battle);
+        Check(attack != null && attack.Action == BattlePhaseAction.BattleAction.Attack && attack.Index == 0,
+            "Choose Combined for battle (" + state + ")");
+        if (state == "restricted") defenders.Remove(qixing);
+        ClientCard target = Pick(HintMsg.AttackTarget, defenders.ToArray());
+        bool ordinary = state == "restricted" || state == "no Wall" || state == "disabled" || state == "spent";
+        Check(target == (lethal ?? (ordinary ? dragon : qixing)),
+            "Honor lethal and the offered targets before clearing Qixing for Wall (" + state + ")");
+        if (lethal != null || state == "no Wall") return;
+        boss.Attacked = true;
+        if (state != "prevented" && state != "spare") Move(target, Zone.Grave);
+        if (state == "spare") Move(Offer(Wall), Zone.Hand);
+        duel.Phase = DuelPhase.Main2;
+        ai.OnNewPhase();
+        Menu().CanBattlePhase = false;
+        Activate(Hand(Wall));
+        bool unsafeWall = state == "restricted" || state == "prevented";
+        Choose(unsafeWall ? Action.ToEndPhase : Action.Activate, 0,
+            "Recheck the live spell banish before Wall in Main Phase 2 (" + state + ")");
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -1592,6 +1662,12 @@ internal static class GateGuardianChecks
             {
                 ClearGravityBind(state, false);
                 ClearGravityBind(state, true);
+            }
+            foreach (string state in new[] { "no Wall", "disabled", "spent", "lethal", "larger", "plan",
+                "restricted", "prevented", "spare" })
+            {
+                WallAttack(state, false);
+                WallAttack(state, true);
             }
             Console.WriteLine("Passed {0} GateGuardian checks.", checks);
             return 0;

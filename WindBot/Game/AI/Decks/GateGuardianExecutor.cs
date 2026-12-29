@@ -535,7 +535,17 @@ namespace WindBot.Game.AI.Decks
                 if (fallback == null && (margin > 0 || margin == 0 && attacker.IsLastAttacker && defender.IsAttack()))
                     fallback = defender;
             }
-            return finisher ?? (lethalOnly ? null : fallback);
+            return finisher ?? (lethalOnly ? null : QixingTarget(attacker, defenders) ?? fallback);
+        }
+
+        private ClientCard QixingTarget(ClientCard attacker, IList<ClientCard> defenders)
+        {
+            if (!attacker.IsCode(CardId.Combined) || !attacker.IsAttack() || !_qixingMonsterUsed || _qixingSpellUsed
+                || !CanBanish() || !(Bot.HasInHand(CardId.Wall)
+                    || Bot.GetSpells().Any(c => c.IsFacedown() && c.IsCode(CardId.Wall)))) return null;
+            return defenders.FirstOrDefault(c => c.Controller == 1 && c.Location == CardLocation.MonsterZone
+                && c.IsFaceup() && c.IsCode(CardId.Qixing) && !DefaultCheckWhetherCardIsNegated(c)
+                && !c.IsMonsterInvincible() && BattleMargin(attacker, c, attacker.GetAttackPower()) > 0);
         }
 
         public override BattlePhaseAction OnBattle(IList<ClientCard> attackers, IList<ClientCard> defenders)
@@ -545,6 +555,13 @@ namespace WindBot.Game.AI.Decks
             foreach (ClientCard attacker in attackers.Where(c => c.IsCode(Guardians)))
             {
                 ClientCard target = BattleTarget(attacker, defenders, true);
+                if (target != null) return AI.Attack(attacker, target);
+            }
+            // Only after checking all immediate wins, follow through on the
+            // deferred Wall even if a larger enemy would also lose in battle.
+            foreach (ClientCard attacker in attackers.Where(c => c.IsCode(CardId.Combined)))
+            {
+                ClientCard target = QixingTarget(attacker, defenders);
                 if (target != null) return AI.Attack(attacker, target);
             }
             return base.OnBattle(attackers, defenders);
@@ -609,6 +626,10 @@ namespace WindBot.Game.AI.Decks
         {
             if (Card.Location == CardLocation.SpellZone && Card.IsFaceup()) return false;
             if (Bot.LifePoints <= QixingDamage(false) || CombinedCanClearQixing()) return false;
+            // The legal target list may have excluded Qixing, or the attack
+            // failed. Do not lose the last Wall to its still-live response.
+            if (Duel.Phase == DuelPhase.Main2 && _qixingMonsterUsed && QixingDamage(false) > 0
+                && Bot.Hand.Count(c => c.IsCode(CardId.Wall)) <= 1) return false;
             if (!Bot.HasInSpellZone(CardId.Wall, true, true)) return true;
             return Bot.GetSpellCountWithoutField() < 5 && Observe().All != Trio;
         }
