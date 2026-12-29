@@ -1407,6 +1407,46 @@ internal static class GateGuardianChecks
         Choose(Action.Activate, 0, "Play Wall in Main Phase 2 without the 1200 burn");
     }
 
+    // The turn-four tuned12 offer allows a normal summon and a set. With
+    // 3500 LP, Prisma in attack gives up 4000 damage, while a set blocks
+    // either attacker and leaves at most 2900 damage from the other.
+    private static void PrismaDefense(int life, string state, bool expectSet)
+    {
+        Start(4, Suijin, Prisma, HeroLives, Riryoku);
+        bot.LifePoints = life;
+        ClientCard called = Move(Offer(Called), Zone.SpellZone, 1);
+        called.Position = (int)CardPosition.FaceDownDefence;
+        Move(Offer(Ash), Zone.Grave);
+        Move(Offer(Tank), Zone.Grave);
+        Opponent(MoYe, Zone.Grave);
+        Opponent(Chixiao, Zone.MonsterZone);
+        Opponent(Qixing, Zone.MonsterZone, 1);
+        if (state == "GY pair") Move(Offer(Kazejin), Zone.Grave);
+        if (state == "hand pair") Move(Offer(Sanga), Zone.Hand);
+        if (state == "duplicate") Move(Offer(Suijin), Zone.Grave);
+        if (state == "field piece") Move(Offer(Kazejin), Zone.SpellZone);
+        if (state == "no HERO") Move(Hand(HeroLives), Zone.Grave);
+        ClientCard prisma = Hand(Prisma);
+        Menu().SummonableCards.Add(prisma);
+        if (state != "no set") duel.MainPhase.MonsterSetableCards.Add(prisma);
+        if (state != "no HERO")
+        {
+            Activate(Hand(HeroLives));
+            duel.MainPhase.SpellSetableCards.Add(Hand(HeroLives));
+        }
+        duel.MainPhase.SpellSetableCards.Add(Hand(Riryoku));
+        Activate(called);
+        Choose(expectSet ? Action.SetMonster : Action.Summon, 0,
+            "Choose Prisma's offered position at " + life + " LP (" + state + ")");
+        if (!expectSet) return;
+        Move(prisma, Zone.MonsterZone);
+        prisma.Position = (int)CardPosition.FaceDownDefence;
+        Menu();
+        if (state != "no HERO") Activate(Hand(HeroLives));
+        Activate(called);
+        Choose(Action.ToEndPhase, 0, "Avoid paying for A Hero Lives after setting the blocker");
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -1508,6 +1548,15 @@ internal static class GateGuardianChecks
             foreach (string state in new[] { "fresh", "spent", "disabled", "removed", "locked", "tie",
                 "short", "no battle", "defense", "attacked", "weakened", "open" })
                 WallAfterBattle(state);
+            PrismaDefense(2900, "set still loses", false);
+            PrismaDefense(4001, "summon survives", false);
+            foreach (string state in new[] { "no set", "GY pair", "hand pair", "field piece" })
+                PrismaDefense(3500, state, false);
+            PrismaDefense(3500, "tuned12", true);
+            PrismaDefense(3500, "no HERO", true);
+            PrismaDefense(2901, "one LP survives", true);
+            PrismaDefense(4000, "summon loses exactly", true);
+            PrismaDefense(3500, "duplicate", true);
             Console.WriteLine("Passed {0} GateGuardian checks.", checks);
             return 0;
         }

@@ -97,6 +97,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Wall, PlayWall);
             AddExecutor(ExecutorType.Summon, CardId.Tank, () => Bot.MonsterZone.Take(5).Any(c => c == null));
             AddExecutor(ExecutorType.Activate, CardId.Tank, Live);
+            AddExecutor(ExecutorType.MonsterSet, CardId.Prisma, SetStrandedPrisma);
             AddExecutor(ExecutorType.Summon, CardId.Prisma);
             AddExecutor(ExecutorType.Activate, CardId.Deployment, () => Bot.LifePoints > QixingDamage(true));
 
@@ -299,6 +300,28 @@ namespace WindBot.Game.AI.Decks
             // piece. Combined can then leave both field names for another Fusion.
             int reserve = Observe().Reserve;
             return Pieces.Count(id => (reserve & NameBit(id)) != 0) >= 2 && WallOffered();
+        }
+
+        private bool SetStrandedPrisma()
+        {
+            if (Duel.Player != 0 || Duel.Turn <= 1 || Bot.GetMonsterCount() != 0 || Card.Data == null
+                || !Duel.MainPhase.SummonableCards.Contains(Card) || Duel.MainPhase.SpecialSummonableCards.Count != 0
+                || Enemy.HasInMonstersZone(_CardId.BlueEyesChaosMAXDragon, true, faceUp: true)) return false;
+            // Prisma's copied name and the paid card in the grave are the
+            // same name. Neither completes a Fusion without more material.
+            Materials state = Observe();
+            if (state.Field != 0 || Pieces.Count(id => (state.Reserve & NameBit(id)) != 0) >= 2) return false;
+            if (Duel.MainPhase.ActivableCards.Any(c => c.Controller == 0 && !c.IsCode(CardId.Called, CardId.Imperm)
+                && (!c.IsCode(CardId.HeroLives) || (Bot.LifePoints + 1) / 2 > QixingDamage(true) && HeroHasFollowUp())))
+                return false;
+            // Compare visible ordinary attacks. Even the weakest attacker
+            // would clear Prisma, so it blocks at least that much when set.
+            var attackers = Enemy.GetFaceupMonsters().Where(c => c.IsAttack()).ToList();
+            if (attackers.Count == 0 || attackers.Count != Enemy.GetMonsterCount()) return false;
+            int weakest = attackers.Min(c => c.Attack);
+            int total = attackers.Sum(c => c.Attack);
+            return weakest > Card.Data.Attack && total - Card.Data.Attack >= Bot.LifePoints
+                && total - weakest < Bot.LifePoints;
         }
 
         private int PrismaFinishingStarts(Materials state)
