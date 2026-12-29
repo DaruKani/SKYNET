@@ -163,6 +163,94 @@ internal static class VanquishSoulChecks
         Check(!f.AI.HaveSelectedCards(), "Tag-out left a stale selection");
     }
 
+    private static void ResolveTag(Fixture f, ClientCard tag, ClientCard target)
+    {
+        f.Begin(tag, tag.Id * 16);
+        f.Duel.CurrentChainInfo[0].Targets.Add(target);
+        f.Duel.SolvingChainIndex = 1;
+        int slot = target.Sequence;
+        f.Duel.RemoveCard(CardLocation.MonsterZone, target, 0, slot);
+        f.Duel.AddCard(CardLocation.Hand, target, 0, 0, 0, target.Id);
+        f.AI.OnMove(target, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Hand);
+        f.Duel.RemoveCard(CardLocation.Hand, tag, 0, tag.Sequence);
+        f.Duel.AddCard(CardLocation.MonsterZone, tag, 0, slot, (int)CardPosition.FaceUpAttack, tag.Id);
+        f.AI.OnMove(tag, 0, (int)CardLocation.Hand, 0, (int)CardLocation.MonsterZone);
+        f.AI.OnChainSolved(1);
+        f.End();
+    }
+
+    private static void BorgerTag(bool reverse, bool lethal)
+    {
+        var f = new Fixture(Id.Borger, Id.MaxxC);
+        f.Duel.Fields[1].LifePoints = lethal ? 1500 : 8000;
+        f.Put(Id.Rock, CardLocation.MonsterZone, 5);
+        ClientCard razen = f.Put(Id.Razen, CardLocation.MonsterZone);
+        ClientCard mad = f.Put(Id.Mad, CardLocation.MonsterZone, 1);
+        ClientCard borger = f.InHand(Id.Borger);
+        Check(f.Offer(borger, 0) == 0, "Take the proactive Borger switch");
+        var options = reverse ? new[] { razen, mad } : new[] { mad, razen };
+        var pick = f.AI.OnSelectCard(options, 1, 1, HintMsg.ReturnToHand, false);
+        Check(pick.Single() == (lethal ? razen : mad) && !f.AI.HaveSelectedCards(),
+            "Return FIRE for lethal damage, otherwise return DARK for the draw");
+        ResolveTag(f, borger, pick.Single());
+        Check(f.Offer(borger, lethal ? 2 : 1) == 0, "Use Borger with the recovered reveal");
+        ClientCard[] reveals = lethal ? new[] { f.InHand(Id.MaxxC), razen } : new[] { mad };
+        var cost = f.AI.OnSelectCard(reveals, reveals.Length, reveals.Length, HintMsg.Confirm, false);
+        Check(cost.Count == reveals.Length && reveals.All(cost.Contains) && cost.All(f.Duel.Fields[0].Hand.Contains),
+            "Reveal the recovered card without consuming it");
+    }
+
+    private static void CaesarTag(bool reverse)
+    {
+        // YGOTac 02 after Sue recruits Mad Love, with only Caesar supplying EARTH.
+        var f = new Fixture(Id.Razen, Id.Crow, Id.Caesar);
+        f.Put(Id.Rock, CardLocation.MonsterZone, 5);
+        f.Duel.AddCard(CardLocation.SpellZone, 0, 1, 0, (int)CardPosition.FaceDownDefence);
+        ClientCard sue = f.Put(Id.Sue, CardLocation.MonsterZone);
+        f.Begin(sue, Id.Sue * 16 + 2);
+        f.Duel.SolvingChainIndex = 1;
+        ClientCard mad = f.Put(Id.Mad, CardLocation.MonsterZone, 1);
+        f.AI.OnChainSolved(1);
+        f.End();
+        f.Put(Id.Start, CardLocation.SpellZone, 5);
+        ClientCard caesar = f.InHand(Id.Caesar);
+        Check(f.Offer(caesar, 0) == 0, "Tag out the spent EARTH to make Caesar's destruction live");
+        var options = reverse ? new[] { mad, sue } : new[] { sue, mad };
+        var pick = f.AI.OnSelectCard(options, 1, 1, HintMsg.ReturnToHand, false);
+        Check(pick.Single() == sue && !f.AI.HaveSelectedCards(), "Switch out Sue to preserve all three attributes");
+        ResolveTag(f, caesar, sue);
+        Check(f.Offer(caesar, 2) == 0, "Use Caesar against the opposing back row");
+        var hand = f.Duel.Fields[0].Hand.ToList();
+        var cost = f.AI.OnSelectCard(hand, 3, 3, HintMsg.Confirm, false);
+        Check(cost.Count == 3 && cost.Select(c => c.Attribute).Distinct().Count() == 3 && cost.Contains(sue),
+            "Reveal the returned EARTH alongside Razen and Crow");
+        f.Begin(caesar, Id.Caesar * 16 + 2);
+        f.Duel.SolvingChainIndex = 1;
+        var backrow = f.Duel.Fields[1].SpellZone[0];
+        Check(f.AI.OnSelectCard(new[] { mad, backrow }, 1, 1, HintMsg.Destroy, false).Single() == backrow,
+            "Choose the opposing set card without inspecting its identity");
+    }
+
+    private static void CaesarReserve(bool spareEarth)
+    {
+        var f = new Fixture(Id.Caesar, Id.Razen, Id.Crow);
+        f.Put(Id.Rock, CardLocation.MonsterZone, 5);
+        f.Put(Id.Snow, CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+        f.Duel.AddCard(CardLocation.SpellZone, 0, 1, 0, (int)CardPosition.FaceDownDefence);
+        ClientCard mad = f.Put(Id.Mad, CardLocation.MonsterZone, 1);
+        if (spareEarth) f.Put(Id.MaxxC, CardLocation.Hand);
+        ClientCard caesar = f.InHand(Id.Caesar);
+        Check((f.Offer(caesar, 0) == 0) == spareEarth, "Keep Snow Devil's only EARTH unless switching replaces it");
+        if (!spareEarth)
+        {
+            Check(!f.AI.HaveSelectedCards(), "A held Caesar must not leave a return queued");
+            f.OpponentLink(f.Put(Id.InfiniteImpermanence, CardLocation.SpellZone, 1, 1), mad);
+            Check(f.Offer(caesar, 0) == 0, "Still answer a live Imperm targeting Mad Love");
+        }
+        Check(f.AI.OnSelectCard(new[] { mad }, 1, 1, HintMsg.ReturnToHand, false).Single() == mad
+            && !f.AI.HaveSelectedCards(), "Return the only offered Mad Love and consume the selection");
+    }
+
     private static void Borger(bool negated)
     {
         var f = new Fixture();
@@ -797,6 +885,10 @@ internal static class VanquishSoulChecks
         NormalChoice();
         foreach (bool reverse in new[] { false, true })
         {
+            BorgerTag(reverse, false);
+            BorgerTag(reverse, true);
+            CaesarTag(reverse);
+            CaesarReserve(reverse);
             MixedResponses(reverse);
             ContinueOptions(false, true, reverse);
             ContinueOptions(false, false, reverse);

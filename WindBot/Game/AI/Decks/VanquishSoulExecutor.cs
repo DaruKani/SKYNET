@@ -934,26 +934,62 @@ namespace WindBot.Game.AI.Decks
             return !Field(CardId.Mad) || !Field(CardId.Razen);
         }
 
+        private bool TagTarget(ClientCard target)
+        {
+            return Fighters.Contains(target.Id)
+                && !target.HasRace(Card.Id == CardId.Caesar ? CardRace.Dragon : CardRace.Machine);
+        }
+
+        // The incoming fighter leaves the hand. Only the returned fighter and
+        // the other cards in hand can pay for the next reveal.
+        private bool AfterTag(ClientCard target, CardAttribute attribute)
+        {
+            return target.HasAttribute(attribute) || Bot.Hand.Any(c => c != Card && c.HasAttribute(attribute));
+        }
+
+        private int TagPriority(ClientCard target, bool keepSnow)
+        {
+            bool fire = AfterTag(target, CardAttribute.Fire);
+            bool dark = AfterTag(target, CardAttribute.Dark);
+            bool earth = AfterTag(target, CardAttribute.Earth);
+            bool burn = Card.Id == CardId.Borger && fire && earth && CanInflictEffectDamage();
+            if (burn && Enemy.LifePoints <= 1500) return 4;
+            if (Card.Id == CardId.Caesar && fire && dark && earth) return 3;
+            if (keepSnow && !(fire && dark && earth))
+            {
+                int power = Bot.GetFaceupMonsters().Where(c => c != target && c.IsAttack() && !c.Attacked)
+                    .Sum(c => Math.Max(0, c.GetAttackPower()));
+                if (!LiveBattle() || excitonResolved || Enemy.GetMonsterCount() != 0
+                    || power + BasePower(Card.Id) < Enemy.LifePoints) return -1;
+            }
+            if (Card.Id == CardId.Borger && dark && DefaultCheckWhetherBotCanDraw()) return 2;
+            return burn ? 1 : 0;
+        }
+
         private bool TagOut(bool requireEnemyBoard)
         {
             if (!Respond())
             {
                 if (Duel.Player != 0 || !Field(CardId.Rock) || requireEnemyBoard && !EnemyBoard()
-                    || MaxxActive && !Duel.MainPhase.CanBattlePhase) return false;
+                    || MaxxActive && !LiveBattle()) return false;
                 if (!usedRecruit && Field(CardId.Sue) && !Field(CardId.Mad)
                     && (RevealCount(CardAttribute.Fire) > 0 || !usedRock && Grave(CardId.Razen))
                     && RevealCount(CardAttribute.Dark) > 0 && Bot.HasInDeck(CardId.Mad)) return false;
-                if (borrowed != null && Bot.GetFaceupMonsters().Contains(borrowed)
-                    && borrowed.Id != Card.Id && !WaitingForTarget(borrowed))
-                {
-                    AI.SelectCard(borrowed);
-                    return true;
-                }
-                var target = Bot.GetFaceupMonsters().Where(c => Starters.Contains(c.Id)
-                    && !WaitingForTarget(c)).OrderByDescending(c => c.IsDisabled()).ThenByDescending(c => c.Id == CardId.Razen)
-                    .FirstOrDefault();
-                if (target == null) return false;
-                AI.SelectCard(target);
+                var monsters = Bot.GetFaceupMonsters();
+                bool keepSnow = RevealCount(CardAttribute.Fire) > 0 && RevealCount(CardAttribute.Dark) > 0
+                    && RevealCount(CardAttribute.Earth) > 0 && (Bot.HasInHandOrInSpellZone(CardId.Snow)
+                        || Field(CardId.Start) && monsters.Count(c => Fighters.Contains(c.Id)) >= 2
+                            && Bot.HasInDeck(CardId.Snow) && Bot.SpellZone.Take(5).Any(c => c == null));
+                var choices = monsters.Where(c => TagTarget(c) && !WaitingForTarget(c)
+                    && (Starters.Contains(c.Id) || c == borrowed || c.Id == CardId.Sue && usedRecruit
+                        && Card.Id == CardId.Caesar && RevealCount(CardAttribute.Earth) == 1))
+                    .Select(c => new { Target = c, Priority = TagPriority(c, keepSnow) })
+                    .Where(x => x.Priority >= 0)
+                    .OrderByDescending(x => x.Priority).ThenByDescending(x => x.Target == borrowed)
+                    .ThenByDescending(x => x.Target.IsDisabled()).ThenByDescending(x => x.Target.Id == CardId.Razen)
+                    .Select(x => x.Target).ToList();
+                if (choices.Count == 0) return false;
+                AI.SelectCard(choices);
                 return true;
             }
 
@@ -962,7 +998,7 @@ namespace WindBot.Game.AI.Decks
             var targets = Duel.CurrentChainInfo.LastOrDefault()?.Targets ?? Duel.LastChainTargets;
             var threatened = targets.Where(c => c.Controller == 0 && c.Location == CardLocation.MonsterZone
                 && c.IsFaceup()).ToList();
-            threatened.RemoveAll(c => !Fighters.Contains(c.Id) || c.Id == Card.Id);
+            threatened.RemoveAll(c => !TagTarget(c));
             if (threatened.Count == 0) return false;
             AI.SelectCard(threatened);
             return true;
