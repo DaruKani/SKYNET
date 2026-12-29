@@ -516,7 +516,9 @@ namespace WindBot.Game.AI.Decks
                     tag.Hand.Add(id);
                     Arrive(tag, CardId.Borger, true, false);
                     if (p.CanBurn && tag.Reveals(CardAttribute.Earth) > 0 && tag.Reveals(CardAttribute.Fire) > 0
-                        && (p.EnemyLP <= 1500 || !p.CanDraw || tag.Reveals(CardAttribute.Dark) == 0))
+                        && (p.EnemyLP <= 1500 || !p.CanDraw || tag.Reveals(CardAttribute.Dark) == 0
+                            || p.Battle && p.Enemies == 0 && p.Backrow == 0
+                                && BurnThenAttack(p.EnemyLP, BasePower(CardId.Borger))))
                         tag.Burn += 1500;
                     else if (p.CanDraw && tag.Reveals(CardAttribute.Dark) > 0 && p.Deck.Count > 0)
                         tag.DrawChances++;
@@ -860,7 +862,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Caesar, CaesarEffect);
             // Borger shares one use between two effects. Prefer an offered finish
             // over a draw, then a draw over ordinary damage, in either menu order.
-            AddExecutor(ExecutorType.Activate, CardId.Borger, () => Enemy.LifePoints <= 1500 && BorgerBurn());
+            AddExecutor(ExecutorType.Activate, CardId.Borger, BorgerFinish);
             AddExecutor(ExecutorType.Activate, CardId.Borger, BorgerEffect);
             AddExecutor(ExecutorType.Activate, CardId.Borger, BorgerBurn);
             AddExecutor(ExecutorType.Activate, CardId.Rock, RockEffect);
@@ -1202,6 +1204,25 @@ namespace WindBot.Game.AI.Decks
             return Offset(1) && Ready() && DefaultCheckWhetherBotCanDraw();
         }
 
+        private static bool BurnThenAttack(int life, int attack)
+        {
+            return attack > 0 && life > attack && life <= attack + 1500;
+        }
+
+        private bool ActiveEnemyBackrow()
+        {
+            return Enemy.SpellZone.Any(c => c != null && c.IsFaceup() && !c.IsDisabled());
+        }
+
+        private bool BorgerFinish()
+        {
+            // Recheck the field after Snow resolves. Any remaining blocker
+            // or unavailable attack keeps the usual draw priority.
+            return BorgerBurn() && (Enemy.LifePoints <= 1500 || Duel.Player == 0 && LiveBattle()
+                && Duel.CurrentChain.Count == 0 && Enemy.GetMonsterCount() == 0 && !ActiveEnemyBackrow() && Card.IsFaceup()
+                && Card.IsAttack() && !Card.Attacked && BurnThenAttack(Enemy.LifePoints, Card.Attack));
+        }
+
         private bool BorgerBurn()
         {
             return Card.Location == CardLocation.MonsterZone && Offset(2) && Ready() && CanInflictEffectDamage();
@@ -1454,7 +1475,7 @@ namespace WindBot.Game.AI.Decks
                 ClientCard attacker = IncomingAttacker();
                 if (cardId == CardId.Caesar && positions.Contains(CardPosition.FaceUpAttack)
                     && attacker.HasType(CardType.Normal) && attacker.Attack == BasePower(cardId)
-                    && !Enemy.SpellZone.Any(c => c != null && c.IsFaceup() && !c.IsDisabled())
+                    && !ActiveEnemyBackrow()
                     && !Enemy.GetFaceupMonsters().Any(c => c.IsAttack() && c.Attack > attacker.Attack
                         || c.HasType(CardType.Effect) && !c.IsDisabled()))
                     return CardPosition.FaceUpAttack;
@@ -1662,12 +1683,29 @@ namespace WindBot.Game.AI.Decks
             return base.OnSelectCard(cards, min, max, hint, cancelable);
         }
 
+        private bool ClearLastBlocker()
+        {
+            // Spend Rock only when a protected attacker can finish the duel
+            // after clearing a lone, visible Normal Monster.
+            ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            if (Duel.Player != 0 || !LiveBattle() || excitonResolved || ActiveEnemyBackrow()
+                || link == null || link.ActivatePlayer != 0 || !link.IsActivateCode(CardId.Snow)
+                || Duel.IsCurrentSolvingChainNegated() || snowReveals.Count != 3
+                || !Enemy.GetFaceupMonsters().Any(c => c.HasType(CardType.Normal))) return false;
+            return Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Caesar, CardId.Borger) && c.IsAttack()
+                && !c.Attacked && (c.Attack >= Enemy.LifePoints || c.Id == CardId.Borger
+                    && BurnThenAttack(Enemy.LifePoints, c.Attack) && !usedBorgerReveal
+                    && !DefaultCheckWhetherCardIsNegated(c) && CanInflictEffectDamage()
+                    && RevealCount(CardAttribute.Fire) > 0 && RevealCount(CardAttribute.Earth) > 0));
+        }
+
         public override bool OnSelectYesNo(int desc)
         {
             if (desc == Util.GetStringId(CardId.Snow, 1)) return true;
             if (desc == Util.GetStringId(CardId.Snow, 2))
                 return Enemy.GetMonsterCount() > 0 && (Enemy.GetMonsterCount() > 1 || !Field(CardId.Rock)
-                    || Enemy.GetFaceupMonsters().Any(c => c.Attack >= 2000) || Enemy.BattlingMonster != null);
+                    || Enemy.GetFaceupMonsters().Any(c => c.Attack >= 2000) || Enemy.BattlingMonster != null
+                    || ClearLastBlocker());
             return base.OnSelectYesNo(desc);
         }
 
@@ -1785,7 +1823,8 @@ namespace WindBot.Game.AI.Decks
                 return Prefer(cards, min, max, CardId.Razen, CardId.Mad, CardId.Pantera, CardId.Sue);
             }
             if (source == CardId.Snow && hint == HintMsg.SpSummon && Duel.Player == 0 && LiveBattle()
-                && usedRazen && RevealCount(CardAttribute.Fire) > 0 && RevealCount(CardAttribute.Earth) > 0
+                && usedRazen && snowReveals.Count == 3 && RevealCount(CardAttribute.Fire) > 0
+                && RevealCount(CardAttribute.Earth) > 0
                 && RevealCount(CardAttribute.Dark) > 0 && CanInflictEffectDamage())
             {
                 // The first 400 has landed. After the other 600 and 800,
@@ -1795,7 +1834,8 @@ namespace WindBot.Game.AI.Decks
                 bool burn = !usedBorgerReveal && !DefaultCheckWhetherCardIdIsNegated(CardId.Borger)
                     && !Enemy.HasInSpellZone(_CardId.SkillDrain, true, true)
                     && !Bot.HasInSpellZone(_CardId.SkillDrain, true, true)
-                    && (remaining <= 1500 || RevealCount(CardAttribute.Dark) == 1 || !DefaultCheckWhetherBotCanDraw());
+                    && (remaining <= 1500 || !ActiveEnemyBackrow() && BurnThenAttack(remaining, BasePower(CardId.Borger))
+                        || RevealCount(CardAttribute.Dark) == 1 || !DefaultCheckWhetherBotCanDraw());
                 bool preferBurn = burn && (remaining <= 1500 || remaining > 3000);
                 var attacker = Prefer(cards, min, max, preferBurn ? CardId.Borger : CardId.Caesar,
                     preferBurn ? CardId.Caesar : CardId.Borger);

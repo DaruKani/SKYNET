@@ -1101,14 +1101,17 @@ internal static class VanquishSoulChecks
             "Reveal the held color, searched fighter and returned Razen");
     }
 
-    private static void SnowFollowUp(int afterFirstDamage, int expected, bool reverse)
+    private static void SnowFollowUp(int afterFirstDamage, int expected, bool reverse, bool spareDark = false,
+        bool singleBlocker = false)
     {
-        var f = new Fixture(Id.Borger, Id.Caesar, Id.HarpiesFeatherDuster);
+        var f = spareDark ? new Fixture(Id.Borger, Id.Caesar, Id.HarpiesFeatherDuster, Id.Crow)
+            : new Fixture(Id.Borger, Id.Caesar, Id.HarpiesFeatherDuster);
         f.Duel.MainPhase = new MainPhase { CanBattlePhase = true, CanEndPhase = true };
         f.Duel.Fields[0].LifePoints = 1500;
         f.Duel.Fields[1].LifePoints = afterFirstDamage + 400;
-        for (int i = 0; i < 3; i++)
-            f.Put(89631139, CardLocation.MonsterZone, i, 1);
+        int count = singleBlocker ? 1 : 3;
+        for (int i = 0; i < count; i++)
+            f.Put(singleBlocker ? 5053103 : 89631139, CardLocation.MonsterZone, i, 1);
         ClientCard razen = f.Put(Id.Razen, CardLocation.MonsterZone);
         f.Begin(razen, Id.Razen * 16);
         f.Duel.SolvingChainIndex = 1;
@@ -1131,10 +1134,12 @@ internal static class VanquishSoulChecks
         var hand = new[] { razen, f.InHand(Id.Caesar), f.InHand(Id.Borger) };
         if (reverse) Array.Reverse(hand);
         var remaining = hand.ToList();
+        if (spareDark) remaining.Add(f.InHand(Id.Crow));
         for (int i = 0; i < 3; i++)
         {
             var reveal = f.AI.OnSelectCard(remaining, i == 0 ? 1 : 0, 1, HintMsg.Confirm, i > 0);
             Check(reveal.Count == 1 && remaining.Remove(reveal[0]), "Confirm each of the three colors exactly once");
+            remaining.RemoveAll(c => c.Attribute == reveal[0].Attribute);
         }
         f.Duel.SolvingChainIndex = 1;
         f.Duel.Fields[1].LifePoints -= 400;
@@ -1145,6 +1150,72 @@ internal static class VanquishSoulChecks
         var positions = new[] { CardPosition.FaceUpDefence, CardPosition.FaceUpAttack };
         Check(f.AI.OnSelectPosition(expected, positions) == CardPosition.FaceUpAttack,
             "Keep the summoned fighter ready to attack after the wipe");
+        if (!singleBlocker && (!spareDark || expected != Id.Borger)) return;
+        ClientCard fighter = summon.Single();
+        f.Duel.RemoveCard(CardLocation.Hand, fighter, 0, fighter.Sequence);
+        f.Duel.AddCard(CardLocation.MonsterZone, fighter, 0, 0, (int)CardPosition.FaceUpAttack, fighter.Id);
+        f.AI.OnMove(fighter, 0, (int)CardLocation.Hand, 0, (int)CardLocation.MonsterZone);
+        f.Duel.Fields[1].LifePoints -= 1400;
+        bool wipe = !singleBlocker || f.Duel.Fields[1].LifePoints <= (expected == Id.Borger ? 4000 : 3000);
+        Check(f.AI.OnSelectYesNo(Id.Snow * 16 + 2) == wipe,
+            "Spend Rock on one Battle Ox only when clearing it enables a finishing attack");
+        if (!wipe) return;
+        for (int i = 0; i < count; i++)
+        {
+            ClientCard enemy = f.Duel.Fields[1].MonsterZone[i];
+            f.Duel.RemoveCard(CardLocation.MonsterZone, enemy, 1, i);
+            f.Duel.AddCard(CardLocation.Grave, enemy, 1, i, 0, enemy.Id);
+        }
+        ClientCard rock = f.Duel.Fields[0].MonsterZone[5];
+        f.Duel.RemoveCard(CardLocation.MonsterZone, rock, 0, 5);
+        f.Duel.AddCard(CardLocation.Grave, rock, 0, 0, 0, rock.Id);
+        f.AI.OnChainSolved(1);
+        f.End();
+        f.Duel.RemoveCard(CardLocation.SpellZone, snow, 0, 0);
+        f.Duel.AddCard(CardLocation.Grave, snow, 0, 1, 0, snow.Id);
+        if (expected == Id.Borger) BorgerFinish(f, fighter, reverse, true);
+        else Check(f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action == Action.ToBattlePhase,
+            "Finish with Caesar's direct attack after the wipe");
+    }
+
+    private static void BorgerFinish(Fixture f, ClientCard borger, bool reverse, bool lethal)
+    {
+        var menu = f.Duel.MainPhase;
+        int[] offsets = reverse ? new[] { 1, 2 } : new[] { 2, 1 };
+        foreach (int offset in offsets)
+        {
+            menu.ActivableCards.Add(borger);
+            menu.ActivableIndexes.Add(menu.ActivableIndexes.Count);
+            menu.ActivableDescs.Add(Id.Borger * 16 + offset);
+        }
+        MainPhaseAction play = f.AI.OnSelectIdleCmd(menu);
+        Check(play.Action == Action.Activate && offsets[play.Index] == (lethal ? 2 : 1),
+            "Prefer 1500 damage to a live DARK draw only with a finishing attack at " + f.Duel.Fields[1].LifePoints);
+        if (!lethal) return;
+        var colors = new[] { f.InHand(Id.Caesar), f.InHand(Id.Razen) };
+        var cost = f.AI.OnSelectCard(colors, 2, 2, HintMsg.Confirm, false);
+        Check(cost.Count == 2 && colors.All(cost.Contains), "Keep EARTH and FIRE for the finishing burn");
+        f.Begin(borger, Id.Borger * 16 + 2);
+        f.Duel.SolvingChainIndex = 1;
+        f.Duel.Fields[1].LifePoints -= 1500;
+        f.AI.OnChainSolved(1);
+        f.End();
+        menu = f.Duel.MainPhase = new MainPhase { CanBattlePhase = true, CanEndPhase = true };
+        Check(f.AI.OnSelectIdleCmd(menu).Action == Action.ToBattlePhase && borger.Attack >= f.Duel.Fields[1].LifePoints,
+            "Take the direct attack after Borger's 1500 damage");
+    }
+
+    private static void BorgerFinishGuard(bool reverse, bool battle, bool blocker, bool spent, int life,
+        bool swords = false)
+    {
+        var f = new Fixture(Id.Razen, Id.Caesar, Id.Crow);
+        f.Duel.MainPhase = new MainPhase { CanBattlePhase = battle, CanEndPhase = true };
+        f.Duel.Fields[1].LifePoints = life;
+        ClientCard borger = f.Put(Id.Borger, CardLocation.MonsterZone);
+        borger.Attacked = spent;
+        if (blocker) f.Put(Chixiao, CardLocation.MonsterZone, 2, 1);
+        if (swords) f.Put(72302403, CardLocation.SpellZone, 1, 1);
+        BorgerFinish(f, borger, reverse, false);
     }
 
     private static void ClearValley(bool negated, bool reverse)
@@ -1945,6 +2016,18 @@ internal static class VanquishSoulChecks
             RazenForSnow(Id.Caesar, true, reverse, true);
             SnowFollowUp(7200, Id.Borger, reverse);
             SnowFollowUp(4300, Id.Caesar, reverse);
+            SnowFollowUp(4401, Id.Borger, reverse, true);
+            SnowFollowUp(4900, Id.Borger, reverse, true);
+            SnowFollowUp(5400, Id.Borger, reverse, true);
+            SnowFollowUp(5401, Id.Caesar, reverse, true);
+            SnowFollowUp(4400, Id.Caesar, reverse, true, true);
+            SnowFollowUp(4900, Id.Borger, reverse, true, true);
+            SnowFollowUp(5401, Id.Borger, reverse, false, true);
+            BorgerFinishGuard(reverse, true, false, false, 4001);
+            BorgerFinishGuard(reverse, false, false, false, 3500);
+            BorgerFinishGuard(reverse, true, true, false, 3500);
+            BorgerFinishGuard(reverse, true, false, true, 3500);
+            BorgerFinishGuard(reverse, true, false, false, 3500, true);
             CaesarReplay(89631139, false, true, reverse);
             CaesarReplay(Baronne, false, true, reverse);
             CaesarReplay(89631139, true, true, reverse);
