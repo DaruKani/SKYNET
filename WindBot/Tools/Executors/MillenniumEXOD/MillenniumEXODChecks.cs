@@ -1985,6 +1985,67 @@ internal static class MillenniumEXODChecks
             "Use the prior Set spare after a negated activation sends the first to " + destination);
     }
 
+    private static void BlazeDuringHeart(bool costFirst, string scenario)
+    {
+        Start(3, Heart, Blaze, Fires);
+        bot.LifePoints = 7000;
+        Move(bot.ExtraDeck[0], CardLocation.MonsterZone);
+        Move(InHand(Fires), CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+        var blaze = Move(InHand(Blaze), CardLocation.SpellZone, 1);
+        blaze.Position = (int)CardPosition.FaceDownDefence;
+        var heart = InHand(Heart);
+        if (scenario == "revival")
+        {
+            Move(heart, CardLocation.Grave);
+            Make(BlueEyes, CardLocation.MonsterZone, 0, 1);
+            Link(heart, Desc(Heart, 1));
+        }
+        else
+        {
+            Check(Picks(heart, blaze, heart), "Take the hand search before the Set Blaze");
+            if (costFirst) Move(heart, CardLocation.Grave);
+            Link(heart, Desc(Heart, 0));
+            if (!costFirst) Move(heart, CardLocation.Grave);
+        }
+        if (scenario == "targeted")
+        {
+            Link(Make(5318639, CardLocation.SpellZone, 0, 1));
+            Target(blaze);
+        }
+        if (scenario == "Ash") Link(Make(Ash, CardLocation.Grave, 0, 1));
+        bool immediate = scenario == "targeted" || scenario == "revival";
+        Check(ai.OnSelectChain(new[] { blaze }, new[] { 0 }, new[] { false }) == (immediate ? 0 : -1)
+            && !ai.HaveSelectedCards(), "Wait on Heart's Ankh search, " + scenario + ", cost first=" + costFirst);
+        if (immediate) return;
+
+        if (scenario == "Ash")
+        {
+            duel.SolvingChainIndex = 2;
+            duel.NegatedChainIndexList.Add(1);
+            ai.OnChainSolved(2);
+            EndChain();
+            Check(Picks(blaze, blaze), "Retry Blaze after Ash prevents the second Ankh");
+            return;
+        }
+        duel.SolvingChainIndex = 1;
+        var ankh = FromDeck(Ankh);
+        TakeFromDeck(ankh, CardLocation.Hand);
+        EndChain();
+        Check(Picks(ankh, blaze, ankh), "Prefer the newly added Ankh to the Set Blaze");
+        Link(Move(ankh, CardLocation.SpellZone, 2));
+        Check(ai.OnSelectChain(new[] { blaze }, new[] { 0 }, new[] { false }) == -1,
+            "Continue waiting for the actual Fusion");
+        duel.SolvingChainIndex = 1;
+        Move(bot.ExtraDeck[0], CardLocation.MonsterZone, 1);
+        duel.RemoveCard(CardLocation.SpellZone, ankh, 0, 2);
+        remaining.Add(ankh.Data);
+        bot.SetInitialDeck(remaining);
+        duel.AddCard(CardLocation.Deck, 0, 0, 0, (int)CardPosition.FaceDownDefence);
+        EndChain();
+        Check(Menu(blaze).Action == Command.ToBattlePhase && bot.LifePoints == 7000 && blaze.IsFacedown(),
+            "Use both direct attacks without spending Blaze and half our life");
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -2170,6 +2231,13 @@ internal static class MillenniumEXODChecks
         SpareSetAnkh("Macro");
         foreach (string scenario in new[] { "no backrow", "no Fragrance", "disabled", "two Set", "two free", "missing piece" })
             SpareSetAnkh(scenario);
+        foreach (bool costFirst in new[] { false, true })
+        {
+            BlazeDuringHeart(costFirst, "search");
+            BlazeDuringHeart(costFirst, "Ash");
+        }
+        BlazeDuringHeart(false, "targeted");
+        BlazeDuringHeart(false, "revival");
         Console.WriteLine("Passed {0} MillenniumEXOD checks.", passed);
         return 0;
     }

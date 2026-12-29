@@ -732,10 +732,11 @@ namespace WindBot.Game.AI.Decks
             // Incarnate or retrying after a negate in a new window.
             if (Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Blaze)))
                 return false;
-            // Ankh can supply lethal damage on its own. Unless this copy is
-            // threatened, recalculate with the bodies left after resolution.
-            if (!Util.IsChainTarget(Card)
-                && Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Ankh)))
+            // Heart's search may supply a second Ankh for direct lethal.
+            // Reassess after either link resolves, unless Blaze is threatened.
+            if (!Util.IsChainTarget(Card) && Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0
+                && (link.IsActivateCode(CardId.Ankh) || link.IsActivateCode(CardId.Heart)
+                    && link.ActivateDescription == Util.GetStringId(CardId.Heart, 0))))
                 return false;
             return Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Exodia) && c.IsAttack() && !_piercing.Contains(c)
                 && !DefaultCheckWhetherCardIsNegated(c)
