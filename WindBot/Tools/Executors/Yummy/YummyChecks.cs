@@ -836,6 +836,100 @@ internal static class YummyChecks
         bot.SetInitialDeck(remaining.Select(id => NamedCard.Get(id)));
     }
 
+    private static void RescueAshOnCupsy()
+    {
+        const int Ash = 14558127, MaxxC = 23434538, Called = 24224830, Veiler = 97268402, Imperm = 10045474;
+        foreach (string state in new[] { "mirror", "reversed", "only Imperm", "only Veiler", "other Ash",
+            "wrong target", "no Called", "disabled", "protected", "left field" })
+        {
+            Start();
+            duel.Player = 1;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            DrawHand(Cupsy, state == "only Veiler" ? Cooky : Imperm, Ash, MaxxC, state == "only Imperm" ? Cooky : Veiler);
+            var ash = bot.Hand[2];
+            var maxx = bot.Hand[3];
+            bot.Hand.Remove(maxx);
+            duel.AddCard(CardLocation.Grave, maxx, 0, 0, (int)CardPosition.FaceUpAttack, MaxxC);
+            var enemy = duel.Fields[1];
+            var source = Card(Cupsy, CardLocation.MonsterZone, 1, state == "disabled");
+            duel.AddCard(CardLocation.MonsterZone, source, 1, 0, (int)CardPosition.FaceUpAttack, Cupsy);
+            var other = Card(Cupsy, CardLocation.MonsterZone, 1);
+            if (state != "mirror")
+                duel.AddCard(CardLocation.MonsterZone, other, 1, 1, (int)CardPosition.FaceUpAttack, Cupsy);
+            if (state == "protected")
+            {
+                var elf = Card(Elf, CardLocation.MonsterZone, 1);
+                duel.AddCard(CardLocation.MonsterZone, elf, 1, 5, (int)CardPosition.FaceUpAttack, Elf);
+                Check(source.IsShouldNotBeTarget(), "Spright Elf protects Cupsy");
+            }
+            Chain(source, 1);
+            var replies = bot.Hand.Where(c => c.Id == Imperm || c.Id == Veiler).ToArray();
+            if (state == "reversed")
+                Array.Reverse(replies);
+            var opening = replies.Concat(new[] { ash }).ToArray();
+            Check(ai.OnSelectChain(opening, opening.Select(c => c.Id == Veiler ? Veiler * 16 : 0).ToArray(),
+                new bool[opening.Length]) == replies.Length, "Ash answers Cupsy first in " + state);
+            ChainWithDescription(ash, 0);
+            bot.Hand.Remove(ash);
+            duel.AddCard(CardLocation.Grave, ash, 0, 1, (int)CardPosition.FaceUpAttack, Ash);
+            ai.OnMove(ash, 0, (int)CardLocation.Hand, 0, (int)CardLocation.Grave);
+            if (state != "no Called")
+            {
+                ChainWithDescription(enemy.SpellZone[0] = Card(Called, CardLocation.SpellZone, 1), 0);
+                var paid = state == "wrong target" ? maxx : ash;
+                if (state == "other Ash")
+                {
+                    paid = Card(Ash, CardLocation.Grave);
+                    bot.Graveyard.Add(paid);
+                }
+                duel.CurrentChainInfo.Last().Targets.Add(paid);
+                duel.LastChainTargets.Add(paid);
+                duel.ChainTargets.Add(paid);
+            }
+            if (state == "left field")
+            {
+                enemy.MonsterZone[0] = null;
+                source.Location = CardLocation.Grave;
+                enemy.Graveyard.Add(source);
+            }
+            int choice = ai.OnSelectChain(replies, replies.Select(c => c.Id == Veiler ? Veiler * 16 : 0).ToArray(),
+                new bool[replies.Length]);
+            if (state == "wrong target" || state == "no Called" || state == "disabled"
+                || state == "protected" || state == "left field")
+            {
+                Check(choice < 0 && !ai.HaveSelectedCards(), "save the second interruption in " + state);
+                continue;
+            }
+
+            int expected = state == "only Imperm" ? Imperm : Veiler;
+            Check(choice >= 0 && replies[choice].Id == expected, "answer Called on Ash before Cupsy resolves in " + state);
+            var reply = replies[choice];
+            ChainWithDescription(reply, expected == Veiler ? Veiler * 16 : 0);
+            bot.Hand.Remove(reply);
+            var destination = expected == Veiler ? CardLocation.Grave : CardLocation.SpellZone;
+            duel.AddCard(destination, reply, 0, 0, (int)CardPosition.FaceUpAttack, expected);
+            ai.OnMove(reply, 0, (int)CardLocation.Hand, 0, (int)destination);
+            var offered = state == "mirror" ? new[] { source } : new[] { other, source };
+            Check(Select(HintMsg.Disable, 1, 1, offered).Single() == source && !ai.HaveSelectedCards(),
+                "target the activating Cupsy, not a second copy");
+            Finish(true);
+            duel.LastChainTargets.Clear();
+            duel.ChainTargets.Clear();
+            if (state == "mirror" || state == "reversed")
+            {
+                enemy.MonsterZone[0] = null;
+                var snatchy = enemy.MonsterZone[5] = Card(Snatchy, CardLocation.MonsterZone, 1);
+                snatchy.Sequence = 5;
+                Chain(snatchy, 0);
+                offered = state == "mirror" ? new[] { snatchy } : new[] { other, snatchy };
+                Check(ai.OnSelectChain(new[] { bot.Hand.Single(c => c.Id == Imperm) }, new[] { 0 }, new[] { false }) == 0
+                    && Select(HintMsg.Disable, 1, 1, offered).Single() == snatchy,
+                    "the next chain keeps Impermanence for Snatchy");
+            }
+        }
+    }
+
     private static void ClearVisibleLock()
     {
         foreach (int threat in new[] { 7894706, 42009836, 59509952, 47084486, 15291624, 71564252 })
@@ -1821,6 +1915,7 @@ internal static class YummyChecks
             CookyProtection();
             CookyDestructionChoice();
             SpentWay();
+            RescueAshOnCupsy();
             ClearVisibleLock();
             SearchBudget();
             ConserveUnderDrawTax();

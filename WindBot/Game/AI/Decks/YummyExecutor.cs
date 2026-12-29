@@ -87,6 +87,11 @@ namespace WindBot.Game.AI.Decks
                     _battleCooky = null;
                     Retire(false);
                 };
+            // Cover the pending search before the generic disables consider
+            // unrelated monsters. Keep Impermanence for Snatchy when possible.
+            int disable = Executors.IndexOf(Executors.First(e => e.CardId == CardId.InfiniteImpermanence));
+            Executors.Insert(disable, new CardExecutor(ExecutorType.Activate, CardId.EffectVeiler, CoverAshOnCupsy));
+            Executors.Insert(disable + 1, new CardExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, CoverAshOnCupsy));
             AddExecutor(ExecutorType.Activate, CardId.Fuwalos, DefaultMaxxC);
             AddExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, ClearSummonThreat);
             AddExecutor(ExecutorType.Activate, CardId.Nibiru, () => Ready() && Duel.Player == 1
@@ -251,6 +256,35 @@ namespace WindBot.Game.AI.Decks
             if (currentControler == 0 && currentLocation == (int)CardLocation.MonsterZone
                 && link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Surprise))
                 _noDirectAttack = card;
+        }
+
+        private bool CoverAshOnCupsy()
+        {
+            var links = Duel.CurrentChainInfo;
+            if (links.Count < 3 || Duel.SolvingChainIndex != 0 || !Respond() || !Ready())
+                return false;
+            ChainInfo called = links[links.Count - 1];
+            ChainInfo ash = links[links.Count - 2];
+            ChainInfo search = links[links.Count - 3];
+            if (called.ActivatePlayer != 1 || !called.IsActivateCode(CardId.CalledByTheGrave)
+                || ash.ActivatePlayer != 0 || !ash.IsActivateCode(CardId.AshBlossomJoyousSpring)
+                || search.ActivatePlayer != 1 || !search.IsActivateCode(CardId.Cupsy)
+                || search.ActivateLocation != CardLocation.MonsterZone
+                || search.ActivateDescription != Util.GetStringId(CardId.Cupsy, 1))
+                return false;
+            // Called by negates the original name even if it targets another
+            // copy. Veiler and Impermanence must hit the exact searching copy.
+            if (!called.Targets.Any(t => t.Controller == 0 && t.Location == CardLocation.Grave
+                && t.OriginalCodeRule == ash.ActivateOriginalCodeRule && Bot.Graveyard.Contains(t)))
+                return false;
+            ClientCard target = search.RelatedCard;
+            if (target == null || target.Controller != 1 || target.Location != CardLocation.MonsterZone
+                || !target.IsFaceup() || !Enemy.MonsterZone.Contains(target) || DefaultCheckWhetherCardIsNegated(target)
+                || target.IsShouldNotBeTarget() || (Card.Id == CardId.EffectVeiler
+                    ? target.IsShouldNotBeMonsterTarget() : target.IsShouldNotBeSpellTrapTarget()))
+                return false;
+            AI.SelectCard(target);
+            return true;
         }
 
         // Imperm loses its from-hand window as soon as the first starter is placed.
