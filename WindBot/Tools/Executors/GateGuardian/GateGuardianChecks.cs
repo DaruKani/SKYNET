@@ -2086,6 +2086,91 @@ internal static class GateGuardianChecks
         Materials(HintMsg.FusionMaterial, new[] { first, second, cost }, second, cost, first);
     }
 
+    // Mirrorjade registers its End Phase destruction when the leave-field
+    // effect resolves. Called must banish that copy while the link is live.
+    private static void MirrorjadeWipe(string state, bool reverse)
+    {
+        const int mirrorjade = 44146295, tragedy = 36577931;
+        Start(2, Called);
+        bool pending = state == "float";
+        ClientCard boss = null;
+        if (pending)
+        {
+            boss = Move(Extra(Combined), Zone.MonsterZone);
+            boss.IsSpecialSummoned = true;
+            Move(boss, Zone.Removed);
+            Check(ai.OnSelectChain(new[] { boss }, new[] { Combined * 16 + 1 }, new[] { false }) == 0,
+                "Accept Combined's pending leave-field effect before the opponent's trigger");
+            Link(boss, Combined * 16 + 1);
+        }
+        else if (state != "empty") Move(Offer(Tank), Zone.MonsterZone);
+
+        bool protect = pending || state == "tank" || state == "covered";
+        ClientCard duplicate = protect ? Opponent(mirrorjade, Zone.Grave) : null;
+        ClientCard other = Opponent(tragedy, Zone.Grave);
+        ClientCard ice = Opponent(mirrorjade, Zone.MonsterZone);
+        if (state == "field")
+        {
+            Link(ice, mirrorjade * 16);
+            Opponent(87746184, Zone.Grave);
+        }
+        else
+        {
+            Move(ice, state == "banished" ? Zone.Removed : Zone.Grave);
+            Link(ice, mirrorjade * 16 + 1);
+        }
+        if (state == "late") Resolve();
+        if (state == "covered") Link(other, tragedy * 16);
+        if (state == "moved")
+        {
+            // Fairy Tail - Snow banishes seven cards, including Mirrorjade,
+            // as its activation cost before the next response is requested.
+            ClientCard snow = Opponent(55623480, Zone.Grave);
+            Link(snow, 55623480 * 16 + 1);
+            Move(ice, Zone.Removed);
+            foreach (int id in new[] { Sanga, Suijin, Kazejin, Wall, Pot, Foolish })
+                Move(Opponent(id, Zone.Grave), Zone.Removed);
+        }
+        ClientCard called = Hand(Called);
+        int response = ai.OnSelectChain(new[] { called }, new[] { 0 }, new bool[1]);
+        if (!protect)
+        {
+            Check(response == -1 && !ai.HaveSelectedCards(), "Hold Called outside the live Mirrorjade wipe window (" + state + ")");
+            return;
+        }
+        Check(response == 0, "Answer the live Mirrorjade wipe before it resolves (" + state + ")");
+        Link(Move(called, Zone.SpellZone));
+        ClientCard[] targets = { duplicate, other, ice };
+        if (reverse) Array.Reverse(targets);
+        Check(Pick(HintMsg.Remove, targets) == ice, "Banish the actual activating Mirrorjade among duplicate copies");
+        duel.CurrentChainInfo.Last().Targets.Add(ice);
+        duel.SolvingChainIndex = duel.CurrentChain.Count;
+        Move(ice, Zone.Removed);
+        duel.NegatedChainIndexList.Add(pending ? 2 : 1);
+        ai.OnChainSolved(duel.SolvingChainIndex);
+        if (duel.CurrentChain.Count == 3)
+        {
+            duel.SolvingChainIndex = 2;
+            ai.OnChainSolved(2);
+        }
+        if (pending)
+        {
+            duel.SolvingChainIndex = 1;
+            ClientCard pair = Extra(WindWater);
+            Check(Pick(HintMsg.SpSummon, Extra(ThunderWind), pair, Extra(WaterThunder)) == pair,
+                "Combined still owns its summon after Called resolves at chain link three");
+            Move(pair, Zone.MonsterZone);
+        }
+        Resolve();
+        Move(called, Zone.Grave);
+        if (!pending) return;
+        ClientCard red = Opponent(82738008, Zone.SpellZone);
+        Link(red);
+        duel.CurrentChainInfo.Last().Targets.Add(other);
+        Check(ai.OnSelectChain(new[] { bot.MonsterZone[0] }, new[] { WindWater * 16 + 1 }, new bool[1]) == 0
+            && !ai.HaveSelectedCards(), "The new Wind and Water can still answer Branded in Red");
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -2256,6 +2341,11 @@ internal static class GateGuardianChecks
             {
                 MirrorjadeBackrow(state, false);
                 MirrorjadeBackrow(state, true);
+            }
+            foreach (string state in new[] { "field", "banished", "moved", "late", "empty", "tank", "float", "covered" })
+            {
+                MirrorjadeWipe(state, false);
+                MirrorjadeWipe(state, true);
             }
             Console.WriteLine("Passed {0} GateGuardian checks.", checks);
             return 0;

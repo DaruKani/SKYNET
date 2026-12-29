@@ -77,6 +77,7 @@ namespace WindBot.Game.AI.Decks
         {
             AddExecutor(ExecutorType.Activate, CardId.Combined, GuardianEffect);
             AddExecutor(ExecutorType.Activate, CardId.WindWater, GuardianEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Called, StopMirrorjadeWipe);
             AddExecutor(ExecutorType.Activate, CardId.Called, DefaultCalledByTheGrave);
             AddExecutor(ExecutorType.Activate, CardId.Imperm, ProtectGuardian);
             AddExecutor(ExecutorType.Activate, CardId.Ash, DefaultAshBlossomAndJoyousSpring);
@@ -439,6 +440,32 @@ namespace WindBot.Game.AI.Decks
         private bool NormalStarterOffered()
         {
             return Duel.MainPhase.SummonableCards.Any(c => c.Controller == 0 && c.IsCode(CardId.Prisma, CardId.Tank));
+        }
+
+        private bool StopMirrorjadeWipe()
+        {
+            // Called must resolve before Mirrorjade registers its End Phase
+            // destruction. A pending Guardian trigger can rebuild an empty field.
+            if (Duel.CurrentChainInfo.Count == 0 || Duel.SolvingChainIndex > 0 || AI.HaveSelectedCards()
+                || !CanBanish() || DefaultCheckWhetherCardIdIsNegated(CardId.Mirrorjade)
+                || Bot.HasInSpellZone(CardId.Necrovalley, true, true) || Enemy.HasInSpellZone(CardId.Necrovalley, true, true)
+                || Duel.CurrentChainInfo.Any(c => c.ActivatePlayer == 0 && c.IsActivateCode(CardId.Called))) return false;
+            if (Bot.GetMonsterCount() == 0 && !Duel.CurrentChainInfo.Any(c => c.ActivatePlayer == 0
+                && c.HasLocation(CardLocation.Grave | CardLocation.Removed)
+                && c.IsActivateCode(CardId.Combined, CardId.WindWater, CardId.ThunderWind, CardId.WaterThunder))) return false;
+            for (int i = 0; i < Duel.CurrentChainInfo.Count; i++)
+            {
+                ChainInfo link = Duel.CurrentChainInfo[i];
+                if (link.ActivatePlayer != 1 || link.ActivateLocation != CardLocation.Grave
+                    || !link.IsActivateCode(CardId.Mirrorjade) || link.ActivateDescription != Util.GetStringId(CardId.Mirrorjade, 1)
+                    || Duel.NegatedChainIndexList.Contains(i + 1)) continue;
+                ClientCard target = link.RelatedCard;
+                if (target.Controller != 1 || target.Location != CardLocation.Grave || !target.IsCode(CardId.Mirrorjade)
+                    || !Enemy.Graveyard.Contains(target)) continue;
+                AI.SelectCard(target);
+                return true;
+            }
+            return false;
         }
 
         private bool ProtectGuardian()
