@@ -143,14 +143,15 @@ namespace WindBot.Game.AI.Decks
         }
 
         // Predict only the deterministic prefix from one offered starter. The
-        // longest route is Golem -> Temple -> Shield -> Ankh. No queued moves,
+        // longest route is Golem -> Temple -> Sengenjin -> Heart -> Ankh. No queued moves,
         // recursive search or future draws. Recapture after every offer.
         private sealed class Opening
         {
             public readonly bool Reveal, CanAdd, Heart, Shield, Temple, Spare;
-            public readonly int Life, FreeZones;
+            public readonly int Life, FreeZones, TempleTarget;
 
-            public Opening(bool reveal, bool canAdd, bool heart, bool shield, bool temple, bool spare, int life, int freeZones)
+            public Opening(bool reveal, bool canAdd, bool heart, bool shield, bool sengenjin,
+                bool temple, bool spare, int life, int freeZones)
             {
                 Reveal = reveal;
                 CanAdd = canAdd;
@@ -160,6 +161,9 @@ namespace WindBot.Game.AI.Decks
                 Spare = spare;
                 Life = life;
                 FreeZones = freeZones;
+                // Both continuations need exactly one summon after Temple.
+                // If Ash has stopped Shield, its hard once-per-turn stays spent.
+                TempleTarget = shield ? CardId.Shield : sengenjin && heart ? CardId.Sengenjin : 0;
             }
 
             public bool CanReachAnkh(int starter)
@@ -169,7 +173,7 @@ namespace WindBot.Game.AI.Decks
                 int payments = 1;
                 if (starter == CardId.Golem)
                 {
-                    if (!Spare || !Temple || !Shield) return false;
+                    if (!Spare || !Temple || TempleTarget == 0) return false;
                     payments++;
                 }
                 if (starter == CardId.Sengenjin && !Heart)
@@ -192,9 +196,12 @@ namespace WindBot.Game.AI.Decks
         {
             bool add = DefaultCheckWhetherBotCanSearch() && InDeck(CardId.Ankh);
             bool heart = !_heartUsed && InDeck(CardId.Heart) && !DefaultCheckWhetherCardIdIsNegated(CardId.Heart);
-            bool shield = !_summonAttempts.Contains(CardId.Shield) && InDeck(CardId.Shield);
-            bool temple = Bot.HasInHandOrInSpellZone(CardId.Temple) || InDeck(CardId.Temple);
-            return new Opening(Bot.HasInHand(CardId.Ankh), add, heart, shield, temple,
+            bool shield = LiveStarter(CardId.Shield) && InDeck(CardId.Shield);
+            bool sengenjin = LiveStarter(CardId.Sengenjin) && InDeck(CardId.Sengenjin);
+            int occupied = Bot.GetSpellCountWithoutField();
+            if (Card.IsCode(CardId.Golem) && Card.Location == CardLocation.SpellZone) occupied--;
+            bool temple = occupied <= 3 && (Bot.HasInHandOrInSpellZone(CardId.Temple) || InDeck(CardId.Temple));
+            return new Opening(Bot.HasInHand(CardId.Ankh), add, heart, shield, sengenjin, temple,
                 Bot.Hand.Any(c => c != Card && c.IsMonster()), Bot.LifePoints, Bot.MonsterZone.Take(5).Count(c => c == null));
         }
 
@@ -248,8 +255,10 @@ namespace WindBot.Game.AI.Decks
             if (_ankhLock || !Matches(0) || DefaultSpellWillBeNegated(Card) || Bot.GetSpellCountWithoutField() > 3)
                 return false;
             if (!Bot.HasInHand(CardId.Ankh))
-                return Bot.LifePoints > 3000 && DefaultCheckWhetherBotCanSearch() && LiveStarter(CardId.Shield)
-                    && InDeck(CardId.Shield) && InDeck(CardId.Ankh);
+            {
+                Opening line = ObserveOpening();
+                return line.TempleTarget != 0 && line.CanReachAnkh(line.TempleTarget);
+            }
             if (enemyResolvedEffectIdList.Contains(CardId.MaxxC)) return false;
             bool live = Starters.Any(id => LiveStarter(id) && InDeck(id));
             bool spare = Bot.Hand.Any(c => c.IsCode(Pieces) || c.IsCode(Starters) || c.IsCode(CardId.Maiden));

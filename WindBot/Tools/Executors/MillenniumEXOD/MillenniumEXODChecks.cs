@@ -19,6 +19,7 @@ internal static class MillenniumEXODChecks
     private const int Arm = 7902349, BlueEyes = 89631139;
     private static readonly int[] Pieces = { Arm, 8124921, 44519536, 70903634, 33396948 };
     private static Deck deck;
+    private static List<NamedCard> remaining;
     private static Duel duel;
     private static GameAI ai;
     private static ClientField bot;
@@ -91,7 +92,7 @@ internal static class MillenniumEXODChecks
         bot.Init(deck.Cards.Count - hand.Length - grave.Length, 0, 0);
         duel.Fields[1].Init(40, 0, 1);
         duel.Fields[1].LifePoints = bot.LifePoints = 8000;
-        var remaining = deck.Cards.ToList();
+        remaining = deck.Cards.ToList();
         foreach (int id in hand.Concat(grave))
         {
             var printing = remaining.First(card => Code(card) == id);
@@ -153,7 +154,8 @@ internal static class MillenniumEXODChecks
         {
             menu.ActivableIndexes.Add(menu.ActivableCards.Count);
             menu.ActivableCards.Add(card);
-            int desc = card.Id == Ankh ? 0 : Desc(card.Id, card.Location == CardLocation.SpellZone ? 1 : 0);
+            int desc = card.Id == Ankh || card.Location == CardLocation.Hand && card.IsSpell()
+                ? 0 : Desc(card.Id, card.Location == CardLocation.SpellZone && card.Id != Temple ? 1 : 0);
             menu.ActivableDescs.Add(desc);
         }
         return ai.OnSelectIdleCmd(menu);
@@ -427,6 +429,96 @@ internal static class MillenniumEXODChecks
             "Gaia sends the exact placed Shield instead of the threatened fusion");
     }
 
+    // Resolve only the cards already offered by the synthetic search.
+    private static void TakeFromDeck(ClientCard card, CardLocation destination, int slot = 0)
+    {
+        remaining.Remove(remaining.First(c => Code(c) == card.Id));
+        bot.Deck.RemoveAt(bot.Deck.Count - 1);
+        bot.SetInitialDeck(remaining);
+        duel.AddCard(destination, card, 0, slot, (int)CardPosition.FaceUpAttack, card.RawId);
+        Update(card);
+        ai.OnMove(card, 0, (int)CardLocation.Deck, 0, (int)destination);
+    }
+
+    private static void ShieldRecovery(bool viaGolem, bool lowLife)
+    {
+        Start(1, Shield, viaGolem ? Golem : Temple, Arm, Ash, Imperm);
+        var shield = Move(InHand(Shield), CardLocation.SpellZone);
+        if (lowLife) bot.LifePoints = viaGolem ? 7000 : 5000;
+        Link(shield, Desc(Shield, 1));
+        bot.LifePoints -= 2000;
+        AshFirstLink();
+        if (viaGolem)
+        {
+            var golem = InHand(Golem);
+            if (lowLife)
+            {
+                Check(Menu(golem).Action == Command.ToEndPhase && !ai.HaveSelectedCards(),
+                    "At 5000 LP skip Golem when the spent Shield forces two more payments");
+                return;
+            }
+            Check(Picks(golem, golem), "After Shield is stopped, Golem can still reach Temple");
+            Link(golem, Desc(Golem, 0));
+            duel.SolvingChainIndex = 1;
+            Move(golem, CardLocation.SpellZone, 1);
+            EndChain();
+            Check(Picks(golem, golem) && bot.LifePoints == 6000, "Take the funded Golem summon");
+            Link(golem, Desc(Golem, 1));
+            bot.LifePoints -= 2000;
+            duel.SolvingChainIndex = 1;
+            Move(golem, CardLocation.MonsterZone);
+            Check(ai.OnSelectYesNo(Desc(Golem, 3)), "Accept Golem's Temple search");
+            TakeFromDeck(FromDeck(Temple), CardLocation.Hand);
+            EndChain();
+        }
+
+        var temple = InHand(Temple);
+        Check(Picks(temple, temple), "Activate Temple after the paid Shield was negated");
+        Move(temple, CardLocation.SpellZone, 5);
+        Link(temple);
+        EndChain();
+        if (lowLife)
+        {
+            Check(Menu(temple).Action == Command.ToEndPhase && !ai.HaveSelectedCards(),
+                "At 3000 LP skip the stranded Temple and Sengenjin route");
+            return;
+        }
+        Check(Picks(temple, temple), "Use Temple to reach Sengenjin after Ash, via Golem=" + viaGolem);
+        Link(temple, Desc(Temple, 0));
+        duel.SolvingChainIndex = 1;
+        var arm = InHand(Arm);
+        var hand = new[] { InHand(Ash), arm };
+        Check(ai.OnSelectCard(hand, 1, 1, HintMsg.ToField, false).Single() == arm,
+            "Place the limb and keep Ash available");
+        Move(arm, CardLocation.SpellZone, 1);
+        var sengenjin = FromDeck(Sengenjin);
+        var ids = new[] { FromDeck(Shield), FromDeck(Golem), sengenjin };
+        Check(ai.OnSelectCard(ids, 1, 1, HintMsg.ToField, false).Single() == sengenjin,
+            "Select Sengenjin rather than a second unusable Shield");
+        TakeFromDeck(sengenjin, CardLocation.SpellZone, 2);
+        EndChain();
+        Check(Picks(sengenjin, sengenjin), "Commit the last safe LP payment");
+        Link(sengenjin, Desc(Sengenjin, 1));
+        bot.LifePoints -= 2000;
+        duel.SolvingChainIndex = 1;
+        Move(sengenjin, CardLocation.MonsterZone, 1);
+        var heart = FromDeck(Heart);
+        Check(ai.OnSelectYesNo(Desc(Sengenjin, 3)) &&
+            ai.OnSelectCard(new[] { FromDeck(Shield), heart }, 1, 1, HintMsg.AddToHand, false).Single() == heart,
+            "Search Heart for the live Ankh route");
+        TakeFromDeck(heart, CardLocation.Hand);
+        EndChain();
+        Check(Picks(heart, heart), "Use Heart after the paid recovery");
+        Link(heart, Desc(Heart, 0));
+        Move(heart, CardLocation.Grave);
+        duel.SolvingChainIndex = 1;
+        var ankh = FromDeck(Ankh);
+        TakeFromDeck(ankh, CardLocation.Hand);
+        EndChain();
+        Check(Picks(ankh, ankh) && bot.LifePoints == (viaGolem ? 2000 : 4000) && bot.SpellZone[0] == shield,
+            "Reach Ankh without refunding Shield, via Golem=" + viaGolem);
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -457,6 +549,10 @@ internal static class MillenniumEXODChecks
         ProtectGolem(Golem, true);
         GaiaResponse(false);
         GaiaResponse(true);
+        ShieldRecovery(false, false);
+        ShieldRecovery(true, false);
+        ShieldRecovery(false, true);
+        ShieldRecovery(true, true);
         Console.WriteLine("Passed {0} MillenniumEXOD checks.", passed);
         return 0;
     }
