@@ -1441,6 +1441,54 @@ internal static class RaiseMoonChecks
         }
     }
 
+    private static void OgreOrFallen()
+    {
+        const int ogre = 59438930;
+        foreach (string state in new[] { "Ogre first", "Fallen first", "Ogre alone" })
+        {
+            Open(state == "Ogre alone" ? new[] { ogre } : new[] { ogre, Fallen });
+            duel.Turn = 2;
+            var boss = Monster(7894706, 0, 1);
+            var jackpot = Monster(Jackpot, 0);
+            jackpot.RawOverlays.AddRange(new[] { Carol, Lapi });
+            Link(jackpot, 1);
+            jackpot.RawOverlays.RemoveAt(0);
+            bot.Graveyard.Add(Card(Carol, CardLocation.Grave));
+            Link(boss, 0);
+            duel.CurrentChainInfo[1].Targets.Add(jackpot);
+            duel.ChainTargets.Add(jackpot);
+
+            var offers = state == "Fallen first" ? bot.Hand.Reverse().ToArray() : bot.Hand.ToArray();
+            int reply = ai.OnSelectChain(offers, new int[offers.Length], new bool[offers.Length], 0);
+            if (state == "Ogre alone")
+            {
+                Check("Do not spend Ogre on the protected Beasts", reply == -1 && !ai.HaveSelectedCards());
+                Finish();
+                continue;
+            }
+            Check("Save Ogre and dodge the targeted disable " + state,
+                reply >= 0 && reply < offers.Length && offers[reply].IsCode(Fallen));
+            Move(offers[reply], CardLocation.SpellZone);
+            Link(offers[reply], null);
+            Check("Pay Albion for Fallen " + state, Pick(HintMsg.ToGrave, Extra(Ecclesia), Extra(Albion)) == Extra(Albion));
+            Dump(Albion);
+            Check("Destroy our JACKPOT and retain Ogre " + state,
+                Pick(HintMsg.Destroy, boss, jackpot) == jackpot && bot.Hand.Single().IsCode(ogre));
+            Finish();
+        }
+
+        // City is already face-up and its controller has a Raise Moon
+        // Spellcaster Xyz, so its draw ignition is a valid Ogre window.
+        Open(ogre);
+        NextTurn();
+        Monster(Bets, 0, 1);
+        var city = EnemyFieldCard(City, CardLocation.SpellZone, 0);
+        Link(city, 0);
+        Check("Ogre still answers City's draw ignition",
+            ai.OnSelectChain(bot.Hand, new[] { 0 }, new[] { false }, 0) == 0);
+        Finish();
+    }
+
     private static void FallenLine()
     {
         Start();
@@ -3709,6 +3757,7 @@ internal static class RaiseMoonChecks
         FallenAgainstBeasts();
         MudragonAndFallen();
         FallenSpellLocks();
+        OgreOrFallen();
         GraveRecovery();
         MatchDecisions();
         PlannerDecisions();

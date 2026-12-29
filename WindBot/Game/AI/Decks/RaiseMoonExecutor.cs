@@ -2936,13 +2936,20 @@ namespace WindBot.Game.AI.Decks
                 !ProtectedByEnemyMudragon(c.Attribute != 0 ? c.Attribute : (int)CardAttribute.Light));
         }
 
-        private ClientCard DestroyTarget(IEnumerable<ClientCard> cards)
+        private bool ProtectedFromDestruction(ClientCard card)
         {
             // Beasts' two destruction saves are separate from its three
             // disables. A spent disable does not prove either save is gone.
+            if (!card.IsMonster())
+                return false;
+            return card.IsCode(CardId.SacredBeasts) ? !DefaultCheckWhetherCardIsNegated(card) :
+                ScriptHints.DestroyProtected(card.Id);
+        }
+
+        private ClientCard DestroyTarget(IEnumerable<ClientCard> cards)
+        {
             return cards.Where(c => c != null && c.Controller == 1 && c.IsOnField() && c.IsFaceup() &&
-                !BlocksTargeting(c) && (!c.IsMonster() || (c.IsCode(CardId.SacredBeasts)
-                    ? DefaultCheckWhetherCardIsNegated(c) : !ScriptHints.DestroyProtected(c.Id))))
+                !BlocksTargeting(c) && !ProtectedFromDestruction(c))
                 .OrderByDescending(c => c.IsFloodgate())
                 .ThenByDescending(c => c.IsSpell() || c.IsTrap())
                 .ThenByDescending(c => c.Attack).FirstOrDefault();
@@ -3016,7 +3023,7 @@ namespace WindBot.Game.AI.Decks
             if (!OpponentLink)
                 return false;
             ClientCard last = Duel.GetCurrentChainCard();
-            return last.IsOnField() && last.IsFaceup() && (!last.IsMonster() || !ScriptHints.DestroyProtected(last.Id)) &&
+            return last.IsOnField() && last.IsFaceup() && !ProtectedFromDestruction(last) &&
                 DefaultGhostOgreAndSnowRabbit();
         }
 
