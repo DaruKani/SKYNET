@@ -1536,6 +1536,74 @@ internal static class RaiseMoonChecks
         Finish();
     }
 
+    private static void UnaffectedReturns()
+    {
+        const int falcon = 86221741, rising = 71222868, armor = 54082269, arrival = 11738489;
+        const int sigma = 42632209, noir = 83827392, destorbim = 94641726;
+        const int howitzer = 87182127, cyberdarkEnd = 37542782;
+        foreach (int id in new[] { Bets, sigma, noir, falcon, rising, armor, arrival, howitzer, cyberdarkEnd })
+        foreach (bool protectedNow in new[] { true, false })
+        {
+            Start();
+            NextTurn();
+            var jackpot = Monster(Jackpot, 0);
+            jackpot.RawOverlays.AddRange(new[] { Carol, Lapi });
+            var sharna = Monster(Sharna, 1);
+            // Bets and Final Sigma depend on the zone. Noir depends on
+            // the current material count, regardless of attached identities.
+            bool zone = id == Bets || id == sigma;
+            var target = Monster(id, (zone && protectedNow) || id == arrival ? 5 : 0, 1);
+            if (id == noir)
+                target.RawOverlays.AddRange(Enumerable.Repeat(0, protectedNow ? 5 : 4));
+            else if (!zone && !protectedNow)
+                Disable(target);
+            string label = target.Name + " protected=" + protectedNow;
+            Check("Do not return an unaffected monster " + label,
+                FirstTrigger(sharna, 1, jackpot, false) == (protectedNow ? null : sharna));
+            Check("JACKPOT checks immunity separately from targeting " + label,
+                Offer(jackpot, 1) == !protectedNow && jackpot.OverlayCount == 2 && !ai.HaveSelectedCards());
+        }
+
+        foreach (bool reverse in new[] { false, true })
+        foreach (int id in new[] { Magician, destorbim })
+        {
+            Start();
+            NextTurn();
+            var jackpot = Monster(Jackpot, 0);
+            jackpot.RawOverlays.AddRange(new[] { Carol, Lapi });
+            var immune = Monster(falcon, 0, 1);
+            var live = Monster(id, 1, 1);
+            var offers = reverse ? new[] { live, immune } : new[] { immune, live };
+            string label = live.Name + " reverse=" + reverse;
+            Check("Use the non-targeting return " + label,
+                ai.OnSelectChain(new[] { jackpot }, new[] { Desc(Jackpot, 1) }, new[] { false }) == 0);
+            Link(jackpot, 1);
+            var costs = jackpot.RawOverlays.Select(c => Card(c, CardLocation.Overlay)).ToArray();
+            var paid = ai.OnSelectCard(costs, 1, 2, HintMsg.RemoveXyz, false);
+            Check("Pay only for one affected card " + label, paid.Count == 1 && costs.Contains(paid[0]));
+            jackpot.RawOverlays.Remove(paid[0].Id);
+            duel.SolvingChainIndex = 1;
+            Check("Leave Ultimate Falcon in place " + label, Pick(HintMsg.ToDeck, offers) == live);
+            Finish();
+            if (id == Magician)
+            {
+                Start();
+                NextTurn();
+                immune = Monster(falcon, 0, 1);
+                live = Monster(Magician, 1, 1);
+                offers = reverse ? new[] { live, immune } : new[] { immune, live };
+                var sharna = Monster(Sharna, 1);
+                Check("Sharna has one effective target " + label, Offer(sharna, 1));
+                Link(sharna, 1);
+                Check("Sharna targets Dark Magician over Ultimate Falcon " + label, Pick(HintMsg.ToDeck, offers) == live);
+                Finish();
+            }
+        }
+        CompareBosses(falcon, Bets);
+        CompareBosses(destorbim, Jackpot);
+        CompareBosses(Bets, Jackpot); // Their Bets occupies a Main Monster Zone.
+    }
+
     private static void ProtectedReturns()
     {
         foreach (string state in new[] { "cold", "ordinary", "live", "spent", "disabled" })
@@ -2470,6 +2538,7 @@ internal static class RaiseMoonChecks
         BeastBattleForecast();
         ProtectedReturns();
         TargetingWindows();
+        UnaffectedReturns();
         StockBattleFinish();
         SaveBrightLights();
         CheckOphion();

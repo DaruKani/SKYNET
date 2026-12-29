@@ -66,6 +66,14 @@ namespace WindBot.Game.AI.Decks
             public const int Destorbim = 94641726; // Storm-Bane Dragon Destorbim
             public const int RedDragon = 70902743; // Red Dragon Archfiend
             public const int KingsResonance = 17269895; // King's Resonance
+            public const int UltimateFalcon = 86221741; // Raidraptor - Ultimate Falcon
+            public const int RisingRebellionFalcon = 71222868; // Raidraptor - Rising Rebellion Falcon
+            public const int FullArmorMaster = 54082269; // Blackwing Full Armor Master
+            public const int ArrivalCyberse = 11738489; // The Arrival Cyberse @Ignister
+            public const int Howitzer = 87182127; // Ancient Gear Howitzer
+            public const int CyberdarkEnd = 37542782; // Cyberdark End Dragon
+            public const int FinalSigma = 42632209; // Geomathmech Final Sigma
+            public const int Noir = 83827392; // Expurrely Noir
             public const int DisPater = 27572350; // Bystial Dis Pater
             public const int Baronne = 84815190; // Baronne de Fleur
             public const int Dragite = 9464441; // Adamancipator Risen - Dragite
@@ -429,9 +437,30 @@ namespace WindBot.Game.AI.Decks
                 card.IsFaceup() && !card.IsDisabled() && card.IsCode(CardId.Destorbim);
         }
 
+        private bool ImmuneToReturn(ClientCard card)
+        {
+            if (card.Controller != 1 || card.Location != CardLocation.MonsterZone || !card.IsFaceup())
+                return false;
+            if (KingsProtection(card))
+                return true;
+            if (DefaultCheckWhetherCardIsNegated(card))
+                return false;
+            // JACKPOT does not target. These effects still prevent its return,
+            // with zone and material conditions checked again at resolution.
+            if (card.IsCode(CardId.NoMoreBets, CardId.FinalSigma))
+                return card.Sequence > 4;
+            if (card.IsCode(CardId.Noir))
+                return card.OverlayCount >= 5;
+            return card.IsCode(CardId.UltimateFalcon, CardId.RisingRebellionFalcon, CardId.FullArmorMaster,
+                CardId.ArrivalCyberse, CardId.Howitzer, CardId.CyberdarkEnd);
+        }
+
         private bool CanReturnByTarget(ClientCard card)
         {
-            return !card.IsFaceup() || !KingsProtection(card) && !BlocksTargeting(card) && !card.IsShouldNotBeMonsterTarget();
+            // The generic avoidance list includes Bets in every zone.
+            // Only its Extra Monster Zone grants the immunity.
+            return !card.IsFaceup() || !ImmuneToReturn(card) && !card.IsShouldNotBeMonsterTarget() &&
+                (card.IsCode(CardId.NoMoreBets) || !BlocksTargeting(card));
         }
 
         private bool LiveHypernova()
@@ -509,7 +538,7 @@ namespace WindBot.Game.AI.Decks
             };
             var protectedBodies = Enemy.GetFaceupMonsters().Where(c => !CanReturnByTarget(c)).ToList();
             state.Untargetable = protectedBodies.Count;
-            state.ProtectedFromEffects = protectedBodies.Count(KingsProtection);
+            state.ProtectedFromEffects = protectedBodies.Count(ImmuneToReturn);
             state.LiveSweep = LiveHypernova();
             state.NoBattleDamage = DamagePrevented;
             state.ProtectedPower = protectedBodies.Select(DefenderPower).ToArray();
@@ -881,7 +910,7 @@ namespace WindBot.Game.AI.Decks
                         (state.Battle && state.Monsters == 0 && state.Backrow == 2) ? 2 : 1;
                     // JACKPOT chooses on resolution without targeting. It
                     // can return Hypernova, but cannot bypass an active
-                    // immunity to activated effects from King's Resonance.
+                    // immunity to activated effects.
                     int exposed = state.Monsters - state.ProtectedFromEffects;
                     detach = Math.Min(detach, exposed + state.Backrow);
                     state.JackpotUsed = true;
@@ -2521,7 +2550,8 @@ namespace WindBot.Game.AI.Decks
             bool canDodge = CanSendExtraCost() && Bot.HasInHandOrInSpellZone(CardId.FallenVirtuous);
             bool multipleNegates = Enemy.GetFaceupMonsters().Any(c => !c.IsDisabled() &&
                 (ReadyDisPater(c) && Bot.Banished.Count != 0 || !canDodge && OtherNegate(c)));
-            if (!multipleNegates && UrgentRemoval() && Bot.HasInExtra(CardId.Jackpot) && !HasJackpot)
+            if (!multipleNegates && UrgentRemoval() && Bot.HasInExtra(CardId.Jackpot) && !HasJackpot &&
+                Unreserved(Enemy.GetMonsters().Concat(Enemy.GetSpells())).Any())
                 return false;
             var pair = LevelSevens().Take(2).ToList();
             if (CanAttack && !_wipe && !multipleNegates && Enemy.GetMonsterCount() == 0 && FreeZones > 0 &&
@@ -2826,7 +2856,7 @@ namespace WindBot.Game.AI.Decks
             // sole target wastes a material and its once-per-turn removal.
             var reserved = Duel.CurrentChainInfo.Where(link => link.ActivatePlayer == 0 &&
                 link.IsActivateCode(CardId.Sharna, CardId.Kulshe)).SelectMany(link => link.Targets);
-            return cards.Except(reserved).Where(c => !KingsProtection(c));
+            return cards.Except(reserved).Where(c => !ImmuneToReturn(c));
         }
 
         private static int ThreatValue(ClientCard c)
@@ -2966,7 +2996,7 @@ namespace WindBot.Game.AI.Decks
                 return DestroyTarget(cards);
             if ((source.IsCode(CardId.AriseHeart) && hint == HintMsg.Remove) ||
                 (source.IsCode(CardId.Sharna, CardId.Kulshe) && hint == HintMsg.ToDeck))
-                return cards.Where(c => c.Controller == 1 && c.IsOnField() && !KingsProtection(c))
+                return cards.Where(c => c.Controller == 1 && c.IsOnField() && !ImmuneToReturn(c))
                     .OrderByDescending(ThreatValue).FirstOrDefault();
             if (source.IsCode(CardId.Gradielle) && hint == HintMsg.XyzMaterial)
                 return cards.Where(c => c.Controller == 1 && c.Location == CardLocation.Grave)
@@ -3075,7 +3105,8 @@ namespace WindBot.Game.AI.Decks
                 ((activating && source.IsCode(CardId.Ptolemy)) || (resolving && link.IsActivateCode(CardId.Jackpot))))
             {
                 var priority = Unreserved(cards).OrderByDescending(ThreatValue);
-                var selected = priority.Concat(cards.OrderByDescending(ThreatValue)).Distinct().Take(min).ToList();
+                var selected = priority.Concat(cards.OrderBy(ImmuneToReturn).ThenByDescending(ThreatValue))
+                    .Distinct().Take(min).ToList();
                 return selected.Count == min ? selected : null;
             }
             if (min == 1 && max == 1)
