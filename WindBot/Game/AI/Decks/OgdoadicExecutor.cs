@@ -59,6 +59,7 @@ namespace WindBot.Game.AI.Decks
             public const int PrimalToken = 27204312; // Primal Being Token
             public const int Raviel = 96345184; // Infinity of the Sacred Beasts - Raviel, Lord of Phantasms
             public const int Hamon = 50251045; // Calamity of the Sacred Beasts - Hamon, Lord of Striking Thunder
+            public const int Crow = 24508238; // D.D. Crow
             public const int Released = 38776201; // Sacred Beasts Released
         }
 
@@ -2535,26 +2536,33 @@ namespace WindBot.Game.AI.Decks
                 || c.IsCode(CardId.Murakumo) && Enemy.GetMonsterCount() > 0));
         }
 
-        private ClientCard MurakumoUnderCalledBy()
+        private ClientCard PurificationRescue()
         {
             // The target prompt can precede MSG_CHAINING for Purification.
             // At resolution later links may have been added above it.
             var links = Duel.CurrentChainInfo;
             int i = Duel.SolvingChainIndex > 0 ? Duel.SolvingChainIndex - 1 : links.Count - 1;
-            if (i < 1 || i >= links.Count)
+            if (i < 0 || i >= links.Count)
                 return null;
             if (links[i].ActivatePlayer == 0 && links[i].IsActivateCode(Purification))
                 --i;
-            if (i < 1 || Duel.NegatedChainIndexList.Contains(i) || Duel.NegatedChainIndexList.Contains(i + 1))
+            if (i < 0 || Duel.NegatedChainIndexList.Contains(i + 1))
                 return null;
-            ChainInfo called = links[i], search = links[i - 1];
-            if (called.ActivatePlayer != 1 || !called.IsActivateCode(CalledByTheGrave)
-                || called.ActivateLocation != CardLocation.SpellZone || search.ActivatePlayer != 0
+            ChainInfo threat = links[i];
+            if (threat.ActivatePlayer != 1 || threat.Targets.Count != 1 || threat.Targets[0].Controller != 0)
+                return null;
+            bool called = threat.IsActivateCode(CalledByTheGrave) && threat.ActivateLocation == CardLocation.SpellZone;
+            ClientCard target = threat.Targets[0];
+            if (target.IsCode(Aron) && (called || threat.IsActivateCode(Crow)))
+                return target;
+            if (!called || i == 0 || Duel.NegatedChainIndexList.Contains(i))
+                return null;
+            ChainInfo search = links[i - 1];
+            if (search.ActivatePlayer != 0 || search.RelatedCard != target
                 || !search.IsActivateCode(Murakumo) || search.ActivateLocation != CardLocation.Grave
-                || search.ActivateDescription != Util.GetStringId(Murakumo, 2)
-                || !called.Targets.Contains(search.RelatedCard))
+                || search.ActivateDescription != Util.GetStringId(Murakumo, 2))
                 return null;
-            return search.RelatedCard;
+            return target;
         }
 
         private bool CanReleaseHabakiri(ClientCard card)
@@ -2579,13 +2587,15 @@ namespace WindBot.Game.AI.Decks
                     return false;
             }
             bool spare = Bot.GetFaceupMonsters().Any(c => c.IsCode(King, Token, Saji, Aramasa, Zohah, NightSword));
-            ClientCard boss = Respond() ? MurakumoUnderCalledBy() : null;
-            if (boss != null && Bot.Graveyard.Contains(boss) && boss.IsCanRevive())
+            ClientCard rescue = Respond() ? PurificationRescue() : null;
+            if (rescue != null && Bot.Graveyard.Contains(rescue) && rescue.IsCanRevive())
             {
-                // Move the Ritual Monster first so Called by cannot banish it
-                // and negate the pending search. The tribute follows revival.
-                return (_used & Use.Trap) == 0 && (spare || Bot.GetFaceupMonsters().Any(CanReleaseHabakiri))
-                    && Capture(null).CanSpecial(Murakumo, CardLocation.Grave);
+                // Move the target before the banish resolves. The tribute
+                // follows revival and can use the body that found Daybreak.
+                bool tribute = rescue.IsCode(Aron) ? Field(Nauya) && Used(Nauya, CardLocation.MonsterZone)
+                    : Bot.GetFaceupMonsters().Any(CanReleaseHabakiri);
+                return (_used & Use.Trap) == 0 && (spare || tribute)
+                    && Capture(null).CanSpecial(rescue.Id, CardLocation.Grave);
             }
             return spare && (UsefulRitualInGrave() || Grave(CardId.Aron) && Duel.Player == 1);
         }
@@ -2850,6 +2860,17 @@ namespace WindBot.Game.AI.Decks
             if (min == 0 && cancelable && (hint == HintMsg.Release || hint == HintMsg.LinkMaterial))
                 return new List<ClientCard>();
 
+            // Purification selects its target at activation. A later banish
+            // cancels the revival and its release, including a planned one.
+            if (source == Purification && Duel.SolvingChainIndex > 0)
+            {
+                ChainInfo resolving = Duel.GetCurrentSolvingChainInfo();
+                if (hint == HintMsg.SpSummon || Duel.IsCurrentSolvingChainNegated()
+                    || hint == HintMsg.Release && resolving != null && resolving.Targets.Count > 0
+                    && resolving.Targets[0].Location != CardLocation.MonsterZone)
+                    return null;
+            }
+
             var selected = PlannedSelection(source, cards, min, max, hint);
             if (selected != null) return selected;
             if ((source == CardId.SnakeRain || source == CardId.Zohah || source == CardId.Unicorn || source == CardId.Bao)
@@ -3034,7 +3055,7 @@ namespace WindBot.Game.AI.Decks
                         return Prefer(cards, min, max, CardId.Murakumo, CardId.Aron, CardId.Saji, CardId.Aramasa, CardId.Kusanagi, CardId.Keurse, CardId.Nauya);
                     break;
                 case CardId.Purification:
-                    ClientCard rescue = MurakumoUnderCalledBy();
+                    ClientCard rescue = PurificationRescue();
                     if (rescue != null && min == 1 && max == 1)
                     {
                         if (hint == HintMsg.SpSummon)
@@ -3043,8 +3064,13 @@ namespace WindBot.Game.AI.Decks
                         {
                             if (Duel.IsCurrentSolvingChainNegated() || rescue.Location != CardLocation.MonsterZone)
                                 return null;
-                            ClientCard partner = cards.FirstOrDefault(CanReleaseHabakiri);
-                            if (partner != null) return new[] { partner };
+                            if (rescue.IsCode(Aron) && Used(Nauya, CardLocation.MonsterZone))
+                                return Prefer(cards, min, max, Nauya, Token, King, Saji, Aramasa, NightSword, Habakiri, Futsu);
+                            if (rescue.IsCode(Murakumo))
+                            {
+                                ClientCard partner = cards.FirstOrDefault(CanReleaseHabakiri);
+                                if (partner != null) return new[] { partner };
+                            }
                         }
                     }
                     if (hint == HintMsg.SpSummon) return Prefer(cards, min, max, CardId.Murakumo, CardId.Futsu, CardId.Aron, CardId.Keurse, CardId.Saji);

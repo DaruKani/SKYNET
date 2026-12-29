@@ -2484,6 +2484,87 @@ internal class OgdoadicChecks
         Assert(f.Pick(HintMsg.Release, spare) == Saji, "pay the available spare after normal revival");
     }
 
+    private static void AronRecovery(bool proactive, bool crow, bool reverse)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 3;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        var trap = f.Add(Purification, L.Grave);
+        var aron = f.Add(Aron, L.Grave);
+        var other = f.Add(reverse && !proactive ? Murakumo : Zohah, L.Grave);
+        if (other.Id == Murakumo) typeof(ClientCard).GetProperty("ProcCompleted").SetValue(other, 1);
+        var haba = f.Add(Habakiri, L.MonsterZone);
+        var futsu = f.Add(Futsu, L.MonsterZone);
+        var saji = f.Add(Saji, L.MonsterZone);
+        f.Chain(saji);
+        f.Solve(1);
+        f.duel.LastSummonPlayer = 0;
+        f.ai.OnSummoning();
+        var nauya = f.Add(Nauya, L.MonsterZone);
+        f.Chain(nauya, 1);
+        f.duel.SolvingChainIndex = 1;
+        var day = f.Add(Daybreak, L.Hand);
+        f.Solve(1);
+        string label = ", proactive " + proactive + ", Crow " + crow + ", reversed " + reverse;
+        if (proactive)
+        {
+            var menu = f.Menu();
+            Offer(menu, trap, 4, Purification * 16 + 1);
+            var action = f.ai.OnSelectIdleCmd(menu);
+            Assert(action.Action == A.Activate && action.Index == 4, "plan the grave revival after Nauya finds Daybreak" + label);
+        }
+        else
+        {
+            f.BanishThreat(aron, crow);
+            Assert(f.ai.OnSelectChain(new[] { trap }, new[] { Purification * 16 + 1 }, new[] { false }) == 0,
+                "rescue Aron before the opposing banish" + label);
+        }
+        var targets = reverse ? new[] { other, aron } : new[] { aron, other };
+        if (reverse)
+            Assert(f.ai.OnSelectCard(targets, 1, 1, HintMsg.SpSummon, false).Single() == aron,
+                "take the threatened Aron before chain notification" + label);
+        f.Chain(trap, 1);
+        f.Move(trap, L.Removed);
+        if (!reverse)
+            Assert(f.ai.OnSelectCard(targets, 1, 1, HintMsg.SpSummon, false).Single() == aron,
+                "target Aron after paying the grave trap" + label);
+        f.duel.CurrentChainInfo.Last().Targets.Add(aron);
+        if (proactive)
+        {
+            f.BanishThreat(aron, crow);
+            f.duel.SolvingChainIndex = 2;
+            f.Move(aron, L.Removed);
+            f.Solve(2);
+            f.Solve(1);
+            if (!crow)
+            {
+                var called = f.duel.Fields[1].SpellZone[0];
+                f.duel.RemoveCard(L.SpellZone, called, 1, 0);
+                f.duel.AddCard(L.Grave, called, 1, 0, called.Position, called.Id);
+            }
+            f.duel.ChainTargets.Clear();
+            f.duel.LastChainTargets.Clear();
+            Assert(!f.ai.HaveSelectedCards() && trap.Location == L.Removed && f.Bot.GetMonsterCount() == 4,
+                "a banished recovery target consumes the trap without a release" + label);
+            var menu = f.Menu();
+            Offer(menu, day, 6, Daybreak * 16);
+            var action = f.ai.OnSelectIdleCmd(menu);
+            Assert(action.Action == A.Activate && action.Index == 6, "replan Daybreak from the four remaining monsters" + label);
+            var bodies = reverse ? new[] { saji, haba, futsu, nauya } : new[] { nauya, futsu, haba, saji };
+            var payment = f.ai.OnSelectCard(bodies, 1, 1, 0, false).Single();
+            Assert(bodies.Contains(payment) && !f.ai.HaveSelectedCards(), "Daybreak takes one current field payment" + label);
+            return;
+        }
+        f.duel.SolvingChainIndex = 2;
+        f.Move(aron, L.MonsterZone, 4);
+        var costs = reverse ? new[] { nauya, haba, futsu, saji } : new[] { saji, futsu, haba, nauya };
+        Assert(f.Pick(HintMsg.Release, costs) == Nauya, "release the spent Nauya and leave Saji for Daybreak" + label);
+        f.Move(nauya, L.Grave);
+        f.Solve(2);
+        f.Solve(1);
+    }
+
     private static void RavielResponse(bool discard, bool reverse)
     {
         var f = new OgdoadicChecks();
@@ -2848,6 +2929,10 @@ internal class OgdoadicChecks
             ReleasedAfterTribute("live", true, "rescue");
             ReleasedAfterTribute("live", false, "Crow");
             OrdinaryPurification();
+            AronRecovery(false, false, false);
+            AronRecovery(false, true, true);
+            AronRecovery(true, true, false);
+            AronRecovery(true, false, true);
             ProtectedKnightDamage(8000, false, false, Futsu);
             ProtectedKnightDamage(8001, true, false, Futsu);
             ProtectedKnightDamage(7400, false, false, Hamon);
