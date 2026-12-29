@@ -773,7 +773,11 @@ namespace WindBot.Game.AI.Decks
                         Monster = CardId.Seraphinite, Pair = new[] { CardId.Nepyrim, CardId.Quartz }
                     };
             }
-            if (!phantom && t.Extra.Contains(CardId.Phantom))
+            // After Dispersion, Zirconia can clear the blocker and the
+            // revived Nepyrim can attack directly. Keep both when Phantom
+            // cannot search or pay for a Fusion.
+            bool keepPair = !t.Search && t.LP <= 1000 && t.Field.Count == 2 && nep && t.Field.Contains(CardId.Zirconia);
+            if (!phantom && !keepPair && t.Extra.Contains(CardId.Phantom))
             {
                 int[] options = { CardId.Hollow, CardId.Crystal, CardId.Nepyrim, CardId.Armadillo,
                     CardId.Quartz, CardId.Garnet, CardId.Zirconia };

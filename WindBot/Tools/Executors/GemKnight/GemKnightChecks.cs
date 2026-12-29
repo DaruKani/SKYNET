@@ -2877,6 +2877,9 @@ internal static class GemKnightChecks
             f.Bot.Graveyard.Contains(spare) && f.Bot.LifePoints == 1000,
             "Keep both attackers, the other material in the Graveyard and all remaining LP");
         if (!shuffled) return;
+        if (target == C.Zirconia)
+            Check(ZirconiaIdle(f, state == "reverse").Action == MainPhaseAction.MainAction.ToBattlePhase,
+                "Enter battle with Zirconia and the revived Nepyrim after the hand shuffle");
         f.Duel.Phase = DuelPhase.BattleStep;
         f.AI.OnNewPhase();
         var battle = f.Duel.BattlePhase;
@@ -2898,6 +2901,92 @@ internal static class GemKnightChecks
         attack = f.AI.OnSelectBattleCmd(battle);
         Check(attack.Action == BattlePhaseAction.BattleAction.Attack && attack.Index == 0 && nep.Attack >= f.Enemy.LifePoints,
             "Finish with the revived Nepyrim using its current hand identity");
+    }
+
+    private static MainPhaseAction ZirconiaIdle(Fixture f, bool reverse)
+    {
+        // Zirconia is a non-Effect Fusion. It can pay for I:P or Phantom,
+        // but the pair does not qualify for Moon or S:P.
+        var offers = new[] { C.Masquerena, C.Phantom };
+        if (reverse) Array.Reverse(offers);
+        while (true)
+        {
+            var menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = f.Duel.Phase == DuelPhase.Main1 };
+            foreach (int id in offers)
+            {
+                var link = f.Extra(id);
+                link.ActionIndex[(int)MainPhaseAction.MainAction.SpSummon] = menu.SpecialSummonableCards.Count;
+                menu.SpecialSummonableCards.Add(link);
+            }
+            foreach (var trap in f.Bot.Hand.Where(c => c.Id == C.InfiniteImpermanence))
+            {
+                trap.ActionIndex[(int)MainPhaseAction.MainAction.SetSpell] = menu.SpellSetableCards.Count;
+                menu.SpellSetableCards.Add(trap);
+            }
+            var action = f.AI.OnSelectIdleCmd(menu);
+            if (action.Action != MainPhaseAction.MainAction.SetSpell) return action;
+            var set = menu.SpellSetableCards[action.Index];
+            f.Pay(set, CardLocation.SpellZone);
+            f.Bot.SpellZone[set.Sequence = f.Bot.GetSpellCount()] = set;
+            set.Position = (int)CardPosition.FaceDownDefence;
+        }
+    }
+
+    private static void ZirconiaAfterRevival()
+    {
+        foreach (string state in new[] { "search", "1001", "999", "1650", "1651", "Main2" })
+        {
+            var f = new Fixture();
+            f.GoSecond(65957473);
+            f.Bot.LifePoints = state == "999" ? 999 : state == "1001" ? 1001 : 1000;
+            f.Enemy.LifePoints = state == "1650" ? 1650 : state == "1651" || state == "Main2" ? 1651 : 8000;
+            f.Duel.LastSummonPlayer = 0;
+            f.AI.OnSummoning();
+            f.Hand(C.InfiniteImpermanence);
+            f.Hand(C.InfiniteImpermanence);
+            f.Hand(C.EffectVeiler);
+            var cost = f.Hand(C.EffectVeiler);
+            if (state != "search")
+            {
+                f.Link(Card(94145021, CardLocation.Hand, 1), 94145021 * 16, true);
+                f.End(false);
+            }
+            f.Add(C.Dispersion, CardLocation.Grave);
+            f.Add(C.Lazuli, CardLocation.Grave);
+            var zirconia = f.Add(C.Zirconia, CardLocation.MonsterZone, 1);
+            var nep = f.Add(C.Nepyrim, CardLocation.Grave);
+            nep.LastLocation = CardLocation.Hand;
+            f.Link(nep, C.Nepyrim * 16 + 2, true);
+            f.Pay(cost, CardLocation.Grave);
+            Revive(f, nep, 2, CardPosition.FaceUpAttack);
+            f.End(false);
+            if (state == "Main2")
+            {
+                f.Enemy.LifePoints -= zirconia.Attack - f.Enemy.MonsterZone[0].Attack + nep.Attack;
+                f.Enemy.MonsterZone[0] = null;
+                zirconia.Attacked = nep.Attacked = true;
+                f.Duel.Phase = DuelPhase.Main2;
+                f.AI.OnNewPhase();
+            }
+            var action = ZirconiaIdle(f, state == "1651" || state == "1001");
+            if (state == "search" || state == "1001")
+            {
+                Check(action.Action == MainPhaseAction.MainAction.SpSummon &&
+                    f.Duel.MainPhase.SpecialSummonableCards[action.Index].Id == C.Phantom,
+                    "Keep the live Phantom route with " + state);
+                var pair = f.AI.OnSelectCard(new[] { nep, zirconia }, 2, 2, HintMsg.LinkMaterial, false);
+                f.AI.CleanSelectMaterials();
+                foreach (var card in pair) f.Pay(card, CardLocation.Grave);
+                var phantom = SmithBody(f, C.Phantom, 6);
+                Check(state == "search" ? f.AI.OnSelectEffectYn(phantom, C.Phantom * 16) :
+                    f.Select(Activate(phantom, C.Phantom * 16 + 1)) == phantom,
+                    "Phantom still has a useful effect with " + state);
+                continue;
+            }
+            Check(action.Action == (state == "Main2" ? MainPhaseAction.MainAction.ToEndPhase :
+                MainPhaseAction.MainAction.ToBattlePhase) && f.Bot.MonsterZone[1] == zirconia && f.Bot.MonsterZone[2] == nep,
+                "Keep both bodies when Phantom cannot search or pay, " + state);
+        }
     }
 
     private static void ShuffledNepyrimLady()
@@ -2962,7 +3051,7 @@ internal static class GemKnightChecks
             HoldMasterWithVeilers, HoldMasterWithoutLight, MasterDispersionFinish,
             SprindThroughDroll, CrystalPairGuards, QuartzAfterAsh,
             LowLifeLady, LowLifeZirconia, LowLifeSeraphinite, DrollAfterDrawEffect, DrawEffectReset,
-            ReturnedNepyrimLady, ReturnedNepyrimZirconia, ShuffledNepyrimLady, ShuffledNepyrimZirconia,
+            ReturnedNepyrimLady, ReturnedNepyrimZirconia, ShuffledNepyrimLady, ShuffledNepyrimZirconia, ZirconiaAfterRevival,
             PhantomCost, DrollLock, PaidHollow, DispersionMode, BrilliantFirst, HollowNegate,
             SprindBounce, LittleKnight, RoseStart, QuartzResolution, PhantomResolution,
             TractWithLurrie, EngraverWithLurrie, ZoneAnnouncements, SeraphiniteNormal,
