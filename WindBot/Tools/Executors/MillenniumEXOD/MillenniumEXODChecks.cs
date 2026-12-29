@@ -1454,6 +1454,61 @@ internal static class MillenniumEXODChecks
             "Second Ankh at " + bot.LifePoints + " vs " + enemyLife + ", " + scenario + ", activate=" + activate);
     }
 
+    // The pending Fusion can turn a 7000 direct attack into two.
+    // Wait for resolution before spending Blaze unless that Set is threatened.
+    private static void BlazeDuringAnkh(bool set, string scenario)
+    {
+        Start(3, Ankh, Blaze, Shield);
+        bot.LifePoints = 7000;
+        Move(bot.ExtraDeck[0], CardLocation.MonsterZone);
+        Move(InHand(Shield), CardLocation.SpellZone, 1);
+        var blaze = InHand(Blaze);
+        if (set) Move(blaze, CardLocation.SpellZone, 2).Position = (int)CardPosition.FaceDownDefence;
+        var ankh = InHand(Ankh);
+        if (scenario == "blocker")
+            Make(BlueEyes, CardLocation.MonsterZone, 0, 1).Position = (int)CardPosition.FaceUpDefence;
+        if (scenario != "unrelated")
+        {
+            Check(Picks(ankh, blaze, ankh), "Commit the offered second Ankh before Blaze, " + scenario);
+            Link(Move(ankh, CardLocation.SpellZone));
+        }
+        if (scenario == "negated")
+        {
+            var baronne = Make(84815190, CardLocation.MonsterZone, 0, 1);
+            Link(baronne, Desc(baronne.Id, 1));
+        }
+        if (scenario == "targeted")
+        {
+            Link(Make(5318639, CardLocation.SpellZone, 0, 1));
+            Target(blaze);
+        }
+        if (scenario == "unrelated") Link(Make(23434538, CardLocation.Grave, 0, 1));
+        bool useNow = scenario == "targeted" || scenario == "unrelated";
+        Check(ai.OnSelectChain(new[] { blaze }, new[] { 0 }, new[] { false }) == (useNow ? 0 : -1)
+            && !ai.HaveSelectedCards(), "Wait on a pending Ankh unless Blaze is threatened, Set=" + set + ", " + scenario);
+        if (useNow) return;
+
+        if (scenario == "negated")
+        {
+            duel.SolvingChainIndex = 2;
+            duel.NegatedChainIndexList.Add(1);
+            Move(ankh, CardLocation.Grave);
+            ai.OnChainSolved(2);
+        }
+        else
+        {
+            duel.SolvingChainIndex = 1;
+            Move(bot.ExtraDeck[0], CardLocation.MonsterZone, 1);
+            duel.RemoveCard(CardLocation.SpellZone, ankh, 0, 0);
+            remaining.Add(ankh.Data);
+            bot.SetInitialDeck(remaining);
+            duel.AddCard(CardLocation.Deck, 0, 0, 0, (int)CardPosition.FaceDownDefence);
+        }
+        EndChain();
+        Check(Menu(blaze).Action == (scenario == "open" ? Command.ToBattlePhase : Command.Activate),
+            "Recheck the board after Ankh resolves or is negated, Set=" + set + ", " + scenario);
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -1598,6 +1653,14 @@ internal static class MillenniumEXODChecks
         SecondAnkh(9000, true, "safe upkeep");
         foreach (string reason in new[] { "defense", "disabled", "attacked", "backrow", "blocker", "Main2", "no battle" })
             SecondAnkh(7500, false, reason);
+        foreach (bool set in new[] { true, false })
+        {
+            BlazeDuringAnkh(set, "open");
+            BlazeDuringAnkh(set, "negated");
+            BlazeDuringAnkh(set, "blocker");
+            BlazeDuringAnkh(set, "unrelated");
+        }
+        BlazeDuringAnkh(true, "targeted");
         Console.WriteLine("Passed {0} MillenniumEXOD checks.", passed);
         return 0;
     }
