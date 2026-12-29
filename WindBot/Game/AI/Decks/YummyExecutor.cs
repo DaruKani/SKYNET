@@ -424,7 +424,7 @@ namespace WindBot.Game.AI.Decks
             public int FieldSpell, Summons, Draws, Risk, Breaks, FlipTargets, Life;
             public int PairDefense = -1;
             public bool Normal, Battle, DirectLocked, Search, NoSpecial, NoGrave, NoHandGrave, NoSpellGrave;
-            public bool Revived, Bounced, CatReturned, ElfUsed, SkillDrain, GraveLocked, CanLinkElf;
+            public bool Revived, Bounced, CatReturned, ElfUsed, SkillDrain, GraveLocked, CanLinkElf, HeraldCalledNextTurn;
             public bool Maxx, Fuwalos, Purulia, Nyalus, ThreateningMonster;
 
             public Position Copy()
@@ -567,6 +567,7 @@ namespace WindBot.Game.AI.Decks
                 NoHandGrave = DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand),
                 GraveLocked = Enemy.HasInSpellZone(CardId.Necrovalley, true, true),
                 SkillDrain = Enemy.HasInSpellZone(_CardId.SkillDrain, true, true),
+                HeraldCalledNextTurn = HeraldSuppressedNextTurn(),
                 NoSpecial = SpecialSummonsBlocked(),
                 Maxx = enemyResolvedEffectIdList.Contains(CardId.MaxxC),
                 Fuwalos = enemyResolvedEffectIdList.Contains(CardId.Fuwalos),
@@ -754,7 +755,8 @@ namespace WindBot.Game.AI.Decks
                         && !s.NoGrave && !s.Pressure && !s.Suppressed.Contains(CardId.Elf);
                     if (s.Extra.Contains(CardId.Marcher) && !reserveCupsy)
                         yield return SummonExtra(CardId.Marcher, way, partner);
-                    yield return SummonExtra(CardId.Herald, way, ones[0], ones[1]);
+                    if (!s.HeraldCalledNextTurn)
+                        yield return SummonExtra(CardId.Herald, way, ones[0], ones[1]);
                 }
             }
 
@@ -765,7 +767,7 @@ namespace WindBot.Game.AI.Decks
                 if (tuner.Id == CardId.Sorrowcat && tuner.Zone >= 5 && s.Extra.Contains(CardId.Gravity)
                     && !s.NoGrave && recycle != 0)
                     yield return SummonExtra(CardId.Gravity, tuner);
-                if (tuner.Id != 0 && heraldAvailable)
+                if (tuner.Id != 0 && heraldAvailable && !s.HeraldCalledNextTurn)
                     yield return SummonExtra(CardId.Herald, tuner, ones.OrderBy(c => c.Id == CardId.Marshmao ? 0 : 1).First());
                 if (s.Grave.Contains(CardId.Sorrowcat) && recycle != 0 && s.Room > 0)
                     yield return new Play(ExecutorType.Activate, CardId.Sorrowcat, CardLocation.Grave)
@@ -1814,9 +1816,16 @@ namespace WindBot.Game.AI.Decks
             return Materials(Body(CardId.LollipoWay, CardId.CupsyWay, CardId.CookyWay), partner);
         }
 
+        private bool HeraldSuppressedNextTurn()
+        {
+            // A remaining count of one expires this End Phase. Marcher can
+            // still revive a Way for a Link Summon while Herald is negated.
+            return GetCalledbytheGraveIdCount(CardId.Herald) > 1;
+        }
+
         private bool MakeHerald()
         {
-            if (Field(CardId.Herald))
+            if (Field(CardId.Herald) || HeraldSuppressedNextTurn())
                 return false;
             ClientCard tuner = Body(CardId.Marcher, CardId.Sorrowcat);
             if (tuner != null)

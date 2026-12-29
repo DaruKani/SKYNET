@@ -1143,6 +1143,67 @@ internal static class YummyChecks
         }
     }
 
+    private static void HeraldAfterCalled()
+    {
+        const int Called = 24224830, Ash = 14558127;
+        foreach (bool cancel in new[] { false, true })
+        {
+            foreach (string state in new[] { "Marcher", "Sorrowcat", "two partners", "alternative", "expires tonight",
+                "expired", "other name", "negated spell" })
+            {
+                if (state == "alternative")
+                    Start(LollipoWay, Cupsy, Marshmao);
+                else if (state == "two partners")
+                    Start(CupsyWay, Marshmao, Cooky);
+                else
+                    Start(state == "Sorrowcat" ? Sorrowcat : Marcher, Marshmao);
+                bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == bot.MonsterZone[0].Id));
+                duel.Turn = state == "expires tonight" ? 3 : state == "expired" ? 2 : 4;
+                duel.Player = duel.Turn % 2;
+                ai.OnNewPhase();
+                var enemy = duel.Fields[1];
+                var target = Card(state == "other name" ? Ash : Herald, CardLocation.Grave, 1);
+                enemy.Graveyard.Add(target);
+                var called = bot.SpellZone[0] = Card(Called, CardLocation.SpellZone);
+                ChainWithDescription(called, 0);
+                duel.CurrentChainInfo.Last().Targets.Add(target);
+                if (state != "negated spell")
+                {
+                    duel.SolvingChainIndex = 1;
+                    enemy.Graveyard.Remove(target);
+                    duel.AddCard(CardLocation.Removed, target, 1, 0, (int)CardPosition.FaceUpAttack, target.Id);
+                    ai.OnMove(target, 1, (int)CardLocation.Grave, 1, (int)CardLocation.Removed);
+                }
+                Finish(state == "negated spell");
+                bot.SpellZone[0] = null;
+                duel.AddCard(CardLocation.Grave, called, 0, 0, (int)CardPosition.FaceUpAttack, Called);
+                while (duel.Turn < 4)
+                {
+                    duel.Turn++;
+                    duel.Player = duel.Turn % 2;
+                    ai.OnNewTurn();
+                }
+                duel.Phase = DuelPhase.Main2;
+                ai.OnNewPhase();
+                if (cancel)
+                    ((System.Threading.CancellationTokenSource)PlannerField("_lifetime")).Cancel();
+                string path = state + (cancel ? " without planner" : " with planner");
+                int chosen = state == "alternative" ? Special(Herald, Marcher) : Special(Herald);
+                if (state == "alternative")
+                {
+                    Check(chosen == Marcher, "keep Marcher as an " + path);
+                    Check(Select(HintMsg.SynchroMaterial, 1, 1, bot.MonsterZone[2], bot.MonsterZone[1]).Single().Id == Cupsy,
+                        "preserve Marshmao in the Marcher " + path);
+                }
+                else if (state == "Marcher" || state == "Sorrowcat" || state == "two partners")
+                    Check(chosen == 0 && !ai.HaveSelectedCards(), "save materials under fresh Called from " + path);
+                else
+                    Check(chosen == Herald, "summon Herald when live next turn in " + path);
+                Check((PlannerCounter("_searchCount") > 0) != cancel, "exercise requested path in " + path);
+            }
+        }
+    }
+
     private static void ImpermBeforeHerald()
     {
         const int Imperm = 10045474, Called = 24224830, RaiOh = 71564252, Kristya = 59509952;
@@ -2217,6 +2278,7 @@ internal static class YummyChecks
             CalledAfterHandCost();
             CalledOnPaidHerald();
             ImpermBeforeHerald();
+            HeraldAfterCalled();
             ClearVisibleLock();
             SearchBudget();
             ConserveUnderDrawTax();
