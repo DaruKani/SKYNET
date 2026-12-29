@@ -72,17 +72,22 @@ internal static class SacredBeastFiendsmithChecks
             if (zone == CardLocation.Grave) Bot.Graveyard.Add(card);
             if (zone == CardLocation.MonsterZone) Bot.MonsterZone[slot] = card;
             if (zone == CardLocation.SpellZone) Bot.SpellZone[slot] = card;
-            foreach (string key in new[] { "Type", "Level", "Attribute", "Race", "Attack", "Defense" })
-            {
-                object value = card.Data.GetType().GetProperty(key).GetValue(card.Data, null);
-                typeof(ClientCard).GetProperty(key).SetValue(card, value, null);
-            }
+            ReadStats(card);
             return card;
         }
 
         internal ClientCard Hand(int id) { return Add(id, CardLocation.Hand); }
 
         internal ClientCard Extra(int id) { return Bot.ExtraDeck.First(c => c.IsCode(id)); }
+
+        internal void Move(ClientCard card, CardLocation destination, int slot = 0)
+        {
+            var previous = card.Location;
+            card.LastLocation = previous;
+            Duel.RemoveCard(previous, card, 0, card.Sequence);
+            Duel.AddCard(destination, card, 0, slot, (int)CardPosition.FaceUpAttack, card.RawId);
+            AI.OnMove(card, 0, (int)previous, 0, (int)destination);
+        }
 
         internal static void Offer(MainPhase menu, ClientCard card, int desc)
         {
@@ -913,6 +918,112 @@ internal static class SacredBeastFiendsmithChecks
             1, "Respect a missing Hamon offer");
     }
 
+    private const int MoYe = 20001443;
+
+    private static void ReadStats(ClientCard card)
+    {
+        foreach (string key in new[] { "Type", "Level", "Attribute", "Race", "Attack", "Defense" })
+        {
+            object value = card.Data.GetType().GetProperty(key).GetValue(card.Data, null);
+            typeof(ClientCard).GetProperty(key).SetValue(card, value, null);
+        }
+    }
+
+    private static ClientCard OpposingMonster(Fixture f, int id, int slot)
+    {
+        var card = Card(id, CardLocation.MonsterZone, 1);
+        card.Sequence = slot;
+        ReadStats(card);
+        f.Enemy.MonsterZone[slot] = card;
+        return card;
+    }
+
+    private static void CaesarPayment(bool lethal)
+    {
+        // Released returns Requiem and Crimson for Lacrima, then Sequence for Engraver.
+        // Without another LIGHT Fiend in the graveyard, detaching Lacrima first loses its trigger.
+        foreach (bool reversed in new[] { false, true })
+        {
+            var f = DefensiveResponse(2);
+            var moYe = OpposingMonster(f, MoYe, 0);
+            var caesar = f.Add(C.DDDWaveHighKingCaesar, CardLocation.MonsterZone);
+            var fusion = f.Add(C.FiendsmithsLacrima, CardLocation.Overlay);
+            var engraver = f.Add(C.FiendsmithEngraver, CardLocation.Overlay);
+            if (lethal)
+            {
+                f.Enemy.LifePoints = 1200;
+                f.Add(C.FiendsmithsSequence, CardLocation.Grave);
+            }
+            var offers = new[] { fusion, engraver };
+            if (reversed) Array.Reverse(offers);
+            foreach (var card in offers)
+            {
+                caesar.RawOverlays.Add(card.RawId);
+                card.OwnTargets.Add(caesar);
+            }
+            f.Link(moYe, MoYe * 16, false);
+            int desc = C.DDDWaveHighKingCaesar * 16;
+            Check(f.AI.OnSelectChain(new[] { caesar }, new[] { desc }, new[] { false }) == 0,
+                "Answer Mo Ye's token effect with Caesar");
+            if (reversed) f.Link(caesar, desc, false);
+            var paid = f.AI.OnSelectCard(offers, 1, 1, reversed ? HintMsg.RemoveXyz : 0, false).Single();
+            Check(paid == (lethal ? fusion : engraver) && !f.AI.HaveSelectedCards(),
+                (lethal ? "Detach Lacrima for lethal with Sequence available" :
+                    "Detach Engraver to fund Lacrima's later damage") + " (paid " + paid.Name + ")");
+        }
+    }
+
+    private static void CaesarSetup() { CaesarPayment(false); }
+    private static void CaesarLethal() { CaesarPayment(true); }
+
+    private static void OtherDetach()
+    {
+        var f = DefensiveResponse(2);
+        f.Add(C.DDDWaveHighKingCaesar, CardLocation.MonsterZone);
+        var host = f.Add(C.Varudras, CardLocation.MonsterZone, 1);
+        var cards = new[] { Card(C.Uria, CardLocation.Overlay, 0), Card(C.Raviel, CardLocation.Overlay, 0) };
+        foreach (var card in cards)
+        {
+            host.RawOverlays.Add(card.RawId);
+            card.OwnTargets.Add(host);
+        }
+        Check(f.AI.Executor.OnSelectCard(cards, 1, 1, HintMsg.RemoveXyz, false) == null,
+            "Caesar leaves another Xyz monster's detach prompt untouched");
+    }
+
+    private static void LacrimaDamageCost()
+    {
+        foreach (bool reversed in new[] { false, true })
+        {
+            var f = DefensiveResponse(2);
+            var fusion = f.Add(C.FiendsmithsLacrima, CardLocation.Grave);
+            var engraver = f.Add(C.FiendsmithEngraver, CardLocation.Grave);
+            var sequence = f.Add(C.FiendsmithsSequence, CardLocation.Grave);
+            int desc = C.FiendsmithsLacrima * 16 + 1;
+            Check(f.AI.OnSelectChain(new[] { fusion }, new[] { desc }, new[] { false }) == 0,
+                "Use Lacrima's delayed damage trigger after Caesar detaches it");
+            var costs = new[] { engraver, sequence };
+            if (reversed)
+            {
+                f.Link(fusion, desc, false);
+                Array.Reverse(costs);
+            }
+            var paid = f.AI.OnSelectCard(costs, 1, 1, HintMsg.ToDeck, false).Single();
+            Check(paid == sequence && !f.AI.HaveSelectedCards(),
+                "Return Sequence for damage and retain Engraver (paid " + paid.Name + ")");
+            if (!reversed) f.Link(fusion, desc, false);
+            f.Move(paid, CardLocation.Extra);
+            f.End(true);
+            f.Duel.Turn++;
+            f.Duel.Player = 0;
+            f.AI.OnNewTurn();
+            f.AI.OnNewPhase();
+            Check(f.Bot.Graveyard.Contains(engraver) && !f.Bot.Graveyard.Contains(sequence) &&
+                f.AI.Executor.OnSelectCard(new[] { engraver, fusion }, 1, 1, HintMsg.ToDeck, false) == null,
+                "Keep the cost spent after negation and release the damage prompt next turn");
+        }
+    }
+
     private static Fixture CaesarResponse(int attackers, int tributes)
     {
         var f = OpponentBattle(attackers, 8000);
@@ -1055,7 +1166,8 @@ internal static class SacredBeastFiendsmithChecks
               LethalBattle, RemoveBlocker, ActualReplay, EmptyMaterial,
               ExposedMartyr, OpposingReleased, OpposingHeavyPolymerization, AssaultControls, PendingTribute,
               HandRavielFirst, GraveRavielFirst, HandOnlyRaviel,
-              CaesarWithTributes, CaesarWithoutHamon, CaesarDuplicateHamon, CaesarAlternatives
+              CaesarWithTributes, CaesarWithoutHamon, CaesarDuplicateHamon, CaesarAlternatives,
+              CaesarSetup, CaesarLethal, LacrimaDamageCost, OtherDetach
         })
         {
             try { test(); }

@@ -106,6 +106,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpSummon, Moon, () => !Field(Moon) && !Field(Caesar)
                 && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone)
                 && Live(Crimson) && Spend(CardId.Martyr, CardId.Martyr));
+            AddExecutor(ExecutorType.Activate, Lacrima, LacrimaDamage);
             AddFiendsmithRoutes(CardId.Martyr, CardId.Summoner);
             AddExecutor(ExecutorType.SpSummon, CardId.Colossus, ReleaseSummoner);
             AddExecutor(ExecutorType.Activate, CardId.Assault, CombinedAssault);
@@ -1485,6 +1486,40 @@ namespace WindBot.Game.AI.Decks
             if (a == null || a.Attack <= 0) return false;
             if (Enemy.GetMonsterCount() == 0) return true;
             return base.OnSelectBattleReplay();
+        }
+
+        private bool LacrimaDamage()
+        {
+            if (Card.Location != CardLocation.Grave || ActivateDescription != Util.GetStringId(Lacrima, 1))
+                return false;
+            // Return another LIGHT Fiend as cost, keeping Engraver for a revival.
+            AI.SelectCard(Sequence, Requiem, Moon, Crimson, Engraver);
+            return true;
+        }
+
+        public override IList<ClientCard> OnSelectCard(IList<ClientCard> cards, int min, int max, int hint, bool cancelable)
+        {
+            // Caesar pays before its chain link is announced. The overlay offer
+            // identifies the actual Xyz host even while the opposing link is last.
+            if (min == 1 && max == 1 && Duel.SolvingChainIndex == 0 && !AI.HaveSelectedCards() &&
+                (hint == 0 || hint == HintMsg.RemoveXyz || hint == HintMsg.DeattachFrom) && cards.Count > 1)
+            {
+                var host = cards[0].OwnTargets.FirstOrDefault(c => c.IsCode(Caesar) && Bot.MonsterZone.Contains(c));
+                if (host != null && cards.All(c => c.Controller == 0 && c.Location == CardLocation.Overlay &&
+                    c.OwnTargets.Contains(host)))
+                {
+                    // Without another LIGHT Fiend, detaching Lacrima first loses
+                    // its damage trigger. Engraver can pay for it on the next negate.
+                    bool burn = Bot.Graveyard.Any(c => c.Controller == 0 && c.Location == CardLocation.Grave &&
+                        !cards.Contains(c) && c.HasType(CardType.Monster) && !c.HasType(CardType.Token) &&
+                        ((c.Race != 0 ? c.Race : c.Data?.Race ?? 0) & (int)CardRace.Fiend) != 0 &&
+                        ((c.Attribute != 0 ? c.Attribute : c.Data?.Attribute ?? 0) & (int)CardAttribute.Light) != 0) &&
+                        !DefaultCheckWhetherCardIdIsNegated(Lacrima) &&
+                        !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Overlay);
+                    return Prefer(cards, min, max, burn ? Lacrima : Engraver, burn ? Engraver : Lacrima);
+                }
+            }
+            return base.OnSelectCard(cards, min, max, hint, cancelable);
         }
 
         private bool ReleaseSummoner()
