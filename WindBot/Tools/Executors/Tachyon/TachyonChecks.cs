@@ -21,7 +21,7 @@ internal static class TachyonChecks
     private const int Seventh = 7477101, Regained = 34090915, Counter = 8038143, Destruction = 71083002;
     private const int Dragluxion = 44698398, Tachyon = 88177324, Neo = 68396121, Harbinger = 63767246;
     private const int Draglubion = 28400508, Numeron = 57314798, Satellite = 92362073, Sentry = 49678559;
-    private const int Ash = 14558127, Droll = 94145021;
+    private const int Ash = 14558127, Droll = 94145021, Veiler = 97268402, Called = 24224830;
     private static Deck deck;
     private static int checks;
     private static Duel duel;
@@ -101,6 +101,14 @@ internal static class TachyonChecks
         duel.CurrentChainInfo.Add(new ChainInfo(card, card.Controller, desc));
         duel.LastChainPlayer = card.Controller;
         duel.SolvingChainIndex = solving ? 1 : 0;
+    }
+
+    private static void Move(ClientCard card, CardLocation destination, int slot = 0)
+    {
+        CardLocation source = card.Location;
+        duel.RemoveCard(source, card, 0, card.Sequence);
+        duel.AddCard(destination, card, 0, slot, (int)CardPosition.FaceUpAttack, card.Id);
+        ai.OnMove(card, 0, (int)source, 0, (int)destination);
     }
 
     private static void EndLink(bool negated = false)
@@ -629,6 +637,78 @@ internal static class TachyonChecks
         return ai.OnSelectIdleCmd(menu);
     }
 
+    private static void SeventhPayment(int[] opening, bool planned, bool reverse, params int[] allowed)
+    {
+        // Account for the three known recruits before offering Seventh.
+        Start(1, opening.Concat(new[] { Cloud, Primal, Seventh }).ToArray());
+        duel.LastSummonPlayer = 0;
+        ai.OnSummoning();
+        Move(bot.Hand.First(c => c.Id == Seyfert), CardLocation.Grave);
+        Move(bot.Hand.First(c => c.Id == Cloud), CardLocation.Grave);
+        var primal = bot.Hand.First(c => c.Id == Primal);
+        Move(primal, CardLocation.MonsterZone);
+        Link(primal, Primal * 16 + 1, true);
+        EndLink();
+        var seventh = bot.Hand.First(c => c.Id == Seventh);
+        if (planned)
+        {
+            var menu = Menu();
+            Activate(menu, seventh, 0);
+            Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Take Seventh with Primal on the field");
+        }
+        Move(seventh, CardLocation.SpellZone);
+        if (planned)
+            Check(Pick(HintMsg.Confirm, CardLocation.Extra, Sentry, Tachyon) == Tachyon,
+                "Reveal 107 for the Seyfert opening before the link");
+        Link(seventh, 0, true);
+        Check(Pick(HintMsg.AddToHand, CardLocation.Deck, Primal, Spiral, Lubellion, Infinity) == Lubellion,
+            "Seventh searches the second level eight");
+        bot.Hand.Add(Make(Lubellion, CardLocation.Hand));
+        var offered = bot.Hand.ToList();
+        if (reverse) offered.Reverse();
+        var returned = ai.OnSelectCard(offered, 1, 1, HintMsg.ToDeck, false).Single();
+        Check(offered.Contains(returned) && !ai.HaveSelectedCards() && allowed.Contains(returned.Id),
+            (allowed.Contains(Destruction) ? "Return Destruction before Called, Magnamhut or Transmigration"
+                : "Keep Destruction, Called and the searched Lubellion for the Neo line")
+            + (planned ? " with the idle plan" : " without a plan") + (reverse ? " in reverse order" : ""));
+        EndLink();
+    }
+
+    private static void SeventhReturn()
+    {
+        int[] opening = { Seyfert, Destruction, Ash, Veiler, Called };
+        SeventhPayment(new[] { Seyfert, Destruction, Called, Magnamhut, Counter }, true, false, Destruction);
+        SeventhPayment(opening, true, false, Ash, Veiler);
+        SeventhPayment(opening, false, false, Ash, Veiler);
+        SeventhPayment(opening, false, true, Ash, Veiler);
+    }
+
+    private static void SeventhInterruption()
+    {
+        Start(1, Seventh, Seventh, Destruction, Counter, Called);
+        var first = bot.Hand[0];
+        var menu = Menu();
+        Activate(menu, first, 0);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Open Seventh before Ash");
+        Move(first, CardLocation.SpellZone);
+        Check(Pick(HintMsg.Confirm, CardLocation.Extra, Sentry, Tachyon) == Tachyon, "Reveal 107 before Ash");
+        Link(first, 0, false);
+        var ash = Make(Ash, CardLocation.Grave, 1);
+        duel.Fields[1].Graveyard.Add(ash);
+        Link(ash, 0, false);
+        duel.SolvingChainIndex = 2;
+        duel.NegatedChainIndexList.Add(1);
+        ai.OnChainSolved(2);
+        EndLink();
+        Move(first, CardLocation.Grave);
+        Check(!ai.OnSelectEffectYn(bot.Hand[0], 0) && !ai.HaveSelectedCards(),
+            "Ash leaves no Seventh return and no second activation this turn");
+        duel.Turn = 3;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        Check(ai.OnSelectEffectYn(bot.Hand[0], 0), "The remaining Seventh is live next turn");
+    }
+
     private static void InterruptedMenu()
     {
         OpenCompetition();
@@ -1111,6 +1191,8 @@ internal static class TachyonChecks
         Interruptions();
         RecoveryAndBattle();
         InterruptedStarterAndBystials();
+        SeventhReturn();
+        SeventhInterruption();
         InterruptedMenu();
         CloudResources();
         CloudBridge();

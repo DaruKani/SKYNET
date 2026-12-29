@@ -271,12 +271,15 @@ namespace WindBot.Game.AI.Decks
             return 0;
         }
 
-        private static int PutBack(IEnumerable<int> hand)
+        private static int PutBack(IEnumerable<int> hand, int keep, bool seyfertRecovery)
         {
             // Seventh can return the second drawn Primal to make Cloud live.
             int[] cards = hand.ToArray();
-            return cards.OrderByDescending(c => c == CardId.Primal && cards.Count(x => x == c) >= 2)
+            return cards.OrderBy(c => c == keep)
+                .ThenByDescending(c => c == CardId.Primal && cards.Count(x => x == c) >= 2)
                 .ThenBy(c => c == CardId.Transmigration || c == CardId.CalledByTheGrave || c == CardId.Magnamhut)
+                // Keeping Destruction lets 97 make Neo without giving away the recovered Primal.
+                .ThenBy(c => keep == CardId.Lubellion && seyfertRecovery && c == CardId.Destruction)
                 .ThenByDescending(c => cards.Count(x => x == c))
                 .ThenByDescending(c => c == CardId.Spiral || c == CardId.Regained || c == CardId.Seventh || c == CardId.Infinity)
                 .FirstOrDefault();
@@ -337,7 +340,7 @@ namespace WindBot.Game.AI.Decks
                 if (p.Seventh || p.Hand.Count == 0 || p.Slots < 1 || !p.CanSearch) return null;
                 step.Target = SeventhChoice(p);
                 if (step.Target == 0) return null;
-                step.Payment = PutBack(p.Hand);
+                step.Payment = PutBack(p.Hand, step.Target, p.Grave.Contains(CardId.Seyfert) && p.Field.Contains(CardId.Primal));
                 p.Hand.Remove(step.Payment);
                 if (!p.Add(step.Target)) return null;
                 p.Deck.Add(step.Payment);
@@ -1625,12 +1628,9 @@ namespace WindBot.Game.AI.Decks
                         && c.Id == expected.Payment && c.Id != _seventhKeep);
                     if (payment != null) return new[] { payment };
                 }
-                ClientCard putBack = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Hand)
-                    .OrderBy(c => c.Id == _seventhKeep)
-                    .ThenBy(c => c.IsCode(CardId.Transmigration))
-                    .ThenByDescending(c => cards.Count(other => other.Id == c.Id))
-                    .ThenByDescending(c => c.IsCode(CardId.Spiral, CardId.Regained, CardId.Seventh, CardId.Infinity))
-                    .FirstOrDefault();
+                var hand = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Hand).ToList();
+                int id = PutBack(hand.Select(c => c.Id), _seventhKeep, Grave(CardId.Seyfert) && Field(CardId.Primal));
+                ClientCard putBack = hand.FirstOrDefault(c => c.Id == id);
                 if (putBack != null)
                     return new[] { putBack };
             }
