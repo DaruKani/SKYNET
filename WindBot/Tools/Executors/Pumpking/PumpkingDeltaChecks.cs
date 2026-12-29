@@ -1594,6 +1594,13 @@ internal static class PumpkingDeltaChecks
         }
     }
 
+    private static int MainZone(int id)
+    {
+        int available = Enumerable.Range(0, 5).Where(i => bot.MonsterZone[i] == null).Sum(i => 1 << i);
+        int chosen = ai.Executor.OnSelectPlace(id, 0, M, available);
+        return Enumerable.Range(0, 5).Single(i => (chosen & available & (1 << i)) != 0);
+    }
+
     // Stock openings 7 and 11. The controls replace Ash with a second
     // Impermanence or remove Samuel from the available Extra Deck.
     private static void ChangshiOpening(bool hubrow, bool reverse, bool control = false)
@@ -1616,7 +1623,7 @@ internal static class PumpkingDeltaChecks
             var summon = ai.OnSelectIdleCmd(menu);
             Check(summon.Action == MainPhaseAction.MainAction.Summon && summon.Index == 3,
                 "start with Hubrow before recovering Pumpking");
-            Move(third, M, 2);
+            Move(third, M, MainZone(Hubrow));
             duel.LastSummonPlayer = 0;
             ai.OnSummoning();
             AddLink(third, 1);
@@ -1643,12 +1650,12 @@ internal static class PumpkingDeltaChecks
         Solve(1);
         AddLink(call);
         call.Position = (int)CardPosition.FaceUp;
-        Move(pumpkin, M);
+        Move(pumpkin, M, MainZone(Ghost));
         call.AddCardTarget(pumpkin);
         Solve(1);
         Check(ai.OnSelectEffectYn(pumpkin, Ghost * 16 + 1), "accept Pumpking's recruit before Changshi");
         AddLink(pumpkin, 1);
-        var changshi = Put(Changshi, M, 1);
+        var changshi = Put(Changshi, M, MainZone(Changshi));
         Solve(1);
         menu = Menu();
         OfferRanks(menu, reverse);
@@ -1669,8 +1676,13 @@ internal static class PumpkingDeltaChecks
             "Changshi with " + third.Name + " expects deck " + expected + " and chose " + mill.Id);
         var army = Put(mill.Id, G);
         Solve(1);
-        if (control || hubrow)
+        if (control)
             return;
+        if (hubrow)
+        {
+            SamuelWithArmy(pumpkin, changshi, third, army, reverse);
+            return;
+        }
         menu = Menu();
         OfferRanks(menu, reverse);
         Offer(menu, army, 2, Army * 16);
@@ -1687,8 +1699,80 @@ internal static class PumpkingDeltaChecks
         if (reverse)
             AddLink(third);
         duel.SolvingChainIndex = 1;
-        Move(third, M, 2);
+        Move(third, M, MainZone(Reverie));
         Solve(1);
+        SamuelWithArmy(pumpkin, changshi, third, army, reverse);
+    }
+
+    private static void SamuelWithArmy(ClientCard pumpkin, ClientCard changshi, ClientCard third,
+        ClientCard army, bool reverse)
+    {
+        var menu = Menu();
+        OfferRanks(menu, reverse);
+        Offer(menu, army, 2, Army * 16);
+        var action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.SpSummon && action.Index == 4,
+            "summon Samuel while Army remains a revival target");
+        var bodies = new[] { pumpkin, third, changshi };
+        var materials = Select(HintMsg.XyzMaterial, 2, 2, reverse ? bodies.Reverse().ToArray() : bodies);
+        // The free planner can tie on different pairs. Only the occupied
+        // search-slot cases (reversed offers) exercise the exact fallback.
+        if (!reverse)
+        {
+            Check(materials.All(c => c.Level == 6 && c.Location == M),
+                "the free planner selects two offered Level 6 bodies for Samuel");
+            return;
+        }
+        Check(materials.Contains(third) && materials.Contains(changshi),
+            "leave the linked Pumpking for Great and overlay Changshi with " + third.Name);
+        duel.LastSummonPlayer = 0;
+        ai.OnSpSummoning();
+        foreach (var card in materials)
+            Move(card, CardLocation.Overlay);
+        bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == Samuel));
+        var samuel = Put(Samuel, M, 5);
+        samuel.RawOverlays.AddRange(materials.Select(c => c.Id));
+        ai.OnSpSummoned();
+        Check(ai.OnSelectChain(new[] { samuel }, new[] { Samuel * 16 }, new[] { false }, 0) == 0,
+            "use Samuel at the summon response window");
+        AddLink(samuel);
+        Check(Select(HintMsg.RemoveXyz, 1, 1, third, changshi).Single() == changshi,
+            "detach Changshi before reviving Army");
+        samuel.RawOverlays.Remove(Changshi);
+        Move(changshi, G);
+        Check(Select(HintMsg.SpSummon, 1, 1, bot.Graveyard.Reverse().ToArray()).Single() == army,
+            "revive Army over the detached Changshi");
+        duel.SolvingChainIndex = 1;
+        Move(army, M, 1);
+        Solve(1);
+        Check(!CanPlanActivation(Samuel), "preserve Samuel's spent use after the revival");
+    }
+
+    private static void SamuelMaterialsControl(bool hasArmy)
+    {
+        Start();
+        var pumpkin = Put(Ghost, M);
+        Put(Call, S).AddCardTarget(pumpkin);
+        Check(ai.OnSelectEffectYn(pumpkin, Ghost * 16 + 1), "accept Pumpking in the two-body control");
+        AddLink(pumpkin, 1);
+        var changshi = Put(Changshi, M, 1);
+        Solve(1);
+        if (!hasArmy)
+            Put(Hubrow, M, 2);
+        AddLink(changshi);
+        Put(hasArmy ? Army : CardId.GhostBelle, G);
+        Solve(1);
+        var menu = Menu();
+        OfferRanks(menu, false);
+        var action = ai.OnSelectIdleCmd(menu);
+        bool samuel = action.Action == MainPhaseAction.MainAction.SpSummon && action.Index == 4;
+        if (!hasArmy)
+        {
+            Check(!samuel, "hold the three-body Samuel route when only Ghost Belle can be revived");
+            return;
+        }
+        Check(samuel && Select(HintMsg.XyzMaterial, 2, 2, changshi, pumpkin).Contains(pumpkin),
+            "retain the original Pumpking and Changshi pair without a third body");
     }
 
     private static void ReverieDiscardControl(bool duplicate)
@@ -1834,6 +1918,8 @@ internal static class PumpkingDeltaChecks
             ChangshiOpening(false, false, true);
             ReverieDiscardControl(true);
             ReverieDiscardControl(false);
+            SamuelMaterialsControl(true);
+            SamuelMaterialsControl(false);
             GraceOpening(true);
             GraceOpening(false, offerLegion: false);
             GraceOpening(false, ashSearch: true);

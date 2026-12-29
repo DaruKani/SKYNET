@@ -7078,6 +7078,23 @@ namespace WindBot.Game.AI.Decks
             if (secondNormal == null)
                 return new List<ClientCard>();
 
+            // A spare Level 6 lets Samuel revive Army directly. Keep the
+            // linked Pumpking for Great so its detach loads a fresh Call target.
+            if (secondNormal.IsCode(Changshi) && !HasSamuelOnField() && !HasGreatPumpkingOnField()
+                && Bot.HasInExtra(Great) && Bot.HasInGraveyard(Army)
+                && GetCallLinkedLevel6(new[] { pumpking }) != null)
+            {
+                var spare = GetRank6Materials(true).FirstOrDefault(c => c.IsCode(Hubrow, Reverie));
+                if (spare != null)
+                {
+                    Position p = Capture(null);
+                    if (p.Spent(Use.Mill) && !p.Spent(Use.SamuelRevive | Use.ArmySummon)
+                        && !p.Rules.Drain && !p.Rules.Winda && !p.Rules.Banish && p.CanUse(Samuel)
+                        && p.CanSpecial(Army, Grave, true) && p.CanSpecial(Great, Extra))
+                        return new List<ClientCard> { spare, secondNormal };
+                }
+            }
+
             return new List<ClientCard> { pumpking, secondNormal };
         }
 
