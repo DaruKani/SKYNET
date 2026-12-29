@@ -1202,11 +1202,12 @@ namespace WindBot.Game.AI.Decks
                 return false;
             if (Card.Location == CardLocation.Hand || Card.IsFacedown())
                 return !Field(CardId.Regained);
-            // Droll rules out recycling. A generic trigger (221) becomes -1 in
-            // the yes/no prompt or 0 in a chain menu with a timing mask.
+            // A generic trigger (221) becomes -1 in a yes/no prompt or 0 in
+            // a timed chain menu. Without Droll it could also be a draw.
             bool canDraw = DefaultCheckWhetherBotCanDraw();
-            bool genericRevival = !canDraw && Card.Location == CardLocation.SpellZone && Card.IsFaceup()
-                && (UnlabelledTrigger() || ActivateDescription == 0 && CurrentTiming != -1)
+            bool timedTrigger = ActivateDescription == 0 && CurrentTiming != -1;
+            bool genericRevival = Card.Location == CardLocation.SpellZone && Card.IsFaceup()
+                && (timedTrigger && (!canDraw || Bot.Deck.Count > 1) || UnlabelledTrigger() && !canDraw)
                 && (opposingSummonChain || SawOpposingSummon());
             if (Effect(1) || genericRevival)
                 return Bot.MonsterZone.Take(5).Any(c => c == null) && Bot.Graveyard.Any(c => Minor(c.Id));

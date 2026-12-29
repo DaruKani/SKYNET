@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Threading;
@@ -8,6 +9,7 @@ using WindBot;
 using WindBot.Game;
 using WindBot.Game.AI;
 using YGOSharp.Network;
+using YGOSharp.Network.Enums;
 using YGOSharp.OCGWrapper;
 using YGOSharp.OCGWrapper.Enums;
 using Action = WindBot.Game.MainPhaseAction.MainAction;
@@ -56,9 +58,8 @@ internal static class TachyonChecks
         typeof(ClientCard).GetProperty(field).SetValue(card, value, null);
     }
 
-    private static void Start(int turn = 1, params int[] hand)
+    private static void SetupFields(int[] hand)
     {
-        duel = new Duel { Turn = turn, Player = 0, Phase = DuelPhase.Main1, IsNewRule = true, IsNewRule2020 = true };
         bot = duel.Fields[0];
         bot.Init(deck.Cards.Count - hand.Length, 0, 0);
         var remaining = deck.Cards.ToList();
@@ -79,6 +80,12 @@ internal static class TachyonChecks
             extra.Sequence = bot.ExtraDeck.Count;
             bot.ExtraDeck.Add(extra);
         }
+    }
+
+    private static void Start(int turn = 1, params int[] hand)
+    {
+        duel = new Duel { Turn = turn, Player = 0, Phase = DuelPhase.Main1, IsNewRule = true, IsNewRule2020 = true };
+        SetupFields(hand);
         ai = new GameAI(new GameClient(new WindBotInfo { Chat = false, Deck = "Tachyon", Dialog = "default" }), duel);
         ai.Executor = DecksManager.Instantiate(ai, duel);
         ai.OnNewTurn();
@@ -881,6 +888,142 @@ internal static class TachyonChecks
         duel.Fields[1].MonsterZone[0] = Make(Baldrake, CardLocation.MonsterZone, 1);
         duel.LastSummonedCards.Add(duel.Fields[1].MonsterZone[0]);
         Check(!ai.OnSelectEffectYn(regained, -1), "An opposing summon cannot open a sixth main zone");
+    }
+
+    private static void Packet(GameBehavior behavior, GameMessage message, System.Action<BinaryWriter> payload = null)
+    {
+        using (var stream = new MemoryStream())
+        using (var writer = new BinaryWriter(stream))
+        {
+            writer.Write((byte)StocMessage.GameMsg);
+            writer.Write((byte)message);
+            if (payload != null) payload(writer);
+            stream.Position = 0;
+            using (var input = new BinaryReader(stream))
+                behavior.OnPacket(input);
+        }
+    }
+
+    private static void WriteCard(BinaryWriter writer, byte seat, ClientCard card)
+    {
+        writer.Write(card.RawId);
+        writer.Write(seat);
+        writer.Write((byte)card.Location);
+        writer.Write((byte)card.Sequence);
+        writer.Write((byte)card.Position);
+    }
+
+    private static void ChainPacket(GameBehavior behavior, byte seat, ClientCard card, int desc)
+    {
+        Packet(behavior, GameMessage.Chaining, writer =>
+        {
+            WriteCard(writer, seat, card);
+            writer.Write(seat);
+            writer.Write((byte)card.Location);
+            writer.Write((byte)card.Sequence);
+            writer.Write(desc);
+        });
+    }
+
+    // Real summon and chaining packets, then both normalized forms of 221
+    // at GameAI. Use opposite wire seats without opening a socket.
+    private static void RegainedPackets(string deckPath, int opening, bool droll, bool yesNo)
+    {
+        string label = "Opening " + opening + (droll ? " under Droll" : " with draws available")
+            + (yesNo ? " 221 yes/no - " : " 221 chain - ");
+        var client = new GameClient(new WindBotInfo
+        {
+            Chat = false, Deck = "Tachyon", DeckFile = deckPath, Dialog = "default"
+        });
+        var behavior = new GameBehavior(client);
+        ai = (GameAI)typeof(GameBehavior).GetField("_ai", BindingFlags.NonPublic | BindingFlags.Instance)
+            .GetValue(behavior);
+        duel = ai.Duel;
+        duel.Turn = 2;
+        duel.Player = 1;
+        duel.Phase = DuelPhase.Main1;
+        duel.IsFirst = opening == 6;
+        duel.IsNewRule = duel.IsNewRule2020 = true;
+        var known = new List<int> { Regained, Magnamhut, Lubellion, Primal };
+        known.Add(opening == 6 ? Baldrake : Primal);
+        SetupFields(known.ToArray());
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        var regained = bot.Hand[0];
+        var mag = bot.Hand[1];
+        var lubellion = bot.Hand[2];
+        var primal = bot.Hand[3];
+        Move(regained, CardLocation.SpellZone, 2);
+        Move(mag, CardLocation.Grave);
+        Move(lubellion, CardLocation.Grave);
+        Move(primal, CardLocation.MonsterZone, 1);
+        Move(bot.ExtraDeck.First(c => c.Id == (opening == 6 ? Neo : Tachyon)), CardLocation.MonsterZone);
+        if (opening == 6)
+        {
+            Move(bot.ExtraDeck.First(c => c.Id == Draglubion), CardLocation.MonsterZone, 2);
+            Move(bot.ExtraDeck.First(c => c.Id == Satellite), CardLocation.Grave);
+        }
+        else
+        {
+            var gift = bot.Hand.Single();
+            duel.RemoveCard(CardLocation.Hand, gift, 0, gift.Sequence);
+            duel.AddCard(CardLocation.MonsterZone, gift, 1, 1, (int)CardPosition.FaceUpAttack, Primal);
+            bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == Satellite));
+            bot.MonsterZone[0].RawOverlays.Add(Satellite);
+        }
+        if (droll) ResolveDroll();
+        var otherMag = Make(Magnamhut, CardLocation.MonsterZone, 1);
+        duel.Fields[1].MonsterZone[0] = otherMag;
+        duel.Fields[1].Graveyard.Add(Make(Lubellion, CardLocation.Grave, 1));
+        byte own = (byte)(duel.IsFirst ? 0 : 1);
+        byte other = (byte)(1 - own);
+        Packet(behavior, GameMessage.SpSummoning, writer => WriteCard(writer, other, otherMag));
+        Packet(behavior, GameMessage.SpSummoned);
+        ChainPacket(behavior, other, otherMag, 0);
+        Check(duel.LastSummonPlayer == -1 && duel.LastSummonedCards.Contains(otherMag)
+            && duel.CurrentChainInfo.Single().ActivatePlayer == 1, label + "opposing trigger clears the summon player");
+        bool accept = yesNo ? ai.OnSelectEffectYn(regained, -1)
+            : ai.OnSelectChain(new[] { regained }, new[] { 0 }, new[] { false }, 0) == 0;
+        Check(accept && !ai.HaveSelectedCards(), label + "accept Regained after the opposing trigger");
+        ChainPacket(behavior, own, regained, Regained * 16 + 1);
+        Check(ai.OnSelectCard(new[] { mag }, 1, 1, HintMsg.SpSummon, false).Single() == mag
+            && !ai.HaveSelectedCards(), label + "target our own Magnamhut");
+        Target(mag);
+        Packet(behavior, GameMessage.ChainEnd);
+        Check(ai.OnSelectChain(new[] { regained }, new[] { 0 }, new[] { false }, 0) == -1,
+            label + "drop the now stale summon at chain end");
+    }
+
+    private static void RegainedChainControls()
+    {
+        Start(2, Regained, Magnamhut);
+        duel.Player = 1;
+        var regained = bot.Hand[0];
+        var mag = bot.Hand[1];
+        Move(regained, CardLocation.SpellZone);
+        OpposingSummon();
+        var cards = new[] { regained };
+        var generic = new[] { 0 };
+        var optional = new[] { false };
+        Check(ai.OnSelectChain(cards, generic, optional, 0) == -1, "No timed revival without a Bystial");
+        Move(mag, CardLocation.Grave);
+        Check(ai.OnSelectChain(cards, generic, optional) == -1, "Idle zero is not a timed Regained trigger");
+        Check(ai.OnSelectChain(cards, new[] { Regained * 16 }, optional, 0) == 0,
+            "The explicit recycle remains available without Droll");
+        while (bot.Deck.Count > 1)
+            bot.Deck.RemoveAt(bot.Deck.Count - 1);
+        Check(ai.OnSelectChain(cards, generic, optional, 0) == -1
+            && ai.OnSelectChain(cards, new[] { Regained * 16 + 1 }, optional, 0) == 0,
+            "Avoid a last-card draw on an ambiguous offer but allow explicit revival");
+        ResolveDroll();
+        duel.LastSummonedCards.Clear();
+        OpposingSummon();
+        Check(ai.OnSelectChain(cards, generic, optional, 0) == 0,
+            "Under Droll the low-deck trigger can only revive");
+        foreach (int id in new[] { Neo, Tachyon, Draglubion, Harbinger, Dragluxion })
+            Move(bot.ExtraDeck.First(c => c.Id == id), CardLocation.MonsterZone, bot.GetMonsterCount());
+        Check(ai.OnSelectChain(cards, generic, optional, 0) == -1 && !ai.HaveSelectedCards(),
+            "No timed revival into a full main monster zone");
     }
 
     private static void MagnamhutAfterDroll()
@@ -1810,6 +1953,14 @@ internal static class TachyonChecks
         RegainedAfterDroll();
         MagnamhutAfterDroll();
         RegainedAfterEarlierTrigger();
+        foreach (int opening in new[] { 6, 7 })
+        {
+            RegainedPackets(args[1], opening, false, false);
+            RegainedPackets(args[1], opening, false, true);
+            RegainedPackets(args[1], opening, true, false);
+            RegainedPackets(args[1], opening, true, true);
+        }
+        RegainedChainControls();
         SeyfertFollowUp(6, 2, false);
         SeyfertFollowUp(6, 1, false);
         SeyfertFollowUp(6, 2, true);
