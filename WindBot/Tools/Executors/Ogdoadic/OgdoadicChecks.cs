@@ -2255,7 +2255,7 @@ internal class OgdoadicChecks
         Assert(materials.Contains(ip) && materials.Contains(futsu), "use I:P and Futsu as the two effect monsters" + label);
     }
 
-    private static void ReleasedAfterTribute(string state, bool reverse)
+    private static void ReleasedAfterTribute(string state, bool reverse, string followup = null)
     {
         var f = new OgdoadicChecks();
         f.duel.Player = 1;
@@ -2336,10 +2336,152 @@ internal class OgdoadicChecks
         f.Chain(knight);
         Assert(f.Pick(HintMsg.Remove, knight, bao, boss, futsu, ip, trap, prayers, released) == released.Id,
             "remove Released from the opposing graveyard" + label);
+        f.duel.SolvingChainIndex = 2;
+        f.duel.RemoveCard(L.Grave, released, 1, released.Sequence);
+        f.duel.AddCard(L.Removed, released, 1, 0, released.Position, released.Id);
         f.Solve(2);
         f.duel.SolvingChainIndex = 1;
         Assert(f.DeckPick(HintMsg.AddToHand, Ritual, Prayers, Habakiri) == Ritual && f.ai.OnSelectYesNo(Murakumo * 16 + 4),
             "resolve the offered Ritual search and Murakumo revival" + label);
+        var ritual = f.Add(Ritual, L.Hand);
+        f.Move(boss, L.MonsterZone, 1);
+        f.Solve(1);
+        if (followup == null) return;
+
+        // The set trap was used last turn. S:P returned at the End Phase.
+        f.Move(prayers, L.Grave);
+        f.Move(f.Bot.Hand.First(c => c.Id == Zohah), L.Grave);
+        f.Move(knight, L.Removed);
+        f.Move(knight, L.MonsterZone, 2);
+        f.duel.Player = 0;
+        f.duel.Turn = 3;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        f.Add(Raviel, L.MonsterZone, 1).Position = (int)CardPosition.FaceUpDefence;
+        var saji = f.Add(Saji, L.Grave);
+        var nauya = f.Add(Nauya, L.Hand);
+        f.Add(Aramasa, L.Hand);
+        typeof(ClientCard).GetProperty("ProcCompleted").SetValue(futsu, 1);
+        f.Chain(bao);
+        f.Move(nauya, L.Grave);
+        f.duel.SolvingChainIndex = 1;
+        f.Move(bao, L.Removed);
+        f.Move(futsu, L.MonsterZone);
+        f.Solve(1);
+        f.Move(ritual, L.SpellZone);
+        f.Chain(ritual);
+        f.duel.SolvingChainIndex = 1;
+        f.Move(boss, L.Grave);
+        var haba = f.Add(Habakiri, L.MonsterZone);
+        typeof(ClientCard).GetProperty("ProcCompleted").SetValue(haba, 1);
+        f.Solve(1);
+        f.Move(ritual, L.Grave);
+
+        label = ", " + followup + ", reversed " + reverse;
+        Assert(f.Accept(boss, 2), "search after Murakumo was tributed for Habakiri" + label);
+        f.Chain(boss, 2);
+        var called = f.duel.Fields[1].SpellZone[0] = Card(24224830, L.SpellZone, 1);
+        f.Chain(called, -called.Id * 16);
+        var target = followup == "other" ? saji : boss;
+        f.duel.CurrentChainInfo.Last().Targets.Add(target);
+        f.duel.ChainTargets.Add(target);
+        f.duel.LastChainTargets.Add(target);
+        var replies = reverse ? new[] { trap, knight } : new[] { knight, trap };
+        int reply = f.ai.OnSelectChain(replies, replies.Select(c => c.Id * 16 + 1).ToArray(), new bool[2]);
+        if (followup == "other")
+        {
+            Assert(reply == Array.IndexOf(replies, knight), "keep the normal S:P response when Called targets Saji" + label);
+            return;
+        }
+        Assert(reply == Array.IndexOf(replies, trap), "rescue Murakumo with Purification before Called resolves" + label);
+        if (!reverse)
+        {
+            f.Chain(trap, 1);
+            f.Move(trap, L.Removed);
+        }
+        var choices = reverse ? new[] { boss, nauya, saji } : new[] { saji, nauya, boss };
+        Assert(f.ai.OnSelectCard(choices, 1, 1, HintMsg.SpSummon, false).Single() == boss,
+            "target the exact Murakumo threatened by Called" + label);
+        if (reverse)
+        {
+            f.Chain(trap, 1);
+            f.Move(trap, L.Removed);
+        }
+        f.duel.CurrentChainInfo.Last().Targets.Add(boss);
+        if (followup == "Crow")
+        {
+            f.Chain(f.Add(24508238, L.Grave, 1));
+            f.duel.CurrentChainInfo.Last().Targets.Add(boss);
+            f.duel.SolvingChainIndex = 4;
+            f.Move(boss, L.Removed);
+            f.Solve(4);
+            Assert(!f.ai.HaveSelectedCards(), "Crow leaves no queued release when the revival fails" + label);
+        }
+        else
+        {
+            f.duel.SolvingChainIndex = 3;
+            f.Move(boss, L.MonsterZone, 3);
+            var tribute = reverse ? new[] { haba, knight, futsu } : new[] { futsu, knight, haba };
+            Assert(f.Pick(HintMsg.Release, tribute) == Habakiri, "release the live Habakiri after revival" + label);
+            f.Move(haba, L.Grave);
+        }
+        f.Solve(3);
+        f.Solve(2);
+        // Called lost its target in both branches. The original effect can
+        // still add a card but cannot summon Murakumo a second time.
+        f.duel.SolvingChainIndex = 1;
+        Assert(f.DeckPick(HintMsg.AddToHand, Ritual, Prayers, Kusanagi) == Prayers,
+            "retain the original Murakumo search after it left the graveyard" + label);
+        f.Add(Prayers, L.Hand);
+        f.Solve(1);
+        f.duel.ChainTargets.Clear();
+        f.duel.LastChainTargets.Clear();
+        Assert(trap.Location == L.Removed && knight.Location == L.MonsterZone && futsu.Location == L.MonsterZone
+            && boss.Location == (followup == "Crow" ? L.Removed : L.MonsterZone)
+            && haba.Location == (followup == "Crow" ? L.MonsterZone : L.Grave) && !f.ai.HaveSelectedCards(),
+            "keep the paid trap spent and release only after a successful revival" + label);
+    }
+
+    private void BanishThreat(ClientCard target, bool crow)
+    {
+        if (crow)
+        {
+            var bird = Card(24508238, L.Hand, 1);
+            Chain(bird);
+            duel.AddCard(L.Grave, bird, 1, 0, bird.Position, bird.Id);
+            ai.OnMove(bird, 1, (int)L.Hand, 1, (int)L.Grave);
+        }
+        else
+        {
+            var called = duel.Fields[1].SpellZone[0] = Card(24224830, L.SpellZone, 1);
+            Chain(called, -called.Id * 16);
+        }
+        duel.CurrentChainInfo.Last().Targets.Add(target);
+        duel.ChainTargets.Add(target);
+        duel.LastChainTargets.Clear();
+        duel.LastChainTargets.Add(target);
+    }
+
+    private static void OrdinaryPurification()
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 3;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        f.Add(Raviel, L.MonsterZone, 1);
+        var spare = f.Add(Saji, L.MonsterZone);
+        var boss = f.Add(Murakumo, L.Grave);
+        var aron = f.Add(Aron, L.Grave);
+        typeof(ClientCard).GetProperty("ProcCompleted").SetValue(boss, 1);
+        var trap = f.Add(Purification, L.Grave);
+        f.BanishThreat(boss, false);
+        Assert(f.Accept(trap, 1), "ordinary Murakumo revival remains available without a pending search");
+        f.Chain(trap, 1);
+        f.Move(trap, L.Removed);
+        Assert(f.Pick(HintMsg.SpSummon, aron, boss) == Murakumo, "keep the ordinary ritual target");
+        f.duel.SolvingChainIndex = 2;
+        f.Move(boss, L.MonsterZone, 1);
+        Assert(f.Pick(HintMsg.Release, spare) == Saji, "pay the available spare after normal revival");
     }
 
     private static void RavielResponse(bool discard, bool reverse)
@@ -2701,6 +2843,11 @@ internal class OgdoadicChecks
             ReleasedAfterTribute("no Knight", true);
             ReleasedAfterTribute("live", false);
             ReleasedAfterTribute("live", true);
+            ReleasedAfterTribute("live", true, "other");
+            ReleasedAfterTribute("live", false, "rescue");
+            ReleasedAfterTribute("live", true, "rescue");
+            ReleasedAfterTribute("live", false, "Crow");
+            OrdinaryPurification();
             ProtectedKnightDamage(8000, false, false, Futsu);
             ProtectedKnightDamage(8001, true, false, Futsu);
             ProtectedKnightDamage(7400, false, false, Hamon);
