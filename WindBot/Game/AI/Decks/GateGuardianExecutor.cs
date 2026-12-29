@@ -52,6 +52,8 @@ namespace WindBot.Game.AI.Decks
             public const int Chengying = 96633955; // Swordsoul Supreme Sovereign - Chengying
             public const int Chixiao = 69248256; // Swordsoul Grandmaster - Chixiao
             public const int Necrovalley = 47355498; // Necrovalley
+            public const int MoYe = 20001443; // Swordsoul of Mo Ye
+            public const int Baxia = 83755611; // Baxia, Brightness of the Yang Zing
         }
 
         private static readonly int[] Pieces = { CardId.Kazejin, CardId.Suijin, CardId.Sanga };
@@ -72,6 +74,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Combined, GuardianEffect);
             AddExecutor(ExecutorType.Activate, CardId.WindWater, GuardianEffect);
             AddExecutor(ExecutorType.Activate, CardId.Called, DefaultCalledByTheGrave);
+            AddExecutor(ExecutorType.Activate, CardId.Imperm, ProtectGuardian);
             AddExecutor(ExecutorType.Activate, CardId.Ash, DefaultAshBlossomAndJoyousSpring);
             AddExecutor(ExecutorType.Activate, CardId.Imperm, Impermanence);
             AddExecutor(ExecutorType.Activate, CardId.WaterThunder, GuardianEffect);
@@ -344,8 +347,41 @@ namespace WindBot.Game.AI.Decks
             return Duel.MainPhase.SummonableCards.Any(c => c.Controller == 0 && c.IsCode(CardId.Prisma, CardId.Tank));
         }
 
+        private bool ProtectGuardian()
+        {
+            // A material's draw can be chained above Baxia's shuffle. Protect
+            // the Fusion before spending our response on that draw.
+            if (Duel.Player != 1 || Card.Location != CardLocation.SpellZone || !Card.IsFacedown()
+                || AI.HaveSelectedCards() || !Live()
+                || Duel.CurrentChainInfo.Any(c => c.ActivatePlayer == 0 && c.IsActivateCode(CardId.Imperm))) return false;
+            for (int i = 0; i < Duel.CurrentChainInfo.Count; i++)
+            {
+                ChainInfo link = Duel.CurrentChainInfo[i];
+                if (link.ActivatePlayer != 1 || link.ActivateLocation != CardLocation.MonsterZone
+                    || !link.IsActivateCode(CardId.Baxia) || link.ActivateDescription != Util.GetStringId(CardId.Baxia, 0)
+                    || Duel.NegatedChainIndexList.Contains(i + 1)
+                    || !link.Targets.Any(c => c.Controller == 0 && c.Location == CardLocation.MonsterZone
+                        && c.IsFaceup() && c.IsCode(CardId.Combined, CardId.WindWater, CardId.ThunderWind, CardId.WaterThunder)))
+                    continue;
+                ClientCard baxia = link.RelatedCard;
+                if (baxia.Controller != 1 || baxia.Location != CardLocation.MonsterZone || !baxia.IsFaceup()
+                    || !baxia.IsCode(CardId.Baxia) || DefaultCheckWhetherCardIsNegated(baxia)
+                    || baxia.IsShouldNotBeTarget() || baxia.IsShouldNotBeSpellTrapTarget()) continue;
+                AI.SelectCard(baxia);
+                return true;
+            }
+            return false;
+        }
+
         private bool Impermanence()
         {
+            // Mo Ye can still become Synchro Material with another token.
+            // Save our set trap for removal while Wind and Water covers spells.
+            if (Duel.Player == 1 && Duel.Phase == DuelPhase.Main1 && Card.Location == CardLocation.SpellZone
+                && Card.IsFacedown() && Duel.CurrentChainInfo.Any(c => c.ActivatePlayer == 1
+                    && c.ActivateLocation == CardLocation.MonsterZone && c.IsActivateCode(CardId.MoYe))
+                && Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.WindWater) && !DefaultCheckWhetherCardIsNegated(c)))
+                return false;
             // A summon or Wall closes the hand window. Only preempt a live
             // threat to an offered play, leaving chain responses unchanged.
             if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || Duel.MainPhase == null

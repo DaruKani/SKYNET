@@ -1158,6 +1158,82 @@ internal static class GateGuardianChecks
             ? " after disabling Chixiao" : spent == -2 ? " with no public Chixiao cost" : " after Chixiao's shared limit was spent"));
     }
 
+    private static ClientCard SetImperm()
+    {
+        Start(1, Imperm, Ash);
+        ClientCard trap = Move(Hand(Imperm), Zone.SpellZone);
+        trap.Position = (int)CardPosition.FaceDownDefence;
+        duel.Turn++;
+        duel.Player = 1;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        return trap;
+    }
+
+    private static void MoYeWindow(string state)
+    {
+        ClientCard trap = SetImperm();
+        if (state != "absent")
+        {
+            ClientCard fusion = Move(Extra(state == "combined" ? Combined : WindWater), Zone.MonsterZone);
+            if (state == "disabled") Update(fusion, Query.Status, 1);
+        }
+        ClientCard moye = Opponent(MoYe, Zone.MonsterZone);
+        Link(moye, MoYe * 16);
+        int response = ai.OnSelectChain(new[] { trap }, new[] { 0 }, new[] { false });
+        if (state == "live")
+        {
+            Check(response == -1 && !ai.HaveSelectedCards(), "Hold set Impermanence to protect a live Wind and Water");
+            return;
+        }
+        Check(response == 0, "Keep the normal Mo Ye token response with Wind and Water " + state);
+        trap.Position = (int)CardPosition.FaceUpAttack;
+        Link(trap);
+        Check(Pick(HintMsg.Disable, moye) == moye, "Negate the offered Mo Ye on the field");
+    }
+
+    private static void BaxiaWindow(string state, bool reverse)
+    {
+        ClientCard trap = SetImperm();
+        ClientCard fusion = Move(Extra(state == "direct" || state == "combined" ? Combined : WindWater), Zone.MonsterZone);
+        ClientCard other = Opponent(93490856, Zone.MonsterZone, 1);
+        ClientCard baxia = Opponent(Baxia, Zone.MonsterZone);
+        ClientCard moye = Opponent(MoYe, Zone.Grave);
+        if (state == "disabled") Update(baxia, Query.Status, 1);
+        bool ignition = state == "ignition";
+        ClientCard target = ignition ? other : state == "unrelated" ? Move(Offer(Tank), Zone.MonsterZone, 1) : fusion;
+        Link(baxia, Baxia * 16 + (ignition ? 1 : 0));
+        duel.CurrentChainInfo[0].Targets.Add(target);
+        duel.ChainTargets.Add(target);
+        duel.LastChainTargets.Add(target);
+        if (state == "direct")
+        {
+            Check(ai.OnSelectChain(new[] { trap, fusion }, new[] { 0, Combined * 16 }, new[] { false, false }) == 1
+                && !ai.HaveSelectedCards(), "Combined answers a direct Baxia target without spending Impermanence");
+            return;
+        }
+        // A draw at CL2 makes Ash legal. The CL1 shuffle is still the threat.
+        if (ignition)
+        {
+            duel.CurrentChainInfo[0].Targets.Add(moye);
+            Link(Opponent(23434538, Zone.Grave)); // Maxx "C"
+        }
+        else Link(moye);
+        ClientCard[] choices = reverse ? new[] { trap, Hand(Ash) } : new[] { Hand(Ash), trap };
+        int index = ai.OnSelectChain(choices, new[] { 0, 0 }, new[] { false, false });
+        if (state != "pair" && state != "combined")
+        {
+            Check(index == Array.IndexOf(choices, Hand(Ash)) && !ai.HaveSelectedCards(),
+                "Keep the ordinary draw response when Baxia is " + state);
+            return;
+        }
+        Check(index == Array.IndexOf(choices, trap), "Protect " + fusion.Name + " from Baxia beneath the Mo Ye draw");
+        trap.Position = (int)CardPosition.FaceUpAttack;
+        Link(trap);
+        Check(Pick(HintMsg.Disable, reverse ? new[] { baxia, other } : new[] { other, baxia }) == baxia,
+            "Target the live Baxia from the lower chain link, independent of offer order");
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -1237,6 +1313,13 @@ internal static class GateGuardianChecks
             foreach (int starter in new[] { Tank, Prisma })
                 foreach (int spent in new[] { -2, 0, 1, -1 })
                     ChixiaoWindow(starter, spent);
+            foreach (string state in new[] { "absent", "disabled", "combined", "live" })
+                MoYeWindow(state);
+            foreach (string state in new[] { "direct", "disabled", "unrelated", "ignition", "pair", "combined" })
+            {
+                BaxiaWindow(state, false);
+                if (state == "pair" || state == "combined") BaxiaWindow(state, true);
+            }
             Console.WriteLine("Passed {0} GateGuardian checks.", checks);
             return 0;
         }
