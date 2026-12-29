@@ -172,9 +172,9 @@ internal static class GemKnightChecks
             Duel.SolvingChainIndex = solving ? Duel.CurrentChain.Count : 0;
         }
 
-        internal void End(bool negated)
+        internal void End(bool negated, int index = 0)
         {
-            int index = Duel.CurrentChain.Count;
+            if (index == 0) index = Duel.CurrentChain.Count;
             Duel.SolvingChainIndex = index;
             if (negated) Duel.NegatedChainIndexList.Add(index);
             AI.OnChainSolved(index);
@@ -1430,9 +1430,9 @@ internal static class GemKnightChecks
         }
     }
 
-    private static void PhantomBattle(Fixture f, ClientCard phantom, int targetId)
+    private static void PhantomBattle(Fixture f, ClientCard phantom, int targetId, int slot = 2)
     {
-        var fusion = f.Add(targetId, CardLocation.MonsterZone, 2);
+        var fusion = f.Add(targetId, CardLocation.MonsterZone, slot);
         f.AI.OnMove(fusion, 0, (int)CardLocation.Extra, 0, (int)CardLocation.MonsterZone);
         f.End(false);
         f.Duel.Phase = DuelPhase.BattleStep;
@@ -1728,6 +1728,136 @@ internal static class GemKnightChecks
         }
     }
 
+    private static void Revive(Fixture f, ClientCard card, int slot, CardPosition position)
+    {
+        f.Bot.Graveyard.Remove(card);
+        card.Location = CardLocation.MonsterZone;
+        card.LastLocation = CardLocation.Grave;
+        card.Position = (int)position;
+        f.Bot.MonsterZone[card.Sequence = slot] = card;
+        f.AI.OnMove(card, 0, (int)CardLocation.Grave, 0, (int)CardLocation.MonsterZone);
+        f.Duel.LastSummonPlayer = 0;
+        f.Duel.LastSummonedCards.Clear();
+        f.Duel.LastSummonedCards.Add(card);
+        f.AI.OnSpSummoned();
+    }
+
+    private static void SprindThroughDroll()
+    {
+        // Tract opener after Droll chained to Lurrie. Lacrima has returned
+        // Sequence to the Extra Deck for 1200, so that Link competes again.
+        foreach (bool reverse in new[] { false, true })
+        {
+            var f = new Fixture();
+            f.GoSecond(reverse ? 65957473 : 35199656);
+            f.Bot.LifePoints = reverse ? 8000 : 7600;
+            f.Enemy.LifePoints = 6800;
+            f.Add(C.Tract, CardLocation.Grave);
+            var duster = f.Hand(C.HarpiesFeatherDuster);
+            foreach (int id in new[] { C.AshBlossomJoyousSpring, C.EffectVeiler, C.InfiniteImpermanence, C.InfiniteImpermanence })
+                f.Hand(id);
+            f.Link(Card(C.Lurrie, CardLocation.Grave, 0), 0, false);
+            f.Link(Card(94145021, CardLocation.Hand, 1), 94145021 * 16, true);
+            f.AI.OnChainSolved(2);
+            f.End(false, 1);
+            var crimson = f.Add(C.LacrimaTheCrimsonTears, CardLocation.MonsterZone, 4);
+            var sprind = f.Add(C.Sprind, CardLocation.MonsterZone, 6);
+            typeof(ClientCard).GetProperty("LinkMarker").SetValue(sprind, sprind.Data.LinkMarker, null);
+            var fuel = f.Add(C.FiendsmithsLacrima, CardLocation.Grave);
+            f.Link(sprind, C.Sprind * 16, true);
+            var mills = new[] { Card(C.MaxxC, CardLocation.Deck, 0), Card(C.Crystal, CardLocation.Deck, 0) };
+            Check(f.AI.OnSelectCard(mills, 1, 1, HintMsg.ToGrave, false).Single() == mills[1],
+                "Send Crystal Rose with Sprind under Droll");
+            var crystal = f.Add(C.Crystal, CardLocation.Grave);
+            f.End(false);
+            var revival = Activate(crystal, 0);
+            revival.CanBattlePhase = true;
+            Check(f.Select(revival) == crystal &&
+                f.AI.OnSelectCard(new[] { fuel }, 1, 1, HintMsg.Remove, false).Single() == fuel,
+                "Banish Fiendsmith's Lacrima to revive Crystal Rose");
+            f.Pay(fuel, CardLocation.Removed);
+            f.Link(crystal, 0, true);
+            Revive(f, crystal, 3, CardPosition.FaceUpDefence);
+            f.End(false);
+            var copy = Activate(crystal, 0);
+            copy.CanBattlePhase = true;
+            Check(f.Select(copy) == crystal, "Use the field effect after the paid revival");
+            f.Link(crystal, 0, true);
+            var options = new[] { Card(C.Hollow, CardLocation.Deck, 0), Card(C.Nepyrim, CardLocation.Deck, 0) };
+            Check(f.AI.OnSelectCard(options, 1, 1, HintMsg.ToGrave, false).Single() == options[1],
+                "Copy Nepyrim from the deck");
+            var nep = f.Add(C.Nepyrim, CardLocation.Grave);
+            f.AI.OnMove(nep, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Grave);
+            if (reverse) typeof(ClientCard).GetProperty("Alias").SetValue(crystal, C.Nepyrim, null);
+            f.End(false);
+            Check(f.AI.OnSelectEffectYn(nep, C.Nepyrim * 16 + 2), "Use the milled Nepyrim's revival");
+            f.Link(nep, C.Nepyrim * 16 + 2, true);
+            Check(f.AI.OnSelectCard(f.Bot.Hand.ToList(), 1, 1, HintMsg.ToGrave, false).Single() == duster,
+                "Send Duster at resolution and keep the hand traps");
+            f.Pay(duster, CardLocation.Grave);
+            Check(f.AI.OnSelectPlace(C.Nepyrim, 1, 7u) == 4u, "Use the zone Sprind points to for Nepyrim");
+            Revive(f, nep, 2, CardPosition.FaceUpAttack);
+            f.End(false);
+            var offers = new[] { C.FiendsmithsSequence, C.Masquerena, C.Phantom };
+            if (reverse) Array.Reverse(offers);
+            Check(f.Select(new MainPhase { CanBattlePhase = true }, offers) == f.Extra(C.Phantom),
+                "Use the copied Crystal Rose and Nepyrim before another Sequence, reversed=" + reverse);
+            var bodies = reverse ? new[] { nep, crystal } : new[] { crystal, nep };
+            var pair = f.AI.OnSelectCard(bodies, 2, 2, HintMsg.LinkMaterial, false);
+            Check(pair.Count == 2 && pair.Contains(crystal) && pair.Contains(nep), "Use the two actual Gem instances");
+            f.AI.CleanSelectMaterials();
+            foreach (var card in pair) f.Pay(card, CardLocation.Grave);
+            typeof(ClientCard).GetProperty("Alias").SetValue(crystal, 0, null);
+            var phantom = f.Add(C.Phantom, CardLocation.MonsterZone, 2);
+            var recycle = Activate(phantom, C.Phantom * 16 + 1);
+            recycle.CanBattlePhase = true;
+            Check(f.Select(recycle) == phantom, "Use Phantom in the linked zone");
+            f.Bot.LifePoints -= 1000;
+            f.Link(phantom, C.Phantom * 16 + 1, true);
+            var targets = new[] { f.Extra(C.Seraphinite), f.Extra(C.Zirconia) };
+            if (reverse) Array.Reverse(targets);
+            Check(f.AI.OnSelectCard(targets, 1, 1, HintMsg.SpSummon, false).Single() == f.Extra(C.Zirconia),
+                "Crystal Rose is a Rock again in the Graveyard, not a second Knight for Lady");
+            var materials = f.AI.OnSelectCard(bodies, 2, 2, HintMsg.FusionMaterial, false);
+            Check(materials.Count == 2 && materials.Contains(nep) && materials.Contains(crystal) &&
+                f.Bot.MonsterZone[4] == crimson && f.Bot.MonsterZone[6] == sprind && f.Bot.Banished.Single() == fuel,
+                "Recycle the Rock and Knight without losing either other attacker or refunding Lacrima");
+            foreach (var card in materials) f.Pay(card, CardLocation.Deck);
+            PhantomBattle(f, phantom, C.Zirconia, 1);
+        }
+    }
+
+    private static void CrystalPairGuards()
+    {
+        foreach (string state in new[] { "1000 LP", "3000 ATK", "missing", "Seraphinite", "failed copy", "live" })
+        {
+            var f = new Fixture();
+            f.GoSecond(state == "3000 ATK" ? 89631139 : state == "Seraphinite" ? 35199656 : 65957473);
+            f.Link(Card(94145021, CardLocation.Hand, 1), 94145021 * 16, true);
+            f.End(false);
+            var crystal = f.Add(C.Crystal, CardLocation.MonsterZone, 0);
+            var nep = f.Add(C.Nepyrim, CardLocation.MonsterZone, 1);
+            if (state == "1000 LP") f.Bot.LifePoints = 1000;
+            if (state == "missing" || state == "Seraphinite") f.Bot.ExtraDeck.Remove(f.Extra(C.Zirconia));
+            if (state == "failed copy")
+            {
+                f.Link(crystal, 0, true);
+                f.End(true);
+                var lazuli = f.Add(C.Lazuli, CardLocation.MonsterZone, 2);
+                Check(f.Select(new MainPhase { CanBattlePhase = true }, C.Phantom) == f.Extra(C.Phantom),
+                    "A negated copy still leaves the real Gem pair");
+                var pair = f.AI.OnSelectCard(new[] { nep, lazuli }, 2, 2, HintMsg.LinkMaterial, false);
+                Check(pair.Contains(nep) && pair.Contains(lazuli), "Only the offered Gems can pay after the copy failed");
+                continue;
+            }
+            typeof(ClientCard).GetProperty("Alias").SetValue(crystal, C.Nepyrim, null);
+            bool extend = state == "Seraphinite" || state == "live";
+            var selected = f.Select(new MainPhase { CanBattlePhase = true }, C.Phantom);
+            Check(extend ? selected == f.Extra(C.Phantom) : selected == null && !f.AI.HaveSelectedCards(),
+                "Check the Crystal line without Sprind before committing the pair, " + state);
+        }
+    }
+
     public static void Main(string[] args)
     {
         Config.Load(new string[0]);
@@ -1739,6 +1869,7 @@ internal static class GemKnightChecks
             LazuliAfterSearch, TwoNepyrim, PreservePhantomPair, DrollBattleNormal, DrollBattlePair,
             ArmadilloThroughDroll, ZirconiaNormal, ZirconiaLink, ZirconiaFusion, StrandedPhantom, TestCrystal,
             HoldBeforeBattle, HoldAfterBattle, LiveDispersion, DispersionFinish,
+            SprindThroughDroll, CrystalPairGuards,
             PhantomCost, DrollLock, PaidHollow, DispersionMode, BrilliantFirst, HollowNegate,
             SprindBounce, LittleKnight, RoseStart, QuartzResolution, PhantomResolution,
             TractWithLurrie, EngraverWithLurrie, ZoneAnnouncements, SeraphiniteNormal,

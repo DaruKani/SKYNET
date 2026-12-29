@@ -1194,6 +1194,11 @@ namespace WindBot.Game.AI.Decks
             Move a = _chosen.First;
             if (a.Kind != Type || !a.Match(Card) || !new Offers(Duel.MainPhase).Accepts(a)) return false;
             if (Type == ExecutorType.Activate && (!Ready() || Index(a.Id, ActivateDescription) != a.Offset)) return false;
+            // A copied name enables the Link, but does not guarantee a
+            // Fusion. Recheck the same fallback before queuing materials.
+            if (Type == ExecutorType.SpSummon && a.Id == CardId.Phantom && a.Pair.Contains(CardId.Crystal) &&
+                a.Pair.Contains(CardId.Nepyrim) && !DefaultCheckWhetherBotCanSearch() &&
+                !CanRecoverPhantom(CardId.Crystal)) return false;
             if (Type == ExecutorType.SpSummon && !Spend(a.Pair)) return false;
             if (a.Id == CardId.Hollow && Type == ExecutorType.Activate) AI.SelectCard(a.Cost);
             if (a.Id == CardId.Quartz && Type == ExecutorType.Activate) _quartz = Card;
@@ -1474,7 +1479,7 @@ namespace WindBot.Game.AI.Decks
                 !Hand(CardId.Armadillo) && PhantomBattleFusion(BattleWall()) == CardId.Zirconia)
                 return Prefer(cards.Where(c => c.Location == CardLocation.Hand).ToList(), min, max, CardId.Lazuli);
             if (source == CardId.Phantom && hint == HintMsg.SpSummon &&
-                PhantomBattleFusion(BattleWall()) == CardId.Zirconia)
+                PhantomBattleFusion(BattleWall(), cards.Any(c => c.Id == CardId.Rose)) == CardId.Zirconia)
             {
                 var fusion = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Extra &&
                     c.Id == CardId.Zirconia);
@@ -1765,16 +1770,17 @@ namespace WindBot.Game.AI.Decks
 
         // Against a board, spend both bodies only for an immediate battle
         // upgrade. The Fusion can attack a monster, but cannot attack directly.
-        private int PhantomBattleFusion(int wall)
+        private int PhantomBattleFusion(int wall, bool lady = true, bool rock = true)
         {
             if (wall <= 0 || Duel.Turn <= 1 || Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 ||
                 Duel.MainPhase == null || !Duel.MainPhase.CanBattlePhase) return 0;
-            foreach (int id in new[] { CardId.Rose, CardId.Zirconia })
-                if (Bot.ExtraDeck.Any(c => c.Id == id && c.Data != null && c.Data.Attack > wall)) return id;
+            foreach (int id in new[] { CardId.Rose, CardId.Zirconia, CardId.Seraphinite })
+                if ((id != CardId.Rose || lady) && (id != CardId.Zirconia || rock) &&
+                    Bot.ExtraDeck.Any(c => c.Id == id && c.Data != null && c.Data.Attack > wall)) return id;
             return 0;
         }
 
-        private bool PhantomBattle(Table t, bool lazuli)
+        private bool PhantomBattle(Table t, int partner, bool lady)
         {
             if (t.Original.Any(c => c.CanAttack && c.Attack > t.Wall) ||
                 DefaultCheckWhetherNumber41IsActive() ||
@@ -1782,11 +1788,10 @@ namespace WindBot.Game.AI.Decks
                     c.IsCode(CardId.FossilDyna, CardId.VanitysFiend, CardId.Kristya)) ||
                 Enemy.GetSpells().Concat(Bot.GetSpells()).Any(c => c.IsFaceup() && !c.IsDisabled() &&
                     c.IsCode(CardId.Necrovalley, CardId.VanitysEmptiness, _CardId.SkillDrain))) return false;
-            int fusion = PhantomBattleFusion(t.Wall);
-            return fusion == CardId.Rose || lazuli && fusion == CardId.Zirconia;
+            return PhantomBattleFusion(t.Wall, lady, partner != CardId.Nepyrim) != 0;
         }
 
-        private bool CanRecoverPhantom(bool lazuli)
+        private bool CanRecoverPhantom(int partner)
         {
             if (_stop || _lifetime.IsCancellationRequested || Duel.Player != 0 || Duel.MainPhase == null ||
                 Duel.CurrentChain.Count != 0 || AI.SelectingEffectYn ||
@@ -1797,11 +1802,14 @@ namespace WindBot.Game.AI.Decks
             Table t = ReadTable();
             bool board = EnemyBoard();
             if (!board && t.Search && t.Open(CardId.Phantom) && t.Deck.Any(Knight)) return true;
-            if (!CanRecyclePhantom(lazuli ? 1 : 2) || !t.Open(CardId.Phantom, 1) ||
+            if (!CanRecyclePhantom(partner == CardId.Nepyrim ? 2 : 1) || !t.Open(CardId.Phantom, 1) ||
                 !t.Redirect && Bot.HasInSpellZone(CardId.Necrovalley, true, true)) return false;
-            if (board) return PhantomBattle(t, lazuli);
-            return t.Extra.Contains(CardId.Rose) || t.Extra.Contains(CardId.Seraphinite) ||
-                lazuli && t.Extra.Contains(CardId.Zirconia);
+            // Crystal Rose reverts to a LIGHT Rock when it leaves the
+            // field. Nepyrim needs another Knight to act as Lady's Fairy.
+            bool lady = partner != CardId.Crystal || t.Grave.Concat(t.Removed).Any(id => Knight(id) && GemMonster(id));
+            if (board) return PhantomBattle(t, partner, lady);
+            return lady && t.Extra.Contains(CardId.Rose) || t.Extra.Contains(CardId.Seraphinite) ||
+                partner != CardId.Nepyrim && t.Extra.Contains(CardId.Zirconia);
         }
 
         private bool PhantomExtension()
@@ -1811,7 +1819,7 @@ namespace WindBot.Game.AI.Decks
                 Bot.GetMonsterCount() != 1 || (duplicate ? !EnemyBoard() : !Hand(CardId.Lazuli)) ||
                 _uses.Contains(CardId.Nepyrim * 16 + 1) || Card.CurrentCode != CardId.Nepyrim ||
                 Bot.Hand.Any(c => c.IsCode(CardId.Armadillo, CardId.Hollow, CardId.Quartz, CardId.Garnet)) ||
-                !CanRecoverPhantom(Hand(CardId.Lazuli))) return false;
+                !CanRecoverPhantom(Hand(CardId.Lazuli) ? CardId.Lazuli : CardId.Nepyrim)) return false;
             Table t = ReadTable();
             return t.Space > 0 && t.Active(CardId.Nepyrim) && t.Zone(true, false, CardId.Nepyrim) >= 0;
         }
@@ -1844,7 +1852,10 @@ namespace WindBot.Game.AI.Decks
             var nepyrim = bodies.FirstOrDefault(c => c.Id == CardId.Nepyrim);
             var partner = bodies.FirstOrDefault(c => c.Id == CardId.Lazuli) ??
                 bodies.FirstOrDefault(c => c != nepyrim && c.Id == CardId.Nepyrim);
-            if (nepyrim == null || partner == null || !CanRecoverPhantom(partner.Id == CardId.Lazuli)) return false;
+            if (partner == null && !DefaultCheckWhetherBotCanSearch())
+                partner = Bot.GetFaceupMonsters().FirstOrDefault(c => c.Id == CardId.Crystal &&
+                    (c == _copy || Knight(c.CurrentCode)));
+            if (nepyrim == null || partner == null || !CanRecoverPhantom(partner.Id)) return false;
             AI.SelectMaterials(new[] { partner, nepyrim });
             return true;
         }
