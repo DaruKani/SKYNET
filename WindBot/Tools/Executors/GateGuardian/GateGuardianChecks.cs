@@ -1046,6 +1046,118 @@ internal static class GateGuardianChecks
         Choose(Action.ToEndPhase, 0, "Do not pay half into lethal banish damage even without an alternative");
     }
 
+    private static void HandImperm(ClientCard target, params ClientCard[] offered)
+    {
+        ClientCard trap = Hand(Imperm);
+        MainPhaseAction choice = ai.OnSelectIdleCmd(duel.MainPhase);
+        Check(choice.Action == Action.Activate && choice.Index == duel.MainPhase.ActivableCards.IndexOf(trap),
+            "Use the empty-field hand activation before committing to a starter into " + target.Name);
+        Link(Move(trap, Zone.SpellZone));
+        Check(Pick(HintMsg.Disable, offered) == target, "Impermanence selects the offered " + target.Name);
+        duel.CurrentChainInfo.Last().Targets.Add(target);
+        if (target.Id == Qixing)
+        {
+            // Removing a Normal Trap activated from hand does not negate its effect.
+            Link(target, Qixing * 16 + 2);
+            duel.SolvingChainIndex = 2;
+            Move(trap, Zone.Removed);
+            bot.LifePoints -= 1200;
+            ai.OnChainSolved(2);
+        }
+        duel.SolvingChainIndex = 1;
+        Update(target, Query.Status, 1);
+        Resolve();
+        if (trap.Location == Zone.SpellZone) Move(trap, Zone.Grave);
+    }
+
+    private static void ProtectOpening(bool combined, bool reverse)
+    {
+        if (combined) Start(2, Sanga, Kazejin, Suijin, DarkGuardian, DoubleAttack, Imperm);
+        else Start(2, HeroLives, Tank, Wall, Called, Sanga, Imperm);
+        bot.LifePoints = 6800;
+        ClientCard chixiao = Opponent(Chixiao, Zone.MonsterZone);
+        ClientCard qixing = Opponent(Qixing, Zone.MonsterZone, 1);
+        Opponent(MoYe, Zone.Grave);
+        Menu();
+        if (reverse) Activate(Hand(Imperm));
+        if (combined) Special(Hand(DarkGuardian), Extra(Combined));
+        else
+        {
+            duel.MainPhase.SummonableCards.Add(Hand(Tank));
+            Activate(Hand(Wall));
+            Activate(Hand(HeroLives));
+            Activate(Hand(Called));
+        }
+        if (!reverse) Activate(Hand(Imperm));
+        HandImperm(qixing, reverse ? new[] { qixing, chixiao } : new[] { chixiao, qixing });
+        Menu();
+        if (combined)
+        {
+            Special(Hand(DarkGuardian), Extra(Combined));
+            Choose(Action.SpSummon, 1, "After Qixing is disabled, make Combined before recycling the same names");
+        }
+        else
+        {
+            duel.MainPhase.SummonableCards.Add(Hand(Tank));
+            Activate(Hand(Wall));
+            Activate(Hand(HeroLives));
+            Choose(Action.Activate, 1, "Reconsider A Hero Lives after the banish threat is disabled");
+        }
+    }
+
+    private static void HoldImperm(string state)
+    {
+        if (state == "monster") Start(2, HeroLives, Sanga, Suijin, Imperm);
+        else if (state == "no starter") Start(2, Imperm, Ash);
+        else Start(2, HeroLives, Wall, Imperm);
+        QixingHistory(state);
+        Opponent(MoYe, Zone.MonsterZone);
+        Menu();
+        Activate(Hand(Imperm));
+        if (state == "no starter")
+        {
+            Choose(Action.ToEndPhase, 0, "Pass an isolated hand trap with no offered starter");
+            return;
+        }
+        Activate(Hand(HeroLives));
+        if (state != "monster") Activate(Hand(Wall));
+        if (state == "lethal")
+        {
+            bot.LifePoints = 1200;
+            Choose(Action.ToEndPhase, 0, "Do not give Qixing lethal spell banish damage by leading with Impermanence");
+            return;
+        }
+        Choose(Action.Activate, 1, "Save Impermanence when Qixing is " + state);
+    }
+
+    private static void ChixiaoWindow(int starter, int spent)
+    {
+        Start(2, starter, Imperm);
+        ClientCard chixiao = Opponent(Chixiao, Zone.MonsterZone);
+        ClientCard other = Opponent(MoYe, Zone.MonsterZone, 1);
+        if (spent != -2) Opponent(MoYe, Zone.Grave);
+        if (spent >= 0)
+        {
+            Link(chixiao, Chixiao * 16 + spent);
+            if (spent == 1)
+            {
+                Move(Opponent(MoYe, Zone.Grave), Zone.Removed);
+                duel.CurrentChainInfo.Last().Targets.Add(other);
+                Update(other, Query.Status, 1);
+            }
+            Resolve();
+        }
+        Menu().SummonableCards.Add(Hand(starter));
+        Activate(Hand(Imperm));
+        if (spent == -1)
+        {
+            HandImperm(chixiao, other, chixiao);
+            Menu().SummonableCards.Add(Hand(starter));
+        }
+        Choose(Action.Summon, 0, "Normal summon " + Hand(starter).Name + (spent == -1
+            ? " after disabling Chixiao" : spent == -2 ? " with no public Chixiao cost" : " after Chixiao's shared limit was spent"));
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -1115,6 +1227,16 @@ internal static class GateGuardianChecks
             foreach (string state in new[] { "empty", "disabled", "lethal", "protected" })
                 GhoulBattle(state);
             QixingDamage();
+            foreach (string state in new[] { "disabled", "monster", "no starter", "lethal" })
+                HoldImperm(state);
+            foreach (bool reverse in new[] { false, true })
+            {
+                ProtectOpening(false, reverse);
+                ProtectOpening(true, reverse);
+            }
+            foreach (int starter in new[] { Tank, Prisma })
+                foreach (int spent in new[] { -2, 0, 1, -1 })
+                    ChixiaoWindow(starter, spent);
             Console.WriteLine("Passed {0} GateGuardian checks.", checks);
             return 0;
         }

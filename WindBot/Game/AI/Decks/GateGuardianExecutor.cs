@@ -50,6 +50,8 @@ namespace WindBot.Game.AI.Decks
             public const int Reborn = 83764718; // Monster Reborn
             public const int Qixing = 47710198; // Swordsoul Sinister Sovereign - Qixing Longyuan
             public const int Chengying = 96633955; // Swordsoul Supreme Sovereign - Chengying
+            public const int Chixiao = 69248256; // Swordsoul Grandmaster - Chixiao
+            public const int Necrovalley = 47355498; // Necrovalley
         }
 
         private static readonly int[] Pieces = { CardId.Kazejin, CardId.Suijin, CardId.Sanga };
@@ -63,6 +65,7 @@ namespace WindBot.Game.AI.Decks
         private bool _thunderSearchUsed;
         private bool _qixingMonsterUsed;
         private bool _qixingSpellUsed;
+        private bool _chixiaoUsed;
 
         public GateGuardianExecutor(GameAI ai, Duel duel) : base(ai, duel)
         {
@@ -70,7 +73,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.WindWater, GuardianEffect);
             AddExecutor(ExecutorType.Activate, CardId.Called, DefaultCalledByTheGrave);
             AddExecutor(ExecutorType.Activate, CardId.Ash, DefaultAshBlossomAndJoyousSpring);
-            AddExecutor(ExecutorType.Activate, CardId.Imperm, DefaultInfiniteImpermanence);
+            AddExecutor(ExecutorType.Activate, CardId.Imperm, Impermanence);
             AddExecutor(ExecutorType.Activate, CardId.WaterThunder, GuardianEffect);
             AddExecutor(ExecutorType.Activate, CardId.ThunderWind, GuardianEffect);
             AddExecutor(ExecutorType.Activate, CardId.Kazejin, Live);
@@ -162,10 +165,12 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnChainSolved(chainIndex);
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            if (link == null || link.ActivatePlayer != 1 || link.ActivateLocation != CardLocation.MonsterZone) return;
+            // Chixiao's search and negate share a single use.
+            if (link.IsActivateCode(CardId.Chixiao)) _chixiaoUsed = true;
             // The two banishes have separate limits. Each is spent even if
             // negated or Qixing left the field. The draw spends neither.
-            if (link != null && link.ActivatePlayer == 1 && link.ActivateLocation == CardLocation.MonsterZone
-                && link.IsActivateCode(CardId.Qixing))
+            if (link.IsActivateCode(CardId.Qixing))
             {
                 if (link.ActivateDescription == Util.GetStringId(CardId.Qixing, 1)) _qixingMonsterUsed = true;
                 if (link.ActivateDescription == Util.GetStringId(CardId.Qixing, 2)) _qixingSpellUsed = true;
@@ -179,6 +184,7 @@ namespace WindBot.Game.AI.Decks
             _thunderSearchUsed = false;
             _qixingMonsterUsed = false;
             _qixingSpellUsed = false;
+            _chixiaoUsed = false;
             base.OnNewTurn();
         }
 
@@ -314,18 +320,55 @@ namespace WindBot.Game.AI.Decks
             return starts;
         }
 
-        private bool QixingActive()
+        private bool CanBanish()
         {
             return !resolvedEffectIdList.Contains(_CardId.ArtifactLancea)
                 && !Enemy.HasInSpellZone(_CardId.ImperialIronWall, true, true)
-                && !Bot.HasInSpellZone(_CardId.ImperialIronWall, true, true)
-                && Enemy.GetFaceupMonsters().Any(c => c.IsCode(CardId.Qixing) && !DefaultCheckWhetherCardIsNegated(c));
+                && !Bot.HasInSpellZone(_CardId.ImperialIronWall, true, true);
+        }
+
+        private bool QixingActive()
+        {
+            return CanBanish() && Enemy.GetFaceupMonsters().Any(c => c.IsCode(CardId.Qixing)
+                && !DefaultCheckWhetherCardIsNegated(c));
         }
 
         private int QixingDamage(bool specialSummon)
         {
             if (!QixingActive()) return 0;
             return (_qixingSpellUsed ? 0 : 1200) + (specialSummon && !_qixingMonsterUsed ? 1200 : 0);
+        }
+
+        private bool NormalStarterOffered()
+        {
+            return Duel.MainPhase.SummonableCards.Any(c => c.Controller == 0 && c.IsCode(CardId.Prisma, CardId.Tank));
+        }
+
+        private bool Impermanence()
+        {
+            // A summon or Wall closes the hand window. Only preempt a live
+            // threat to an offered play, leaving chain responses unchanged.
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || Duel.MainPhase == null
+                || Duel.CurrentChain.Count != 0 || CurrentTiming != -1 || AI.SelectingEffectYn
+                || Card.Location != CardLocation.Hand || !Duel.MainPhase.ActivableCards.Contains(Card)
+                || !Bot.IsFieldEmpty()) return DefaultInfiniteImpermanence();
+            if (!CanBanish() || AI.HaveSelectedCards() || Bot.LifePoints <= QixingDamage(false)) return false;
+            var targets = Enemy.GetFaceupMonsters().Where(c => !DefaultCheckWhetherCardIsNegated(c)
+                && !c.IsShouldNotBeTarget() && !c.IsShouldNotBeSpellTrapTarget());
+            bool special = Duel.MainPhase.SpecialSummonableCards.Any(c => c.Controller == 0 && c.IsCode(Guardians))
+                || Duel.MainPhase.ActivableCards.Any(c => c.Controller == 0
+                    && (c.IsCode(CardId.Deployment, CardId.DarkElement) || c.IsCode(CardId.HeroLives) && HeroHasFollowUp())
+                    && !DefaultSpellWillBeNegated(c));
+            ClientCard target = null;
+            if (!_qixingMonsterUsed && special || !_qixingSpellUsed && WallOffered())
+                target = targets.FirstOrDefault(c => c.IsCode(CardId.Qixing));
+            if (target == null && !_chixiaoUsed && NormalStarterOffered()
+                && !Enemy.HasInSpellZone(CardId.Necrovalley, true, true)
+                && Enemy.Graveyard.Any(c => c.HasSetcode(0x16b) || c.IsMonster() && c.HasRace(CardRace.Wyrm)))
+                target = targets.FirstOrDefault(c => c.IsCode(CardId.Chixiao));
+            if (target == null) return false;
+            AI.SelectCard(target);
+            return true;
         }
 
         private bool DeploymentBeforeHero()
@@ -344,16 +387,19 @@ namespace WindBot.Game.AI.Decks
 
         private bool HeroLives()
         {
+            // A special summoned Prisma can be banished before it can pay
+            // its ignition cost. A normal summon avoids that trigger.
+            if ((Bot.LifePoints + 1) / 2 <= QixingDamage(true)) return false;
+            if (!_qixingMonsterUsed && QixingActive() && NormalStarterOffered()) return false;
+            return HeroHasFollowUp();
+        }
+
+        private bool HeroHasFollowUp()
+        {
             if (Bot.GetFaceupMonsters().Any() || !Bot.HasInDeck(CardId.Prisma) || !Bot.HasInDeck(Pieces))
                 return false;
             if (DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck)) return false;
             if (_heroAttempts > 0 && (_heroAttempts >= 2 || !CanFinish())) return false;
-            // A special summoned Prisma can be banished before it can pay
-            // its ignition cost. A normal summon avoids that trigger.
-            if ((Bot.LifePoints + 1) / 2 <= QixingDamage(true)) return false;
-            if (!_qixingMonsterUsed && QixingActive()
-                && Duel.MainPhase.SummonableCards.Any(c => c.Controller == 0 && c.IsCode(CardId.Prisma, CardId.Tank)))
-                return false;
             Materials state = Observe();
             // Prisma alone supplies only one distinct name. Hold the LP payment
             // for a pair, the last missing name, or a live Riryoku conversion.
