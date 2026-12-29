@@ -75,7 +75,11 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Repos, CardId.Sengenjin, DefaultMonsterRepos);
             AddExecutor(ExecutorType.Activate, CardId.Blaze, ActivateSetBlaze);
             AddExecutor(ExecutorType.Activate, CardId.Blaze, ActivateBlaze);
-            AddExecutor(ExecutorType.SpellSet, SetBlazeFuel);
+            // A Set Called by cannot answer Veiler this turn. Prefer Fires
+            // for its later GY effect, then any other actual legal Set offer.
+            AddExecutor(ExecutorType.SpellSet, CardId.Fires, SetBlazeFuel);
+            AddExecutor(ExecutorType.SpellSet, () => !Card.IsCode(CardId.CalledBy) && SetBlazeFuel());
+            AddExecutor(ExecutorType.SpellSet, CardId.CalledBy, SetBlazeFuel);
             AddExecutor(ExecutorType.GoToBattlePhase, ReadyToBattle);
             AddExecutor(ExecutorType.SpellSet, CardId.Fires, SetDefense);
             AddExecutor(ExecutorType.SpellSet, CardId.Imperm, SetDefense);

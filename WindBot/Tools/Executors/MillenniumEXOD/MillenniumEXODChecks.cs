@@ -1246,6 +1246,51 @@ internal static class MillenniumEXODChecks
             "Use the unmarked friendly copy rather than the opposing fusion");
     }
 
+    // After using Called by on Maxx "C", another copy can still answer
+    // Veiler. A Quick-Play Spell set as fuel is unavailable that turn.
+    private static void KeepCalledBy(int expected, bool reverse, params int[] offered)
+    {
+        const int calledBy = 24224830, veilerId = 97268402;
+        StartWithGrave(2, new[] { calledBy, calledBy }, Blaze, Fires, Imperm, calledBy, Temple, Ankh);
+        bot.LifePoints = 6000;
+        var body = Move(bot.ExtraDeck[0], CardLocation.MonsterZone);
+        var blaze = Move(InHand(Blaze), CardLocation.SpellZone);
+        Link(blaze);
+        duel.SolvingChainIndex = 1;
+        ai.OnSelectCard(new[] { body }, 1, 1, HintMsg.Faceup, false);
+        Move(blaze, CardLocation.Grave);
+        EndChain();
+
+        var menu = duel.MainPhase = new MainPhase { CanBattlePhase = true, CanEndPhase = true };
+        var options = offered.Select(InHand).ToArray();
+        if (reverse) Array.Reverse(options);
+        foreach (var card in options)
+        {
+            card.ActionIndex[(int)Command.SetSpell] = menu.SpellSetableCards.Count;
+            menu.SpellSetableCards.Add(card);
+        }
+        var choice = ai.OnSelectIdleCmd(menu);
+        Check(choice.Action == Command.SetSpell && options[choice.Index].Id == expected,
+            "Set offered fuel in preference order Fires, Imperm, Called by, expected=" + expected + ", reverse=" + reverse);
+        Move(options[choice.Index], CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+        Check(GrantedBlaze(body).Action == Command.Activate && !ai.HaveSelectedCards(),
+            "Use the granted ignition with the selected fuel");
+        if (expected == calledBy) return;
+
+        Link(body, Desc(Blaze, 1));
+        bot.LifePoints /= 2;
+        var other = Make(Ash, CardLocation.Grave, 0, 1);
+        var veiler = Make(veilerId, CardLocation.Grave, 1, 1);
+        Link(veiler, Desc(veilerId, 0));
+        Target(body);
+        var reply = InHand(calledBy);
+        Check(ai.OnSelectChain(new[] { reply }, new[] { 0 }, new[] { false }) == 0,
+            "Keep the hand Quick-Play live when Veiler targets Incarnate");
+        Move(reply, CardLocation.SpellZone, 1);
+        Check(ai.OnSelectCard(new[] { other, veiler }, 1, 1, HintMsg.Remove, false).Single() == veiler &&
+            !ai.HaveSelectedCards(), "Target the public Veiler used as cost ahead of unrelated graveyard monsters");
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -1359,6 +1404,13 @@ internal static class MillenniumEXODChecks
         ConcurrentBlazes(true, true);
         MirrorBlaze(false);
         MirrorBlaze(true);
+        foreach (bool reverse in new[] { false, true })
+        {
+            KeepCalledBy(Fires, reverse, 24224830, Imperm, Fires);
+            KeepCalledBy(Imperm, reverse, 24224830, Imperm);
+            KeepCalledBy(24224830, reverse, Temple, Ankh, 24224830);
+        }
+        KeepCalledBy(24224830, false, 24224830);
         Console.WriteLine("Passed {0} MillenniumEXOD checks.", passed);
         return 0;
     }
