@@ -144,6 +144,10 @@ namespace WindBot.Game.AI.Decks
             // A card drawn mid-chain can miss its optional draw trigger.
             AddExecutor(ExecutorType.Activate, CardId.Lapi, () => OpenChain && OnField() && Effect(1) && HasJackpot && LapiEffect());
             AddExecutor(ExecutorType.Activate, CardId.Carol, () => OpenChain && OnField() && Effect(2) && HasJackpot && CarolEffect());
+            // Reserve the targeted return before deciding how many other
+            // cards are worth detaching for, including none at all.
+            AddExecutor(ExecutorType.Activate, CardId.Sharna, () => OnField() && Effect(1) && HasJackpot && ReturnOrDraw());
+            AddExecutor(ExecutorType.Activate, CardId.Kulshe, () => OnField() && Effect(1) && HasJackpot && ReturnOrDraw());
             AddExecutor(ExecutorType.Activate, CardId.Jackpot, JackpotEffect);
             AddExecutor(ExecutorType.Activate, CardId.WhitePhantomBeast, WhitePhantomBeastEffect);
             AddExecutor(ExecutorType.Activate, CardId.AshBlossom, AshEffect);
@@ -2029,14 +2033,19 @@ namespace WindBot.Game.AI.Decks
             return _lightXyzOnly || LevelSevens().Count < 2 || !Bot.HasInExtra(CardId.AriseHeart);
         }
 
+        private bool HasReturnTarget()
+        {
+            return (Card.IsCode(CardId.Sharna) ? Enemy.GetMonsters() : Enemy.GetSpells()).Any(CanReturnByTarget);
+        }
+
         private bool ReturnOrDraw()
         {
             if (!Ready())
                 return false;
+            if (OnField())
+                return HasReturnTarget();
             bool sharna = Card.IsCode(CardId.Sharna);
             bool target = sharna ? Enemy.GetMonsterCount() > 0 : Enemy.GetSpellCount() > 0;
-            if (OnField())
-                return target;
             if (Card.Location != CardLocation.Hand)
                 return false;
             if (Effect(0) || (ActivateDescription == -1 && AI.SelectingEffectYn))

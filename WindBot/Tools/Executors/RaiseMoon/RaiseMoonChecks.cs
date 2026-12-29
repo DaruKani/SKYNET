@@ -1005,6 +1005,58 @@ internal static class RaiseMoonChecks
         }
     }
 
+    private static void ReserveJackpotReturn()
+    {
+        const int warwolf = 69247929;
+        foreach (int id in new[] { Sharna, Kulshe })
+        foreach (bool reverse in new[] { false, true })
+        foreach (string state in new[] { "only target", "second target", "disabled" })
+        {
+            Start();
+            NextTurn();
+            var jackpot = Monster(Jackpot, 0);
+            jackpot.RawOverlays.AddRange(new[] { Sharna, Carol });
+            var body = Monster(id, 1);
+            var target = id == Sharna ? Monster(warwolf, 0, 1) :
+                (enemy.SpellZone[0] = Card(City, CardLocation.SpellZone, 1));
+            var other = state == "second target" ? Monster(Lapi, 1, 1) : null;
+            if (state == "disabled")
+                Disable(body);
+            string label = body.Name + " " + state + " reverse=" + reverse;
+            Check("Reserve a live return before JACKPOT " + label,
+                FirstTrigger(body, 1, jackpot, reverse) == (state == "disabled" ? jackpot : body));
+            if (state == "disabled")
+                continue;
+            Link(body, 1);
+            var targets = id == Sharna && other != null ? new[] { other, target } : new[] { target };
+            var selected = Pick(HintMsg.ToDeck, targets);
+            Check("Target the Warwolf or City " + label, selected == target);
+            duel.CurrentChainInfo[0].Targets.Add(selected);
+            int next = ai.OnSelectChain(new[] { jackpot }, new[] { Desc(Jackpot, 1) }, new[] { false }, 0);
+            if (other == null)
+            {
+                Check("Save both JACKPOT materials " + label, next == -1 && jackpot.OverlayCount == 2);
+                Finish(true);
+                // The failed return no longer reserves a target on a new hand summon.
+                Link(Card(Cielo, CardLocation.Hand), 0);
+                Monster(Cielo, 2);
+                Finish();
+                Check("Release the target after negation " + label,
+                    ai.OnSelectChain(new[] { jackpot }, new[] { Desc(Jackpot, 1) }, new[] { false }, 0) == 0);
+                continue;
+            }
+            Check("Use JACKPOT for a different card " + label, next == 0);
+            Link(jackpot, 1);
+            var costs = jackpot.RawOverlays.Select(c => Card(c, CardLocation.Overlay)).ToArray();
+            var paid = ai.OnSelectCard(costs, 1, 2, HintMsg.RemoveXyz, false);
+            Check("Pay for just one unreserved card " + label, paid.Count == 1 && costs.Contains(paid[0]));
+            jackpot.RawOverlays.Remove(paid[0].Id);
+            duel.SolvingChainIndex = 2;
+            Check("Leave the targeted card for its lower link " + label, Pick(HintMsg.ToDeck, target, other) == other);
+            Finish();
+        }
+    }
+
     private static void PlannerDecisions()
     {
         CompareBosses(0, Bets);
@@ -1386,6 +1438,10 @@ internal static class RaiseMoonChecks
             int reply = ai.OnSelectChain(new[] { jackpot }, new[] { Desc(Jackpot, 1) }, new[] { false });
             Check("Respect the King's Resonance protection window " + state,
                 reply == (state == "resolved" ? -1 : 0));
+            // Sharna can target a protected RDA, but cannot return it.
+            var blade = Monster(Sharna, 0);
+            Check("Sharna and JACKPOT both respect King's Resonance " + state,
+                FirstTrigger(blade, 1, jackpot, false) == (state == "resolved" ? null : blade));
         }
     }
 
@@ -2220,6 +2276,7 @@ internal static class RaiseMoonChecks
         PlannerDecisions();
         DisPaterResponses();
         DrawBeforeJackpot();
+        ReserveJackpotReturn();
         PlannerIsolation();
         DelayedChoices();
         BeastBattleForecast();
