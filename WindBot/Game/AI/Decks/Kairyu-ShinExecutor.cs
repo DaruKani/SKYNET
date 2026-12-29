@@ -1405,9 +1405,20 @@ namespace WindBot.Game.AI.Decks
             if (index + 1 == Duel.CurrentChainInfo.Count)
                 return true;
             ChainInfo reply = Duel.CurrentChainInfo[index + 1];
-            return reply.ActivatePlayer != 0 || !reply.IsActivateCode(CardId.Jellyfish)
+            if (reply.ActivatePlayer != 0 || !reply.IsActivateCode(CardId.Jellyfish)
                 || reply.ActivateDescription != Util.GetStringId(CardId.Jellyfish, 1)
-                || Duel.NegatedChainIndexList.Contains(index + 2);
+                || Duel.NegatedChainIndexList.Contains(index + 2))
+                return true;
+            // Called by the Grave negates Jellyfish by name even if the field copy leaves.
+            for (int i = index + 2; i < Duel.CurrentChainInfo.Count; ++i)
+            {
+                ChainInfo link = Duel.CurrentChainInfo[i];
+                if (link.ActivatePlayer == 1 && link.IsActivateCode(CardId.CalledByTheGrave)
+                    && !Duel.NegatedChainIndexList.Contains(i + 1) && link.Targets.Any(c =>
+                        c.Controller == 0 && c.Location == CardLocation.Grave && c.IsCode(CardId.Jellyfish)))
+                    return true;
+            }
+            return false;
         }
 
         private bool UseStealthAttack()

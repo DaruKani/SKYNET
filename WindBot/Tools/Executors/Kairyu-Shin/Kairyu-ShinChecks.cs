@@ -1813,26 +1813,45 @@ internal sealed class KairyuShinChecks
         }
     }
 
-    private void ProtectNibiruNegate()
+    private void ProtectNibiruNegate(int answer = Imperm, int graveTarget = Jelly, bool negated = false)
     {
+        const int called = 24224830, crow = 24508238;
         var trap = Place(Stealth, CardLocation.SpellZone, 1);
         var reef = Place(Reef, CardLocation.SpellZone, 2);
         reef.Position = (int)CardPosition.FaceDownDefence;
         Place(SeaII, CardLocation.SpellZone, 3);
         FifthSummon(true, Dragon);
         var jelly = Bot.MonsterZone[1];
+        var target = answer == Imperm ? jelly : Place(graveTarget, CardLocation.Grave);
+        if (graveTarget != Jelly) Place(Jelly, CardLocation.Grave);
         Chain(Card(27204311, CardLocation.Hand, 1), 27204311 * 16);
         Chain(jelly, Jelly * 16 + 1);
-        var imperm = Card(Imperm, CardLocation.SpellZone, 1);
-        _duel.Fields[1].SpellZone[0] = imperm;
-        Chain(imperm);
-        _duel.CurrentChainInfo[2].Targets.Add(jelly);
-        _duel.ChainTargets.Add(jelly);
-        Check(_ai.OnSelectChain(new[] { reef, trap }, new[] { 0, Stealth * 16 + 1 }, new[] { false, false }, 0) == 1,
-            "chain Stealth to Imperm targeting the pending Jellyfish negate");
+        var reply = Card(answer, answer == crow ? CardLocation.Hand : CardLocation.SpellZone, 1);
+        if (answer != crow) _duel.Fields[1].SpellZone[0] = reply;
+        Chain(reply);
+        if (answer == crow)
+        {
+            reply.Location = CardLocation.Grave;
+            _duel.Fields[1].Graveyard.Add(reply);
+        }
+        _duel.CurrentChainInfo[2].Targets.Add(target);
+        _duel.ChainTargets.Add(target);
+        // A negated link is a snapshot control, not an offer during resolution.
+        if (negated) _duel.NegatedChainIndexList.Add(3);
+        int choice = _ai.OnSelectChain(new[] { reef, trap }, new[] { 0, Stealth * 16 + 1 }, new[] { false, false }, 0);
+        if (negated || answer == crow || graveTarget != Jelly)
+        {
+            Check(choice == -1 && !_ai.HaveSelectedCards(), "keep the Jellyfish negate through " + reply.Name
+                + " targeting " + target.Name + ", negated " + negated);
+            return;
+        }
+        Check(choice == 1, "chain Stealth to " + reply.Name + " threatening the pending Jellyfish negate");
         Chain(trap, Stealth * 16 + 1);
-        Check(Pick(HintMsg.Remove, Bot.MonsterZone[2], Bot.MonsterZone[3], jelly, Bot.MonsterZone[4]) == jelly,
-            "banish the targeted Jellyfish so its negate can stop Nibiru");
+        var dragon = Bot.MonsterZone[2];
+        var saved = Pick(HintMsg.Remove, Bot.MonsterZone[3], jelly, Bot.MonsterZone[4], dragon);
+        Check(saved == (answer == called ? dragon : jelly), answer == called
+            ? "save Kairyu-Shin when Called by the Grave will negate Jellyfish by name"
+            : "banish the targeted Jellyfish so its negate can stop Nibiru");
     }
 
     private void RepeatedAttack(int attackerId, int life, bool protect, bool current = false, bool disabled = false,
@@ -2141,6 +2160,10 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().NibiruResponse(false, true);
         new KairyuShinChecks().NibiruResponse(false, true, Whale);
         new KairyuShinChecks().ProtectNibiruNegate();
+        new KairyuShinChecks().ProtectNibiruNegate(24224830, Ash);
+        new KairyuShinChecks().ProtectNibiruNegate(24224830, Jelly, negated: true);
+        new KairyuShinChecks().ProtectNibiruNegate(24508238);
+        new KairyuShinChecks().ProtectNibiruNegate(24224830);
         new KairyuShinChecks().DelayReefForNibiru(false);
         new KairyuShinChecks().DelayReefForNibiru(true);
         new KairyuShinChecks().DelayReefForNibiru(true, imperm: true);
