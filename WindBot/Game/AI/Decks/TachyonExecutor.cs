@@ -812,8 +812,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Regained, RegainedEffect);
 
             AddExecutor(ExecutorType.Activate, CardId.Infinity, () => Planned(InfinityEffect()));
-            AddExecutor(ExecutorType.Activate, CardId.Dragluxion, () => (Effect(0) || UnlabelledTrigger())
-                && Card.Location == CardLocation.MonsterZone && Ready() && DefaultCheckWhetherBotCanSearch());
+            AddExecutor(ExecutorType.Activate, CardId.Dragluxion, DragluxionSearch);
             // Linkuriboh can stop the only attack allowed by 97. Use an offered
             // route to 107 first so it can negate at the start of battle.
             AddExecutor(ExecutorType.SpSummon, CardId.Dragluxion, () => NeedBattleNegate() && SummonDragluxion());
@@ -955,11 +954,16 @@ namespace WindBot.Game.AI.Decks
             return ActivateDescription == Util.GetStringId(Card.Id, index);
         }
 
-        // The core can send 221 for a single optional trigger. GameBehavior
-        // normalizes that prompt to -1. Ignition and response menus stay distinct.
+        // GameBehavior maps a generic trigger (221) to -1 in yes/no prompts
+        // and 0 in chain menus. An idle zero is not a trigger.
         private bool UnlabelledTrigger()
         {
             return AI.SelectingEffectYn && ActivateDescription == -1;
+        }
+
+        private bool TimedTrigger()
+        {
+            return ActivateDescription == 0 && CurrentTiming != -1;
         }
 
         private bool TachyonReady()
@@ -1163,8 +1167,7 @@ namespace WindBot.Game.AI.Decks
             {
                 // Its only field trigger merges qualifying summons across the
                 // chain. The last summon alone cannot identify that event.
-                bool timedTrigger = ActivateDescription == 0 && CurrentTiming != -1;
-                return Card.IsFaceup() && (Effect(1) || UnlabelledTrigger() || timedTrigger)
+                return Card.IsFaceup() && (Effect(1) || UnlabelledTrigger() || TimedTrigger())
                     && Bot.GetFaceupMonsters().Any(c => c.IsCode(BaldrakeTributes) && LightOrDark(c));
             }
             if (Card.IsCode(CardId.Druiswurm) && Card.Location == CardLocation.Grave)
@@ -1243,9 +1246,8 @@ namespace WindBot.Game.AI.Decks
             // A generic trigger (221) becomes -1 in a yes/no prompt or 0 in
             // a timed chain menu. Without Droll it could also be a draw.
             bool canDraw = DefaultCheckWhetherBotCanDraw();
-            bool timedTrigger = ActivateDescription == 0 && CurrentTiming != -1;
             bool genericRevival = Card.Location == CardLocation.SpellZone && Card.IsFaceup()
-                && (timedTrigger && (!canDraw || Bot.Deck.Count > 1) || UnlabelledTrigger() && !canDraw)
+                && (TimedTrigger() && (!canDraw || Bot.Deck.Count > 1) || UnlabelledTrigger() && !canDraw)
                 && (opposingSummonChain || SawOpposingSummon());
             if (Effect(1) || genericRevival)
                 return Bot.MonsterZone.Take(5).Any(c => c == null) && Bot.Graveyard.Any(c => Minor(c.Id));
@@ -1255,6 +1257,16 @@ namespace WindBot.Game.AI.Decks
         private bool RankEightPair()
         {
             return Pair(8, CardId.Spiral, CardId.Infinity, CardId.Primal, CardId.Lubellion, CardId.Magnamhut, CardId.Druiswurm);
+        }
+
+        private bool DragluxionSearch()
+        {
+            // Only the Extra Deck summon search can trigger in a chain menu.
+            // The two-material overlay is an ignition effect.
+            bool timedSearch = TimedTrigger() && !dragSearch && Card.IsFaceup()
+                && (Card.LastLocation == 0 || Card.LastLocation == CardLocation.Extra);
+            return Card.Location == CardLocation.MonsterZone && (Effect(0) || UnlabelledTrigger() || timedSearch)
+                && Ready() && DefaultCheckWhetherBotCanSearch();
         }
 
         private bool SummonDragluxion()

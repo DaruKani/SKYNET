@@ -1146,7 +1146,7 @@ internal static class TachyonChecks
                 : "Keep the sole Tachyon Xyz when Baldrake has no spare tribute");
     }
 
-    private static void NextSpiralXyz(ClientCard spiral, ClientCard mag, int boss)
+    private static void NextSpiralXyz(ClientCard spiral, ClientCard mag, int boss, bool timedSearch = false)
     {
         duel.Turn++;
         duel.Player = 0;
@@ -1190,10 +1190,16 @@ internal static class TachyonChecks
         }
         Summoned(rank, 1);
         if (boss != Dragluxion) return;
-        Check(ai.OnSelectEffectYn(rank, Dragluxion * 16),
-            "The restored Dragluxion can search after Droll expires");
-        Link(rank, Dragluxion * 16, true);
-        Check(Pick(HintMsg.AddToHand, CardLocation.Deck, Counter, Primal) == Primal,
+        rank.LastLocation = CardLocation.Extra;
+        bool search = timedSearch
+            ? ai.OnSelectChain(new[] { rank }, new[] { 0 }, new[] { false }, 0) == 0
+            : ai.OnSelectEffectYn(rank, Dragluxion * 16);
+        Check(search && !ai.HaveSelectedCards(), timedSearch
+            ? "The restored Dragluxion accepts the timed 221 search after Droll expires"
+            : "The restored Dragluxion accepts the explicit search after Droll expires");
+        Link(rank, timedSearch ? 0 : Dragluxion * 16, true);
+        var choices = timedSearch ? new[] { Counter, Primal } : new[] { Primal, Counter };
+        Check(Pick(HintMsg.AddToHand, CardLocation.Deck, choices) == Primal,
             "Find Primal to continue the recovered Xyz line");
         bot.Hand.Add(Make(Primal, CardLocation.Hand));
         EndLink();
@@ -1324,7 +1330,46 @@ internal static class TachyonChecks
         if (chosen != drag) return;
         Move(drag, CardLocation.Extra, bot.ExtraDeck.Count);
         drag.Position = (int)CardPosition.FaceDownDefence;
-        NextSpiralXyz(spiral, mag, Dragluxion);
+        NextSpiralXyz(spiral, mag, Dragluxion, timedSearch: reverse);
+    }
+
+    private static void DragluxionPromptControls(bool negated)
+    {
+        Start(3, Infinity, Spiral);
+        ResolveDroll(negated);
+        var rank = bot.ExtraDeck.First(c => c.Id == Dragluxion);
+        rank.RawOverlays.AddRange(bot.Hand.Select(c => c.RawId));
+        bot.Hand.Clear();
+        Summoned(rank, 0);
+        rank.LastLocation = CardLocation.Extra;
+        var cards = new[] { rank };
+        var generic = new[] { 0 };
+        var optional = new[] { false };
+        Check(ai.OnSelectChain(cards, generic, optional) == -1 && !ai.HaveSelectedCards(),
+            "An untimed zero cannot start a Dragluxion search or overlay");
+        Check(ai.OnSelectChain(cards, generic, optional, 0) == (negated ? 0 : -1)
+            && ai.OnSelectEffectYn(rank, -1) == negated && rank.OverlayCount == 2, negated
+            ? "A negated Droll allows either generic search prompt without a detach"
+            : "Resolved Droll blocks both generic search prompts without a detach");
+        Set(rank, "Disabled", 1);
+        Check(ai.OnSelectChain(cards, generic, optional, 0) == -1,
+            "A disabled Dragluxion declines the timed trigger");
+        Set(rank, "Disabled", 0);
+        if (negated)
+        {
+            rank.LastLocation = CardLocation.Grave;
+            Check(ai.OnSelectChain(cards, generic, optional, 0) == -1,
+                "A graveyard revival cannot trigger the Extra Deck search");
+            rank.LastLocation = CardLocation.Extra;
+            Link(rank, 0, true);
+            EndLink(true);
+            Check(ai.OnSelectChain(cards, generic, optional, 0) == -1,
+                "Negating the search does not restore its use this turn");
+        }
+        var menu = Menu();
+        Activate(menu, rank, Dragluxion * 16 + 1);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate && !ai.HaveSelectedCards(),
+            "The separate two-material ignition stays available after the search window");
     }
 
     private static void MagnamhutAfterDroll()
@@ -2281,6 +2326,8 @@ internal static class TachyonChecks
         DragluxionOrSpiral(SpiralBoard.TachyonReady);
         DragluxionOrSpiral(SpiralBoard.LoneDragon);
         DragluxionOrSpiral(SpiralBoard.Full);
+        DragluxionPromptControls(false);
+        DragluxionPromptControls(true);
         SeyfertFollowUp(6, 2, false);
         SeyfertFollowUp(6, 1, false);
         SeyfertFollowUp(6, 2, true);
