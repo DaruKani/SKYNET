@@ -98,6 +98,9 @@ namespace WindBot.Game.AI.Decks
             public const int Destrudo = 5560911; // Destrudo the Lost Dragon's Frisson
             public const int Lamia = 19580308; // D/D Lamia
             public const int RaidersWing = 52159691; // Raider's Wing
+            public const int StoneAncients = 71039903; // The White Stone of Ancients
+            public const int StoneLegend = 79814787; // The White Stone of Legend
+            public const int Sangan = 26202165; // Sangan
         }
 
         private static readonly int[] Starters = { CardId.Razen, CardId.Mad, CardId.Pantera };
@@ -967,6 +970,31 @@ namespace WindBot.Game.AI.Decks
                 && !Bot.HasInSpellZone(_CardId.ImperialIronWall, true, true);
         }
 
+        private bool NegateGraveSource(ChainInfo link, bool fromGrave)
+        {
+            // Called by the Grave can negate the monster by original name
+            // even when moving the source alone would not stop the effect.
+            if (link.RelatedCard.OriginalCodeRule != link.ActivateOriginalCodeRule
+                || DefaultCheckWhetherCardIdIsNegated(link.ActivateId)) return false;
+            if (fromGrave)
+            {
+                if (link.IsActivateCode(CardId.StoneAncients))
+                    return link.ActivateDescription == Util.GetStringId(link.ActivateId, 1);
+                return link.IsActivateCode(CardId.StoneLegend, CardId.Sangan)
+                    && link.ActivateDescription == Util.GetStringId(link.ActivateId, 0);
+            }
+
+            // A discarded Crow is worth negating when it would remove our
+            // Continue target or a fighter Rock is about to recover.
+            if (!link.IsActivateCode(CardId.Crow) || !(Duel.LastChainLocation == CardLocation.Hand
+                || Duel.LastChainLocation == 0 && link.ActivateLocation == CardLocation.Hand)) return false;
+            return link.Targets.Any(c => c.Controller == 0 && c.Location == CardLocation.Grave
+                && Bot.Graveyard.Contains(c) && Duel.CurrentChainInfo.Any(own => own.ActivatePlayer == 0
+                    && (own.IsActivateCode(CardId.Continue) && own.Targets.Contains(c) && ContinueDefender(c)
+                        || own.IsActivateCode(CardId.Rock) && Fighters.Contains(c.Id)
+                            && own.ActivateDescription == Util.GetStringId(CardId.Rock, 1))));
+        }
+
         private bool BanishGraveThreat()
         {
             if (!Respond() || !Ready()) return false;
@@ -981,10 +1009,11 @@ namespace WindBot.Game.AI.Decks
             // stop that hand effect. Keep Crow as a DARK reveal in either case.
             ClientCard target = link.Targets.FirstOrDefault(c => c.Controller == 1
                 && c.Location == CardLocation.Grave && (!called || c.IsMonster()) && Enemy.Graveyard.Contains(c));
-            if (target == null && link.ActivateLocation == CardLocation.Grave && NeedsGraveSource(link)
-                && (Duel.LastChainLocation == 0 || Duel.LastChainLocation == CardLocation.Grave)
-                && link.RelatedCard.Controller == 1 && link.RelatedCard.Location == CardLocation.Grave
-                && link.RelatedCard.IsMonster() && Enemy.Graveyard.Contains(link.RelatedCard))
+            bool fromGrave = link.ActivateLocation == CardLocation.Grave
+                && (Duel.LastChainLocation == 0 || Duel.LastChainLocation == CardLocation.Grave);
+            if (target == null && link.RelatedCard.Controller == 1 && link.RelatedCard.Location == CardLocation.Grave
+                && link.RelatedCard.IsMonster() && Enemy.Graveyard.Contains(link.RelatedCard)
+                && (fromGrave && NeedsGraveSource(link) || called && NegateGraveSource(link, fromGrave)))
                 target = link.RelatedCard;
             if (target == null) return false;
             AI.SelectCard(target);
@@ -1408,13 +1437,19 @@ namespace WindBot.Game.AI.Decks
                     >= Bot.LifePoints - cost;
         }
 
+        private static bool ContinueDefender(ClientCard card)
+        {
+            // A properly summoned Rocks can return in DEF, but cannot
+            // supply a hand reveal through Rock of the Vanquisher.
+            return (Fighters.Contains(card.Id) || card.Id == CardId.Rocks) && card.IsCanRevive();
+        }
+
         private bool ContinueEffect()
         {
             if (Bot.LifePoints <= 500 || !SpellEnabled(Card) || Respond() || ValleyActive()) return false;
             // Under a summon lock the hand-only option can still be offered.
             // Do not pay into lethal damage if nothing can actually defend.
-            if (NeedsBlocker(500) && (SummonLocked() || !Bot.Graveyard.Any(c =>
-                (Fighters.Contains(c.Id) || c.Id == CardId.Rocks) && c.IsCanRevive()))) return false;
+            if (NeedsBlocker(500) && (SummonLocked() || !Bot.Graveyard.Any(ContinueDefender))) return false;
             if (Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0
                 && link.IsActivateCode(CardId.Rock) && link.ActivateDescription == Util.GetStringId(CardId.Rock, 1)))
                 return false;

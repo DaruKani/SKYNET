@@ -287,6 +287,70 @@ internal static class VanquishSoulChecks
             "Banish the correct copy from the opponent's graveyard");
     }
 
+    private static void CheckCalledTarget(Fixture f, ClientCard spell, ClientCard source, ClientCard decoy,
+        bool reverse, bool negate)
+    {
+        ClientCard crow = f.InHand(Id.Crow);
+        var offers = reverse ? new[] { spell, crow } : new[] { crow, spell };
+        int pick = f.AI.OnSelectChain(offers, offers.Select(c => c.Id * 16).ToArray(), new bool[2]);
+        if (!negate)
+        {
+            Check(pick < 0 && !f.AI.HaveSelectedCards(), "Keep both answers against " + source.Name);
+            return;
+        }
+        Check(pick >= 0 && offers[pick] == spell, "Use Called by the Grave to negate " + source.Name + " and keep Crow");
+        var targets = reverse ? new[] { source, decoy } : new[] { decoy, source };
+        Check(f.AI.OnSelectCard(targets, 1, 1, HintMsg.Remove, false).Single() == source && !f.AI.HaveSelectedCards(),
+            "Banish the public activating copy of " + source.Name);
+    }
+
+    private static void CalledSearch(int id, int offset, bool reverse, bool column = false)
+    {
+        var f = new Fixture(Id.Crow);
+        f.Duel.Turn++;
+        f.Duel.Player = 1;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        ClientCard spell = SetCalledBy(f);
+        if (column) NegateMiddleColumn(f);
+        if (id == WhiteStone)
+        {
+            f.Duel.Phase = DuelPhase.End;
+            f.AI.OnNewPhase();
+        }
+        ClientCard decoy = f.Put(id, CardLocation.Grave, player: 1);
+        ClientCard source = f.Put(id, CardLocation.Grave, player: 1);
+        f.Duel.LastChainLocation = CardLocation.Grave;
+        f.OpponentLink(source, description: id * 16 + offset);
+        CheckCalledTarget(f, spell, source, decoy, reverse, !column && id != 92731385);
+    }
+
+    private static void CalledCrow(bool rock, bool reverse, bool intercept, bool reviveRocks = false)
+    {
+        var f = new Fixture(Id.Crow);
+        ClientCard spell = SetCalledBy(f);
+        ClientCard fighter = f.Put(reviveRocks ? Id.Rocks : Id.Razen, CardLocation.Grave);
+        if (reviveRocks) typeof(ClientCard).GetProperty("ProcCompleted").SetValue(fighter, 1);
+        if (rock)
+            f.Begin(f.Put(Id.Rock, CardLocation.MonsterZone, 5), Id.Rock * 16 + 1);
+        else
+        {
+            f.Begin(f.Put(Id.Continue, CardLocation.SpellZone), Id.Continue * 16);
+            f.Duel.Fields[0].LifePoints -= 500;
+            f.Duel.CurrentChainInfo[0].Targets.Add(fighter);
+        }
+        ClientCard target = intercept ? fighter : f.Put(rock ? Id.Snow : Id.Mad, CardLocation.Grave);
+        ClientCard decoy = f.Put(Plaguespreader, CardLocation.Grave, player: 1);
+        // The opposing Crow becomes public on activation, then moves to the GY as cost.
+        ClientCard source = f.Put(Id.Crow, CardLocation.Hand, player: 1);
+        f.Duel.LastChainLocation = CardLocation.Hand;
+        f.OpponentLink(source, target);
+        f.Duel.RemoveCard(CardLocation.Hand, source, 1, source.Sequence);
+        f.Duel.AddCard(CardLocation.Grave, source, 1, 1, (int)CardPosition.FaceUpAttack, source.Id);
+        f.AI.OnMove(source, 1, (int)CardLocation.Hand, 1, (int)CardLocation.Grave);
+        CheckCalledTarget(f, spell, source, decoy, reverse, intercept);
+    }
+
     private static void CalledControls()
     {
         var f = new Fixture(Id.Crow);
@@ -1930,6 +1994,17 @@ internal static class VanquishSoulChecks
             CrowRevival(true, reverse);
             CalledRevival(false, reverse);
             CalledRevival(true, reverse);
+            CalledSearch(WhiteStone, 1, reverse);
+            CalledSearch(WhiteStone, 1, reverse, true);
+            CalledSearch(79814787, 0, reverse); // The White Stone of Legend
+            CalledSearch(26202165, 0, reverse); // Sangan
+            CalledSearch(92731385, 2, reverse); // Kitkallos mills instead of searching.
+            CalledCrow(true, reverse, true);
+            CalledCrow(false, reverse, true);
+            CalledCrow(true, reverse, false);
+            CalledCrow(false, reverse, false);
+            CalledCrow(false, reverse, true, true);
+            CalledCrow(false, reverse, false, true);
         }
         CalledControls();
         foreach (int id in new[] { Id.Borger, Id.Caesar })
