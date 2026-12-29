@@ -168,6 +168,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Summon, CardId.Garnet);
             AddExecutor(ExecutorType.Activate, CardId.Fusion, RestoreLady);
             AddExecutor(ExecutorType.SpSummon, CardId.Shadow, FinishShadow);
+            AddExecutor(ExecutorType.SpSummon, Moon, ClearPhantomBlocker);
             AddExecutor(ExecutorType.SpSummon, CardId.LittleKnight, ClearPhantomBlocker);
             AddExecutor(ExecutorType.MonsterSet, CardId.Lazuli, EmergencyBlock);
             AddExecutor(ExecutorType.MonsterSet, EmergencyBlock);
@@ -1173,7 +1174,7 @@ namespace WindBot.Game.AI.Decks
             }
             int damage = now.Original.Where(c => c.CanAttack).Sum(c => c.Attack);
             bool lethal = !now.Redirect && !_allNoDirect && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 &&
-                menu.CanBattlePhase && now.EnemyCount == 0 && damage >= Enemy.LifePoints;
+                menu.CanBattlePhase && (now.EnemyCount == 0 && damage >= Enemy.LifePoints || LacrimaLethal(now));
             _stop = lethal || now.Tax && (now.Shield || Field(Caesar) || Field(CardId.Shadow));
             if (_stop || Field(Moon) || Field(Requiem) || Field(Sequence) || Field(CardId.Sprind) ||
                 Field(CardId.Shadow) || Field(Caesar) || Field(CardId.Masquerena) ||
@@ -2043,12 +2044,46 @@ namespace WindBot.Game.AI.Decks
                 Spend(Sequence, CardId.Phantom);
         }
 
+        // Moon sends the Rock and Knight for Phantom. Zirconia attacks the
+        // blocker after Lacrima lowers its ATK, leaving four direct attacks.
+        private bool MoonFinish(Table t, ClientCard target)
+        {
+            if (!Bot.DeckTrackingActive || Duel.Phase != DuelPhase.Main1 || !Duel.MainPhase.CanBattlePhase ||
+                t.EnemyHand != 0 || Enemy.GetSpellCount() != 0 || !target.IsAttack() || t.Wall != target.Attack ||
+                t.EnemyLife <= 0 || t.Redirect || t.DeckLock || t.Space < 2 || !CanRecyclePhantom(0) ||
+                !t.EffectBody(CardId.Hollow) || t.Zone(true, false, CardId.Armadillo, CardId.Hollow) < 0 ||
+                !t.Open(CardId.Phantom, 1) || !t.Open(Engraver, 2) || !t.Deck.Contains(Engraver) ||
+                !t.Deck.Contains(Crimson) || !t.Extra.Contains(CardId.Zirconia) ||
+                Bot.HasInSpellZone(CardId.Necrovalley, true, true)) return false;
+            var phantom = t.Original.FirstOrDefault(c => c.Id == CardId.Phantom && c.Slot >= 5 && c.CanAttack && !c.Disabled);
+            if (phantom == null || new[] { Requiem, Sequence, Lacrima }.Any(id => !t.Extra.Contains(id) || !t.Open(id)) ||
+                !t.Open(Crimson) || new[] { CardId.Phantom, Requiem, Crimson, Engraver, Sequence, Lacrima }
+                    .Any(DefaultCheckWhetherCardIdIsNegated)) return false;
+
+            var bodies = new[] { CardId.Zirconia, Sequence, Lacrima, Engraver }.Select(YGOSharp.OCGWrapper.NamedCard.Get).ToList();
+            int weakened = target.Attack - 600;
+            return bodies.All(c => c != null) && bodies[0].Attack > weakened &&
+                phantom.Attack + bodies.Sum(c => c.Attack) - weakened >= t.EnemyLife;
+        }
+
+        private bool LacrimaLethal(Table t)
+        {
+            // Before overlaying Caesar, recheck actual ATK and positions.
+            // The recycled Zirconia can only hit the opposing monster.
+            if (t.EnemyCount != 1 || t.EnemyLife <= 0 || t.Wall <= 0 || !Field(Lacrima) || !Field(Engraver) ||
+                !Field(Sequence) || !Field(CardId.Phantom) || !Enemy.GetFaceupMonsters().Any(c => c.IsAttack())) return false;
+            var zirconia = Bot.GetFaceupMonsters().FirstOrDefault(c => c.Id == CardId.Zirconia &&
+                _noDirect.Contains(c) && c.IsAttack() && !c.Attacked);
+            return zirconia != null && zirconia.GetAttackPower() > t.Wall &&
+                zirconia.GetAttackPower() - t.Wall + t.Original.Where(c => c.CanAttack).Sum(c => c.Attack) >= t.EnemyLife;
+        }
+
         private bool ClearPhantomBlocker()
         {
             if (Duel.Player != 0 || Duel.Turn <= 1 || Duel.MainPhase == null || Duel.CurrentChain.Count != 0 ||
                 Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2 || AI.SelectingEffectYn ||
                 _lifetime.IsCancellationRequested || _stop || _gemOnly || DrawTax(includeFuwalos: true) ||
-                !Duel.MainPhase.SpecialSummonableCards.Contains(Card) || DefaultCheckWhetherCardIdIsNegated(CardId.LittleKnight) ||
+                !Duel.MainPhase.SpecialSummonableCards.Contains(Card) ||
                 Bot.GetMonsterCount() != 3 || !Field(CardId.Phantom) || !Field(CardId.Armadillo) || !Field(CardId.Hollow) ||
                 Enemy.GetMonsterCount() != 1 || Duel.MainPhase.ActivableCards.Any(c => c.Id == CardId.Phantom) ||
                 Bot.Hand.Any(c => GemMonster(c.Id) || c.IsCode(CardId.Fusion, CardId.Dispersion, CardId.Brilliant))) return false;
@@ -2063,14 +2098,15 @@ namespace WindBot.Game.AI.Decks
             // ordinary combat and Zirconia ahead of S:P's direct attack lock.
             int wall = target.GetDefensePower();
             Table t = ReadTable();
-            if (t.NoBanish || !t.Open(CardId.LittleKnight) || !t.EffectBody(CardId.Phantom) ||
-                !t.EffectBody(CardId.Armadillo) || t.Zone(true, false, CardId.Phantom, CardId.Armadillo) < 0 ||
+            if (!t.EffectBody(CardId.Phantom) || !t.EffectBody(CardId.Armadillo) ||
                 t.Original.Any(c => c.Attack >= wall) ||
                 Bot.ExtraDeck.Any(c => c.Id == CardId.Zirconia && c.Data != null && c.Data.Attack >= wall)) return false;
+            if (Card.Id == Moon) return MoonFinish(t, target) && Spend(CardId.Armadillo, CardId.Hollow);
 
             // Phantom enables the banish and can then pay for Fusion.
             // Hollowcore plus a LIGHT in hand can restore the negate via Seraphinite.
-            return Spend(CardId.Phantom, CardId.Armadillo);
+            return !t.NoBanish && t.Open(CardId.LittleKnight) && !DefaultCheckWhetherCardIdIsNegated(CardId.LittleKnight) &&
+                t.Zone(true, false, CardId.Phantom, CardId.Armadillo) >= 0 && Spend(CardId.Phantom, CardId.Armadillo);
         }
 
         private bool FusionEffect()

@@ -601,7 +601,11 @@ internal static class GemKnightChecks
             if (state != "Iron Wall")
                 Fixture.Offer(menu, f.Bot.Graveyard.Single(c => c.Id == C.Fusion), C.Fusion * 16 + 1);
             var links = new[] { C.Masquerena, C.MoonOfTheClosedHeaven, C.LittleKnight };
-            if (state == "no offer") f.Add(C.LittleKnight, CardLocation.Removed);
+            if (state == "no offer")
+            {
+                f.Add(C.LittleKnight, CardLocation.Removed).Position = (int)CardPosition.FaceDownDefence;
+                f.Add(C.MoonOfTheClosedHeaven, CardLocation.Removed).Position = (int)CardPosition.FaceDownDefence;
+            }
             Check(f.Select(menu, links.Where(id => f.Bot.HasInExtra(id)).ToArray()) == null &&
                 !f.AI.HaveSelectedCards(), "Decline the S:P fallback with " + state);
         }
@@ -612,6 +616,8 @@ internal static class GemKnightChecks
         foreach (bool late in new[] { false, true })
         {
             var f = AfterAccusation(38331244); // Akasuna the Battle Ashtra, 3000 ATK
+            // Moon is still offered, but its Fiendsmith continuation is missing.
+            f.Add(C.FiendsmithsRequiem, CardLocation.Removed).Position = (int)CardPosition.FaceDownDefence;
             if (late)
             {
                 f.Duel.Phase = DuelPhase.Main2;
@@ -702,6 +708,226 @@ internal static class GemKnightChecks
                 !f.AI.OnSelectCard(new[] { fusion, lady, dispersion }, 2, 2, HintMsg.Remove, false).Contains(fusion),
                 "Negate Raigeki with Hollowcore, Lady and Dispersion while retaining Fusion");
         }
+    }
+
+    private static ClientCard BlockerChoice(Fixture f, bool battle = true)
+    {
+        var menu = Activate(f.Bot.Graveyard.Single(c => c.Id == C.Fusion), C.Fusion * 16 + 1);
+        menu.CanBattlePhase = battle;
+        var links = new[] { C.LittleKnight, C.Masquerena, C.MoonOfTheClosedHeaven };
+        return f.Select(menu, links.Where(id => f.Bot.HasInExtra(id)).ToArray());
+    }
+
+    private static void FiendsmithGuards()
+    {
+        foreach (string state in new[] { "7350", "7351", "3500 ATK", "no battle", "no Moon", "1000 LP", "held card", "set card" })
+        {
+            var f = AfterAccusation(state == "3500 ATK" ? 18940556 : 89631139);
+            if (state == "7350" || state == "7351") f.Enemy.LifePoints = int.Parse(state);
+            if (state == "1000 LP") f.Bot.LifePoints = 1000;
+            if (state == "held card") f.Enemy.Hand.Add(Card(0, CardLocation.Hand, 1));
+            if (state == "set card")
+            {
+                f.Enemy.SpellZone[0] = Card(0, CardLocation.SpellZone, 1);
+                f.Enemy.SpellZone[0].Position = (int)CardPosition.FaceDownDefence;
+            }
+            if (state == "no Moon")
+                f.Add(C.MoonOfTheClosedHeaven, CardLocation.Removed).Position = (int)CardPosition.FaceDownDefence;
+            int expected = state == "7350" ? C.MoonOfTheClosedHeaven : C.LittleKnight;
+            Check(BlockerChoice(f, state != "no battle") == f.Extra(expected),
+                "Choose " + f.Extra(expected).Name + " with " + state);
+        }
+    }
+
+    private static ClientCard SmithBody(Fixture f, int id, int slot)
+    {
+        var c = f.Add(id, CardLocation.MonsterZone, slot);
+        if (c.HasType(CardType.Link))
+            typeof(ClientCard).GetProperty("LinkMarker").SetValue(c, c.Data.LinkMarker, null);
+        else
+            c.Position = (int)f.AI.OnSelectPosition(id, new[] { CardPosition.FaceUpAttack, CardPosition.FaceUpDefence });
+        f.AI.OnMove(c, 0, (int)CardLocation.Extra, 0, (int)CardLocation.MonsterZone);
+        f.Duel.LastSummonPlayer = 0;
+        f.Duel.LastSummonedCards.Clear();
+        f.Duel.LastSummonedCards.Add(c);
+        f.AI.OnSpSummoned();
+        return c;
+    }
+
+    private static void SmithMaterials(Fixture f, ClientCard a, ClientCard b)
+    {
+        var pool = f.Bot.GetFaceupMonsters().ToList();
+        var first = f.AI.OnSelectCard(pool, 1, 1, HintMsg.LinkMaterial, false).Single();
+        pool.Remove(first);
+        var second = f.AI.OnSelectCard(pool, 1, 1, HintMsg.LinkMaterial, false).Single();
+        Check(first == a && second == b || first == b && second == a, "Link " + a.Name + " with " + b.Name);
+        f.AI.CleanSelectMaterials();
+        f.Pay(first, CardLocation.Grave);
+        f.Pay(second, CardLocation.Grave);
+    }
+
+    private static MainPhaseAction CaesarMenu(Fixture f)
+    {
+        var menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        foreach (int id in new[] { C.LittleKnight, C.DDDWaveHighKingCaesar, C.Sprind, C.Masquerena })
+        {
+            var c = f.Extra(id);
+            c.ActionIndex[(int)MainPhaseAction.MainAction.SpSummon] = menu.SpecialSummonableCards.Count;
+            menu.SpecialSummonableCards.Add(c);
+        }
+        return f.AI.OnSelectIdleCmd(menu);
+    }
+
+    private static void BattleBeforeCaesar()
+    {
+        foreach (int life in new[] { 7351, 7350, 5551, 5550 })
+        {
+            var f = new Fixture();
+            f.GoSecond(38331244);
+            f.Enemy.LifePoints = life;
+            var phantom = SmithBody(f, C.Phantom, 6);
+            f.Link(phantom, C.Phantom * 16 + 1, true);
+            f.Bot.LifePoints -= 1000;
+            SmithBody(f, C.Zirconia, 1);
+            f.End(false);
+            SmithBody(f, C.FiendsmithsSequence, 2);
+            SmithBody(f, C.FiendsmithsLacrima, 3);
+            var engraver = f.Add(C.FiendsmithEngraver, CardLocation.MonsterZone, 4);
+            if (life <= 5551) engraver.Position = (int)CardPosition.FaceUpDefence;
+            typeof(ClientCard).GetProperty("Attack").SetValue(f.Enemy.MonsterZone[0], 2400, null);
+            var choice = CaesarMenu(f);
+            Check(life == 7350 || life == 5550 ? choice.Action == MainPhaseAction.MainAction.ToBattlePhase :
+                choice.Action == MainPhaseAction.MainAction.SpSummon && choice.Index == 1,
+                "Compare the damage before overlaying Lacrima and Engraver at " + life + " LP");
+        }
+    }
+
+    private static void FiendsmithAfterAccusation()
+    {
+        var f = AfterAccusation(38331244);
+        var phantom = f.Bot.MonsterZone[6];
+        var arm = f.Bot.MonsterZone[2];
+        var hollow = f.Bot.MonsterZone[1];
+        var lady = f.Bot.Graveyard.Single(c => c.Id == C.Rose);
+        var fusion = f.Bot.Graveyard.Single(c => c.Id == C.Fusion);
+        Check(BlockerChoice(f) == f.Extra(C.MoonOfTheClosedHeaven), "Use Moon before S:P against the exposed Akasuna");
+        SmithMaterials(f, arm, hollow);
+        var moon = SmithBody(f, C.MoonOfTheClosedHeaven, 2);
+        var menu = Activate(fusion, C.Fusion * 16 + 1);
+        Fixture.Offer(menu, phantom, C.Phantom * 16 + 1);
+        menu.CanBattlePhase = true;
+        Check(f.Select(menu, C.FiendsmithsRequiem, C.FiendsmithsSequence, C.LittleKnight) == phantom,
+            "Recycle Moon's materials before using Requiem");
+        f.Bot.LifePoints -= 1000;
+        f.Link(phantom, C.Phantom * 16 + 1, true);
+        var offered = f.Extra(C.Zirconia);
+        Check(f.AI.OnSelectCard(new[] { offered }, 1, 1, HintMsg.SpSummon, false).Single() == offered,
+            "Summon the offered Zirconia for battle");
+        var pair = f.AI.OnSelectCard(new[] { lady, hollow, arm }, 2, 2, HintMsg.FusionMaterial, false);
+        Check(pair.Contains(arm) && pair.Contains(hollow), "Return the Rock and Knight without losing Lady");
+        foreach (var card in pair) f.Pay(card, CardLocation.Deck);
+        var zirconia = SmithBody(f, C.Zirconia, 1);
+        f.End(false);
+        var follow = Activate(fusion, C.Fusion * 16 + 1);
+        follow.CanBattlePhase = true;
+        Check(f.Select(follow, C.FiendsmithsSequence, C.LittleKnight, C.FiendsmithsRequiem) == f.Extra(C.FiendsmithsRequiem) &&
+            f.AI.OnSelectCard(new[] { moon }, 1, 1, HintMsg.LinkMaterial, false).Single() == moon,
+            "Convert the LIGHT Fiend into Requiem");
+        f.AI.CleanSelectMaterials();
+        f.Pay(moon, CardLocation.Grave);
+        var requiem = SmithBody(f, C.FiendsmithsRequiem, 2);
+        var call = Activate(requiem, requiem.Id * 16);
+        call.CanBattlePhase = true;
+        Check(f.Select(call) == requiem, "Use Requiem's summon effect");
+        f.Pay(requiem, CardLocation.Grave);
+        f.Link(requiem, requiem.Id * 16, true);
+        var red = Card(C.LacrimaTheCrimsonTears, CardLocation.Deck, 0);
+        var smith = Card(C.FiendsmithEngraver, CardLocation.Deck, 0);
+        Check(f.AI.OnSelectCard(new[] { smith, red }, 1, 1, HintMsg.SpSummon, false).Single() == red,
+            "Summon Crimson from deck");
+        var crimson = f.Add(red.Id, CardLocation.MonsterZone, 3);
+        f.AI.OnMove(crimson, 0, (int)CardLocation.Deck, 0, (int)CardLocation.MonsterZone);
+        f.End(false);
+        Check(f.AI.OnSelectEffectYn(crimson, crimson.Id * 16), "Use Crimson's summon trigger");
+        f.Link(crimson, crimson.Id * 16, true);
+        Check(f.AI.OnSelectCard(new[] { Card(C.Tract, CardLocation.Deck, 0), smith }, 1, 1, HintMsg.ToGrave, false)
+            .Single() == smith, "Send Engraver from deck");
+        var engraver = f.Add(smith.Id, CardLocation.Grave);
+        f.AI.OnMove(engraver, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Grave);
+        f.End(false);
+        var revive = Activate(engraver, engraver.Id * 16 + 2);
+        Fixture.Offer(revive, requiem, requiem.Id * 16 + 1);
+        revive.CanBattlePhase = true;
+        Check(f.Select(revive, C.FiendsmithsSequence) == engraver &&
+            f.AI.OnSelectCard(new[] { requiem, moon }, 1, 1, HintMsg.ToDeck, false).Single() == moon,
+            "Return Moon to revive Engraver and preserve Requiem");
+        f.Pay(moon, CardLocation.Extra);
+        f.Bot.ExtraDeck.Add(moon);
+        f.Link(engraver, engraver.Id * 16 + 2, true);
+        Revive(f, engraver, 4, CardPosition.FaceUpAttack);
+        f.End(false);
+        Check(f.Select(new MainPhase { CanBattlePhase = true }, C.Masquerena, C.FiendsmithsSequence, C.LittleKnight) ==
+            f.Extra(C.FiendsmithsSequence), "Link into Sequence with the two LIGHT Fiends");
+        SmithMaterials(f, crimson, engraver);
+        var sequence = SmithBody(f, C.FiendsmithsSequence, 2);
+        var summon = Activate(sequence, sequence.Id * 16);
+        summon.CanBattlePhase = true;
+        Check(f.Select(summon) == sequence, "Use Sequence's Fusion effect");
+        f.Link(sequence, sequence.Id * 16, true);
+        var lacrima = f.Extra(C.FiendsmithsLacrima);
+        Check(f.AI.OnSelectCard(new[] { lacrima }, 1, 1, HintMsg.SpSummon, false).Single() == lacrima,
+            "Choose Fiendsmith's Lacrima");
+        pair = f.AI.OnSelectCard(new[] { engraver, crimson, requiem }, 2, 2, HintMsg.FusionMaterial, false);
+        Check(pair.Contains(crimson) && pair.Contains(requiem), "Leave Engraver available for Lacrima");
+        f.Pay(crimson, CardLocation.Deck);
+        f.Pay(requiem, CardLocation.Extra);
+        f.Bot.ExtraDeck.Add(requiem);
+        SmithBody(f, lacrima.Id, 3);
+        var wall = f.Enemy.MonsterZone[0];
+        typeof(ClientCard).GetProperty("Attack").SetValue(wall, wall.Attack - 600, null);
+        f.End(false);
+        Check(f.AI.OnSelectEffectYn(lacrima, lacrima.Id * 16) &&
+            f.AI.OnSelectCard(new[] { engraver }, 1, 1, HintMsg.Target, false).Single() == engraver,
+            "Target Engraver with Lacrima");
+        f.Link(lacrima, lacrima.Id * 16, true);
+        Check(f.AI.OnSelectOption(new[] { 1190, 1152 }) == 1, "Special Summon Engraver instead of adding it to hand");
+        Revive(f, engraver, 4, f.AI.OnSelectPosition(engraver.Id, new[] { CardPosition.FaceUpAttack, CardPosition.FaceUpDefence }));
+        f.End(false);
+        Check(CaesarMenu(f).Action == MainPhaseAction.MainAction.ToBattlePhase,
+            "Keep the attack reduction and enter battle before Caesar");
+        f.Duel.Phase = DuelPhase.BattleStep;
+        f.AI.OnNewPhase();
+        var battle = f.Duel.BattlePhase;
+        battle.CanMainPhaseTwo = true;
+        var attackers = f.Bot.GetFaceupMonsters().Where(c => c.IsAttack()).ToList();
+        Check(attackers.Count == 5 && attackers.Sum(c => c.Attack) - wall.Attack == 7350 &&
+            f.Bot.LifePoints == 5700 && f.Enemy.LifePoints == 4850, "Five attackers cover the remaining LP after the paid effects");
+        while (f.Enemy.LifePoints > 0 && attackers.Count != 0)
+        {
+            battle.AttackableCards.Clear();
+            foreach (var c in attackers)
+            {
+                c.ActionIndex[(int)BattlePhaseAction.BattleAction.Attack] = battle.AttackableCards.Count;
+                battle.AttackableCards.Add(c);
+            }
+            var attack = f.AI.OnSelectBattleCmd(battle);
+            Check(attack.Action == BattlePhaseAction.BattleAction.Attack, "Continue through the offered battle actions");
+            var attacker = attackers[attack.Index];
+            int damage = attacker.Attack;
+            if (f.Enemy.GetMonsterCount() != 0)
+            {
+                Check(attacker == zirconia && f.AI.OnSelectCard(new[] { wall }, 1, 1, HintMsg.AttackTarget, true).Single() == wall,
+                    "Spend Zirconia's restricted attack on the 2400 ATK Akasuna");
+                f.Enemy.MonsterZone[0] = null;
+                wall.Location = CardLocation.Grave;
+                f.Enemy.Graveyard.Add(wall);
+                damage -= wall.Attack;
+            }
+            attacker.Attacked = true;
+            attackers.Remove(attacker);
+            f.Enemy.LifePoints -= damage;
+        }
+        Check(f.Enemy.LifePoints <= 0, "Win on turn four without attacking directly with Zirconia");
     }
 
     private static void Disconnect()
@@ -2423,6 +2649,7 @@ internal static class GemKnightChecks
             SprindBounce, LittleKnight, RoseStart, QuartzResolution, PhantomResolution,
             TractWithLurrie, EngraverWithLurrie, ZoneAnnouncements, SeraphiniteNormal,
             LittleKnightReplay, LittleKnightGuards, LittleKnightAfterAccusation,
+            FiendsmithGuards, BattleBeforeCaesar, FiendsmithAfterAccusation,
             Disconnect, GarnetLink, GarnetSearch, BrilliantSearch,
             DrawnEngravers, MasterDiamond, AshProtection, DarkHoleResponse, RaigekiResponse,
             MinorSearchResponse, SpentBrilliant, HollowPayment, HoldAfterHollow, ColdTract,
