@@ -57,6 +57,8 @@ namespace WindBot.Game.AI.Decks
         // Contact Fusion and Dark Guardian are non-chain procedures. Their material
         // prompts may span several SelectUnselect messages before the first move.
         private int _procedure;
+        private int _heroAttempts;
+        private bool _thunderSearchUsed;
 
         public GateGuardianExecutor(GameAI ai, Duel duel) : base(ai, duel)
         {
@@ -93,6 +95,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Reborn, () =>
                 DefaultMonsterReborn(new[] { CardId.Prisma, CardId.Tank, CardId.Sanga, CardId.Kazejin, CardId.Suijin }));
             AddExecutor(ExecutorType.Activate, CardId.Goods, () => DefaultCheckWhetherBotCanSearch()
+                && !DefaultCheckWhetherBotWillBeBanished(CardType.Spell, CardLocation.Deck)
                 && Bot.HasInDeck(CardId.Prey, CardId.DoubleAttack, CardId.Riryoku));
             AddExecutor(ExecutorType.Activate, CardId.DoubleAttack, DoubleAttackEffect);
             AddExecutor(ExecutorType.Activate, CardId.Prey, PreyEffect);
@@ -138,9 +141,24 @@ namespace WindBot.Game.AI.Decks
             base.OnSpSummoning();
         }
 
+        public override void OnChaining(int player, ClientCard card)
+        {
+            // These are attempts, even if the opponent later negates the link.
+            // LP and cards are read from the actual duel after resolution.
+            if (player == 0 && card != null)
+            {
+                if (card.IsCode(CardId.HeroLives)) _heroAttempts++;
+                if (card.IsCode(CardId.ThunderWind) && card.Location == CardLocation.MonsterZone)
+                    _thunderSearchUsed = true;
+            }
+            base.OnChaining(player, card);
+        }
+
         public override void OnNewTurn()
         {
             _procedure = 0;
+            _heroAttempts = 0;
+            _thunderSearchUsed = false;
             base.OnNewTurn();
         }
 
@@ -192,7 +210,13 @@ namespace WindBot.Game.AI.Decks
                 int spare = nextField & nextReserve;
                 if ((spare & (Wind | Water)) == (Wind | Water)) score += 200;
                 if ((spare & name) != 0 && ((Field & Reserve) & name) == 0) score += 60;
-                if ((nextField & (Wind | Thunder)) == (Wind | Thunder) && finisher) score += 280;
+                // A held name can pay for Combined, but Thunder and Wind needs
+                // both names on field. Put a second copy there for a live kill.
+                if (finisher && onField)
+                {
+                    if ((nextField & (Wind | Thunder)) == (Wind | Thunder)) score += 2000;
+                    else if ((Field & (Wind | Thunder)) == 0 && name == Wind) score += 400;
+                }
                 if (reduceAttack)
                 {
                     if ((nextField & (Water | Thunder)) == (Water | Thunder)) score += 150;
@@ -220,6 +244,8 @@ namespace WindBot.Game.AI.Decks
         {
             if (Bot.GetFaceupMonsters().Any() || !Bot.HasInDeck(CardId.Prisma) || !Bot.HasInDeck(Pieces))
                 return false;
+            if (DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck)) return false;
+            if (_heroAttempts > 0 && (_heroAttempts >= 2 || !CanFinish())) return false;
             Materials state = Observe();
             // Prisma alone supplies only one distinct name. Hold the LP payment
             // for a pair, the last missing name, or a live Riryoku conversion.
@@ -229,7 +255,8 @@ namespace WindBot.Game.AI.Decks
                 return true;
             int missing = Pieces.Count(id => (state.All & NameBit(id)) == 0);
             if (missing == 0)
-                return Bot.HasInHand(CardId.Riryoku) && Bot.LifePoints >= Enemy.LifePoints
+                return Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 && Bot.HasInHand(CardId.Riryoku)
+                    && Bot.LifePoints >= Enemy.LifePoints
                     && (Bot.LifePoints + 1) / 2 < Enemy.LifePoints;
             return state.Field != 0 || missing <= 1 + Bot.Hand.Count(c => c.IsCode(CardId.Foolish));
         }
@@ -241,6 +268,8 @@ namespace WindBot.Game.AI.Decks
             if (Duel.Player != 0 || Duel.Turn <= 1 || Duel.Phase != DuelPhase.Main1
                 || Bot.LifePoints >= Enemy.LifePoints || !Bot.HasInDeck(CardId.Riryoku)
                 || !DefaultCheckWhetherBotCanSearch() || Bot.HasInHand(CardId.Riryoku)) return false;
+            if (_thunderSearchUsed || DefaultCheckWhetherCardIdIsNegated(CardId.ThunderWind)
+                || Enemy.HasInSpellZone(_CardId.SkillDrain, true, true)) return false;
             return Enemy.GetMonsterCount() == 0 || Enemy.GetMonsterCount() == 1
                 && Enemy.GetFaceupMonsters().Any(c => c.IsAttack() && c.Attack <= 2500 && !c.IsMonsterDangerous());
         }
@@ -254,6 +283,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool Foolish()
         {
+            if (DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck)) return false;
             Materials state = Observe();
             return CanSendDarkGuardian() || Pieces.Any(id => (state.All & NameBit(id)) == 0 && Bot.HasInDeck(id));
         }
@@ -269,7 +299,9 @@ namespace WindBot.Game.AI.Decks
         private bool Recover()
         {
             Materials state = Observe();
-            return state.All != Trio && (DefaultCheckWhetherBotCanSearch() || state.Removed != 0);
+            int missing = Trio & ~state.All;
+            return (missing & state.Removed) != 0 || DefaultCheckWhetherBotCanSearch()
+                && Pieces.Any(id => (NameBit(id) & missing) != 0 && Bot.HasInDeck(id));
         }
 
         private bool PlayWall()
@@ -309,8 +341,10 @@ namespace WindBot.Game.AI.Decks
         {
             if (Card.Location == CardLocation.Grave) return Recover();
             if (Duel.LastChainPlayer == 0) return false;
-            return Enemy.GetMonsterCount() > 0 || Enemy.GetSpells().Any(c =>
-                c.IsFacedown() || c.HasType(CardType.Continuous | CardType.Field | CardType.Equip));
+            // This spell is offered even when only our own cards are legal.
+            return Enemy.GetMonsters().Concat(Enemy.GetSpells()).Any(c => !c.IsShouldNotBeTarget()
+                && !c.IsShouldNotBeSpellTrapTarget() && (c.Location == CardLocation.MonsterZone
+                    || c.IsFacedown() || c.HasType(CardType.Continuous | CardType.Field | CardType.Equip)));
         }
 
         private bool PreyEffect()
@@ -405,7 +439,7 @@ namespace WindBot.Game.AI.Decks
             if (source == CardId.Deployment) zones |= CardLocation.Hand;
             if (source == CardId.Wall || source == CardId.Tank) zones |= CardLocation.Hand | CardLocation.Removed;
             if (source == CardId.DoubleAttack || source == CardId.DarkElement || source == CardId.Prey || source == CardId.Riryoku)
-                zones |= CardLocation.Removed;
+                zones = DefaultCheckWhetherBotCanSearch() ? CardLocation.Deck | CardLocation.Removed : CardLocation.Removed;
             if (source == CardId.WindWater || source == CardId.ThunderWind || source == CardId.WaterThunder)
                 zones = CardLocation.Removed;
             return cards.Where(c => c.Controller == 0 && (c.Location & zones) != 0 && NameBit(c.CurrentCode) != 0)
@@ -479,8 +513,11 @@ namespace WindBot.Game.AI.Decks
                 return Prefer(cards, CardId.Combined, CardId.WindWater, CardId.ThunderWind, CardId.WaterThunder);
             if (source == CardId.Prisma && hint == HintMsg.ToGrave)
                 return SelectPiece(cards, source, true, true);
-            if (hint == HintMsg.Destroy && (source == CardId.Wall || source == CardId.DoubleAttack))
-                return Threats(cards);
+            if (hint == HintMsg.Destroy && source == CardId.Wall) return Threats(cards);
+            if (hint == HintMsg.Destroy && source == CardId.DoubleAttack)
+                return Threats(cards).Concat(cards.Where(c => c.Controller == 0 && c.IsOnField())
+                    .OrderBy(c => c.IsCode(Guardians)).ThenByDescending(c => c.IsCode(CardId.Prey))
+                    .ThenBy(c => c.Attack));
             if (hint == HintMsg.Target && source == CardId.WaterThunder)
                 return Threats(cards).Where(c => c.IsFaceup() && c.Attack > 0)
                     .OrderByDescending(c => c == Enemy.BattlingMonster).ThenByDescending(c => c.IsAttack())

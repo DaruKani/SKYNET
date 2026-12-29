@@ -19,7 +19,7 @@ internal static class GateGuardianChecks
     private const int Combined = 8505920, WindWater = 61398234, WaterThunder = 97783338, ThunderWind = 34904525;
     private const int DarkGuardian = 26746975, DarkElement = 53194323, Prey = 33055499;
     private const int Ash = 14558127, Imperm = 10045474, Duster = 18144506;
-    private const int HeroLives = 8949584, Riryoku = 96661780, DoubleAttack = 60176682;
+    private const int HeroLives = 8949584, Riryoku = 96661780, DoubleAttack = 60176682, Foolish = 81439173;
     private static Deck deck;
     private static List<NamedCard> remaining;
     private static Duel duel;
@@ -421,9 +421,10 @@ internal static class GateGuardianChecks
         Resolve();
     }
 
-    private static void HeroOpening(int turn)
+    private static void HeroOpening(int turn, bool heldWind = false)
     {
-        Start(turn, HeroLives, Wall, Ash, Imperm, Imperm);
+        Start(turn, HeroLives, Wall, Ash, Imperm, heldWind ? Kazejin : Imperm);
+        ClientCard defender = heldWind ? Opponent(69247929, Zone.MonsterZone) : null;
         Menu();
         Activate(Hand(Wall));
         Activate(Hand(HeroLives));
@@ -464,7 +465,8 @@ internal static class GateGuardianChecks
         Link(wall, Wall * 16 + 1);
         duel.SolvingChainIndex = 1;
         ClientCard water = Offer(Suijin), thunder = Offer(Sanga);
-        ClientCard second = Pick(HintMsg.ToField, Offer(Kazejin), water, thunder);
+        ClientCard second = heldWind ? Pick(HintMsg.ToField, Hand(Kazejin), water, thunder)
+            : Pick(HintMsg.ToField, Offer(Kazejin), water, thunder);
         Check(second == (turn == 1 ? water : thunder), turn == 1
             ? "Going first, prefer a spell negate over a battle line"
             : "Going second at lower LP, choose Sanga for Thunder and Wind");
@@ -504,12 +506,15 @@ internal static class GateGuardianChecks
         duel.Phase = DuelPhase.BattleStep;
         ai.OnNewPhase();
         var battle = duel.BattlePhase = new BattlePhase { CanMainPhaseTwo = true, CanEndPhase = true };
-        fusion.CanDirectAttack = true;
+        fusion.CanDirectAttack = defender == null;
         battle.AttackableCards.Add(fusion);
         BattlePhaseAction attack = ai.OnSelectBattleCmd(battle);
         Check(attack.Action == BattlePhaseAction.BattleAction.Attack && attack.Index == 0
             && fusion.Attack == 6500 && duel.Fields[1].LifePoints == 4000,
-            "Take the offered direct attack at 6500 ATK into 4000 LP");
+            "Attack at 6500 ATK into 4000 LP");
+        if (defender != null)
+            Check(Pick(HintMsg.AttackTarget, defender) == defender && fusion.Attack - defender.Attack >= duel.Fields[1].LifePoints,
+                "Attack through Gene-Warped Warwolf for lethal despite an opening Kazejin");
     }
 
     private static void SearchAfterPayment(bool negated)
@@ -651,6 +656,86 @@ internal static class GateGuardianChecks
         Resolve();
     }
 
+    private static void DoubleAttackTargets()
+    {
+        Start(2, DoubleAttack);
+        ClientCard boss = Move(Extra(Combined), Zone.MonsterZone);
+        Opponent(55410871, Zone.MonsterZone); // Blue-Eyes Chaos MAX Dragon cannot be targeted.
+        ClientCard spell = Hand(DoubleAttack);
+        Check(ai.OnSelectChain(new[] { spell }, new[] { DoubleAttack * 16 }, new[] { false }) == -1
+            && !ai.HaveSelectedCards(), "Decline Double Attack when our own Guardian is the only legal target");
+        ClientCard backrow = Opponent(0, Zone.SpellZone);
+        Check(ai.OnSelectChain(new[] { spell }, new[] { DoubleAttack * 16 }, new[] { false }) == 0,
+            "Accept Double Attack once an opposing set card is available");
+        Link(Move(spell, Zone.SpellZone), DoubleAttack * 16);
+        Check(Pick(HintMsg.Destroy, boss, backrow) == backrow, "Destroy the offered opponent's set card, never our Guardian");
+        Resolve();
+    }
+
+    private static void Redirect(bool shifter)
+    {
+        Start(2, HeroLives, Foolish, Wall, Kazejin, Sanga);
+        ClientCard macro = null;
+        if (shifter)
+        {
+            Link(Opponent(91800273, Zone.Grave)); // Dimension Shifter paid its cost.
+            Resolve();
+        }
+        else
+            macro = Opponent(30241314, Zone.SpellZone);
+        Menu();
+        Activate(Hand(HeroLives));
+        Activate(Hand(Wall));
+        Choose(Action.Activate, 1, "Use Wall instead of paying for a Prisma that cannot send to the graveyard");
+        Menu();
+        Activate(Hand(Foolish));
+        Choose(Action.ToEndPhase, 0, "Skip Foolish Burial while its monster would be banished");
+        if (shifter)
+        {
+            duel.Turn++;
+            duel.Player = 1;
+            ai.OnNewTurn();
+            duel.Turn++;
+            duel.Player = 0;
+            ai.OnNewTurn();
+        }
+        else
+            Update(macro, Query.Status, 1);
+        Menu();
+        Activate(Hand(Foolish));
+        Choose(Action.Activate, 0, "Foolish Burial can supply the missing name after the redirect ends");
+    }
+
+    private static void PreserveLife()
+    {
+        Start(1, HeroLives, Kazejin, Sanga, Suijin, Riryoku);
+        Menu();
+        Activate(Hand(HeroLives));
+        Special(Extra(Combined));
+        Choose(Action.SpSummon, 0, "Save the Riryoku LP conversion when no Battle Phase is available");
+
+        Start(1, HeroLives, HeroLives, Tank, Wall, Ash);
+        Menu().SummonableCards.Add(Hand(Tank));
+        Activate(Hand(Wall));
+        Activate(Hand(HeroLives));
+        Choose(Action.Activate, 1, "First Hero Lives offers a possible third name");
+        ClientCard spell = Move(Hand(HeroLives), Zone.SpellZone);
+        Link(spell);
+        bot.LifePoints /= 2;
+        Link(Opponent(Ash, Zone.Grave));
+        duel.SolvingChainIndex = 2;
+        duel.NegatedChainIndexList.Add(1);
+        ai.OnChainSolved(2);
+        Resolve();
+        Move(spell, Zone.Grave);
+        Menu().SummonableCards.Add(Hand(Tank));
+        Activate(Hand(HeroLives));
+        Activate(Hand(Wall));
+        Choose(Action.Activate, 1, "After Ash, keep the remaining 4000 LP and use the Wall plus Tank fallback");
+        Check(bot.LifePoints == 4000 && bot.Hand.Contains(Hand(HeroLives)) && bot.GetMonsterCount() == 0,
+            "The negated cost stays paid and no Prisma appeared");
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -684,6 +769,11 @@ internal static class GateGuardianChecks
             CompetingLethal(false);
             AttackReduction(true);
             AttackReduction(false);
+            DoubleAttackTargets();
+            HeroOpening(2, true);
+            Redirect(true);
+            Redirect(false);
+            PreserveLife();
             Console.WriteLine("Passed {0} GateGuardian checks.", checks);
             return 0;
         }
