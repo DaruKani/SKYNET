@@ -37,6 +37,9 @@ namespace WindBot.Game.AI.Decks
 
             // Extra Deck
             public const int Exodia = 83257450; // The Unstoppable Exodia Incarnate
+
+            // Other card references
+            public const int Phantom = 80453041; // Phantom of Yubel
         }
 
         private static readonly int[] Pieces = { CardId.LeftArm, CardId.RightArm, CardId.LeftLeg, CardId.RightLeg, CardId.Head };
@@ -44,7 +47,10 @@ namespace WindBot.Game.AI.Decks
         private readonly HashSet<int> _summonAttempts = new HashSet<int>();
         private readonly HashSet<ClientCard> _boosted = new HashSet<ClientCard>();
         private readonly HashSet<ClientCard> _piercing = new HashSet<ClientCard>();
+        private readonly HashSet<ClientCard> _newBackrow = new HashSet<ClientCard>();
         private ClientCard _blazeTarget;
+        private bool _phantomUsed;
+        private bool _firesSweepUsed;
         private bool _heartUsed;
         private bool _templeUsed;
         private bool _golemPlacementUsed;
@@ -95,7 +101,11 @@ namespace WindBot.Game.AI.Decks
         public override void OnChaining(int player, ClientCard card)
         {
             base.OnChaining(player, card);
-            if (player != 0 || card == null) return;
+            if (card == null) return;
+            if (player == 1 && card.IsCode(CardId.Phantom)) _phantomUsed = true;
+            if (player != 0) return;
+            if (card.IsCode(CardId.Fires) && card.Location == CardLocation.SpellZone)
+                _firesSweepUsed = true;
             if (card.IsCode(CardId.Heart) && card.Location == CardLocation.Hand)
                 _heartUsed = true;
             if (card.IsCode(CardId.Golem) && card.Location == CardLocation.Hand)
@@ -135,6 +145,8 @@ namespace WindBot.Game.AI.Decks
         public override void OnMove(ClientCard card, int previousControler, int previousLocation, int currentControler, int currentLocation)
         {
             base.OnMove(card, previousControler, previousLocation, currentControler, currentLocation);
+            if (card != null && currentControler == 0 && currentLocation == (int)CardLocation.SpellZone
+                && previousLocation != currentLocation) _newBackrow.Add(card);
             if (previousLocation == (int)CardLocation.MonsterZone && currentLocation != previousLocation)
                 ForgetMonster(card);
         }
@@ -157,6 +169,9 @@ namespace WindBot.Game.AI.Decks
             base.OnNewTurn();
             _summonAttempts.Clear();
             _boosted.Clear();
+            _newBackrow.Clear();
+            _phantomUsed = false;
+            _firesSweepUsed = false;
             if (Duel.Turn <= 1) _piercing.Clear();
             _blazeTarget = null;
             _heartUsed = false;
@@ -285,9 +300,26 @@ namespace WindBot.Game.AI.Decks
         private bool HeartEffect()
         {
             if (_ankhLock || DefaultCheckWhetherCardIsNegated(Card)) return false;
-            if (Card.Location == CardLocation.Grave) return Matches(1);
+            if (Card.Location == CardLocation.Grave) return Matches(1) && !CanSweepPhantom();
             return Card.Location == CardLocation.Hand && Matches(0) && !_heartUsed && InDeck(CardId.Ankh)
                 && DefaultCheckWhetherBotCanSearch() && (!Bot.HasInHand(CardId.Ankh) || !Bot.HasInGraveyard(CardId.Heart));
+        }
+
+        private bool LivePhantom(ClientCard monster)
+        {
+            return !_phantomUsed && monster.IsFaceup() && monster.IsCode(CardId.Phantom)
+                && !DefaultCheckWhetherCardIsNegated(monster);
+        }
+
+        private bool CanSweepPhantom()
+        {
+            // Phantom can tribute itself before Heart sends it, even if its
+            // rewrite is negated. Save the revival when an older Fires can
+            // clear Phantom instead. Reassess the actual trap offer separately.
+            if (_firesSweepUsed || !Enemy.GetMonsters().Any(LivePhantom)
+                || !Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Exodia) && c.Level >= 10)) return false;
+            return Bot.GetSpells().Any(c => c.IsCode(CardId.Fires) && c.IsFacedown() && !_newBackrow.Contains(c)
+                && !DefaultTrapWillBeNegated(c) && !DefaultCheckWhetherSpellActivateWillBeNegated(c));
         }
 
         private bool LiveStarter(int id)
@@ -481,7 +513,8 @@ namespace WindBot.Game.AI.Decks
                 return false;
             if (Duel.Player == 0 || Duel.Phase >= DuelPhase.BattleStart) return true;
             List<ClientCard> monsters = Enemy.GetMonsters();
-            if (monsters.Count >= 3 || monsters.Any(c => c.IsFaceup() && (c.Attack >= 2500 || c.IsFloodgate())))
+            if (monsters.Count >= 3 || monsters.Any(LivePhantom)
+                || monsters.Any(c => c.IsFaceup() && (c.Attack >= 2500 || c.IsFloodgate())))
                 return true;
             // One small disabled body and a second non-Tuner can wait for
             // another summon. Sweep a live pair or a Synchro setup immediately.

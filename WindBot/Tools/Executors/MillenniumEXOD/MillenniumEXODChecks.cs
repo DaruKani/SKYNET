@@ -2115,6 +2115,99 @@ internal static class MillenniumEXODChecks
             "Reveal the offered hand Ankh while the other copy stays Set");
     }
 
+    private static void OpposingMonsterLeaves(ClientCard card)
+    {
+        duel.RemoveCard(CardLocation.MonsterZone, card, 1, card.Sequence);
+        duel.AddCard(CardLocation.Grave, card, 1, 0, (int)CardPosition.FaceUpAttack, card.RawId);
+        ai.OnMove(card, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Grave);
+    }
+
+    private static void HeartAgainstPhantom(string scenario)
+    {
+        const int phantomId = 80453041, maxxC = 23434538, phoenix = 60461804;
+        StartWithGrave(1, new[] { Heart }, Fires, maxxC);
+        var heart = bot.Graveyard.Single();
+        var boss = Move(bot.ExtraDeck[0], CardLocation.MonsterZone);
+        var fires = InHand(Fires);
+        if (scenario != "fresh" && scenario != "in hand")
+            Move(fires, CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+        if (scenario == "spent Fires")
+        {
+            var second = FromDeck(Fires);
+            TakeFromDeck(second, CardLocation.SpellZone, 1);
+            second.Position = (int)CardPosition.FaceDownDefence;
+        }
+        duel.Player = 1;
+        duel.Turn++;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        if (scenario == "fresh")
+        {
+            // An observed Deck-to-field Set is not yet a live response.
+            fires = FromDeck(Fires);
+            TakeFromDeck(fires, CardLocation.SpellZone);
+            fires.Position = (int)CardPosition.FaceDownDefence;
+        }
+        if (scenario == "no boss") Move(boss, CardLocation.Grave);
+        if (scenario == "Decree" || scenario == "disabled Decree")
+            Update(Make(51452091, CardLocation.SpellZone, 0, 1), scenario == "disabled Decree");
+        if (scenario == "column")
+        {
+            Link(Make(Imperm, CardLocation.SpellZone, 4, 1));
+            Target(boss);
+            duel.SolvingChainIndex = 1;
+            ai.OnHintZone(1, 0x1000);
+            EndChain();
+        }
+        if (scenario == "spent Fires")
+        {
+            var old = bot.SpellZone[1];
+            var previous = Make(BlueEyes, CardLocation.MonsterZone, 1, 1);
+            old.Position = (int)CardPosition.FaceUpAttack;
+            Link(old);
+            duel.SolvingChainIndex = 1;
+            OpposingMonsterLeaves(previous);
+            Move(old, CardLocation.Grave);
+            EndChain();
+        }
+        if (scenario == "spent Phantom" || scenario == "new turn")
+        {
+            var previous = Make(phantomId, CardLocation.MonsterZone, 0, 1);
+            var draw = InHand(maxxC);
+            Link(draw, Desc(maxxC, 0));
+            Move(draw, CardLocation.Grave);
+            Link(previous, Desc(phantomId, 0));
+            OpposingMonsterLeaves(previous);
+            duel.SolvingChainIndex = 2;
+            ai.OnChainSolved(2);
+            EndChain();
+            if (scenario == "new turn")
+            {
+                for (int player = 0; player <= 1; ++player)
+                {
+                    duel.Turn++;
+                    duel.Player = player;
+                    ai.OnNewTurn();
+                    ai.OnNewPhase();
+                }
+            }
+        }
+        if (scenario == "Almiraj") Make(60303245, CardLocation.MonsterZone, 5, 1);
+        var threat = Make(scenario == "Phoenix" ? phoenix : phantomId, CardLocation.MonsterZone, 0, 1);
+        if (scenario == "disabled Phantom") Update(threat, true);
+        bool sweep = scenario == "alone" || scenario == "Almiraj" || scenario == "disabled Decree" || scenario == "new turn";
+        Check(ai.OnSelectEffectYn(heart, Desc(Heart, 1)) == !sweep && !ai.HaveSelectedCards(),
+            "Keep Heart for later only with live Fires against an unspent Phantom, " + scenario);
+        if (sweep)
+            Check(ChainFires(fires), "Use the offered trap in the following response window, " + scenario);
+        else if (scenario == "Phoenix")
+        {
+            Link(heart, Desc(Heart, 1));
+            Link(threat, Desc(phoenix, 0));
+            Check(!ChainFires(fires), "Do not spend Fires over Heart responding to Destroyer Phoenix Enforcer");
+        }
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -2313,6 +2406,9 @@ internal static class MillenniumEXODChecks
             TempleWithSetAnkh(material, true);
             TempleWithReveal(material);
         }
+        foreach (string scenario in new[] { "Almiraj", "alone", "in hand", "fresh", "no boss", "Decree",
+            "disabled Decree", "column", "spent Fires", "disabled Phantom", "spent Phantom", "new turn", "Phoenix" })
+            HeartAgainstPhantom(scenario);
         Console.WriteLine("Passed {0} MillenniumEXOD checks.", passed);
         return 0;
     }
