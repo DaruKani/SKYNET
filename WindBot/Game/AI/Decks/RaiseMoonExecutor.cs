@@ -84,6 +84,9 @@ namespace WindBot.Game.AI.Decks
             public const int DragonKnight = 41721210; // Dark Magician the Dragon Knight
             public const int SacredBeasts = 7894706; // The Chaotic Phantasmal Sacred Beasts
             public const int SecretVillage = 68462976; // Secret Village of the Spellcasters
+            public const int DenkoSekka = 13974207; // Denko Sekka
+            public const int SpellCanceller = 84636823; // Spell Canceller
+            public const int LightningRodLord = 40672993; // Lightning Rod Lord
             public const int DisPater = 27572350; // Bystial Dis Pater
             public const int Baronne = 84815190; // Baronne de Fleur
             public const int Dragite = 9464441; // Adamancipator Risen - Dragite
@@ -586,7 +589,8 @@ namespace WindBot.Game.AI.Decks
                     stopsFallen |= AnswersTwinkling(card);
                 else if (card.IsCode(CardId.SacredBeasts))
                     targeted |= ReadyBeasts(card);
-                else if (ScriptHints.Negates(card.Id))
+                // Spell Canceller's negate applies only to Spells.
+                else if (!card.IsCode(CardId.SpellCanceller) && ScriptHints.Negates(card.Id))
                     return true;
             }
             return targeted && (stopsFallen || !CanDodgeWithFallen());
@@ -611,13 +615,26 @@ namespace WindBot.Game.AI.Decks
             if (_fallenActivated || !CanSendExtraCost() || ProtectedByEnemyMudragon((int)CardAttribute.Light) ||
                 LiveSpellLock(_CardId.ImperialOrder))
                 return false;
+            bool blockHand = !OwnTurn, blockSet = false;
+            foreach (ClientCard card in Enemy.GetFaceupMonsters().Concat(Bot.GetFaceupMonsters()))
+            {
+                if (DefaultCheckWhetherCardIsNegated(card))
+                    continue;
+                if (card.IsCode(CardId.SpellCanceller) || card.IsCode(CardId.LightningRodLord) && Duel.Phase == DuelPhase.Main1)
+                    return false;
+                if (card.Controller == 1 && card.IsCode(_CardId.DiabellzeOfTheOriginalSin))
+                    blockHand = true;
+                // Denko checks its controller's face-down back row by position.
+                if (card.IsCode(CardId.DenkoSekka) && !Duel.Fields[card.Controller].SpellZone.Any(c => c != null && c.IsFacedown()))
+                    blockSet = true;
+            }
             // Fragrance marks only cards Set while it applies. Removing
             // the Trap suspends its restriction without erasing the mark.
             bool fragrance = LiveSpellLock(_CardId.AntiSpellFragrance);
-            if (Bot.SpellZone.Any(c => c != null && c.IsFacedown() && c.IsCode(CardId.FallenVirtuous) &&
+            if (!blockSet && Bot.SpellZone.Any(c => c != null && c.IsFacedown() && c.IsCode(CardId.FallenVirtuous) &&
                 !_setThisTurn.Contains(c) && (!fragrance || !_setUnderFragrance.Contains(c)) && Usable(c)))
                 return true;
-            return OwnTurn && Bot.GetSpellCountWithoutField() < 5 && !fragrance &&
+            return !blockHand && Bot.GetSpellCountWithoutField() < 5 && !fragrance &&
                 Bot.Hand.Any(c => c.IsCode(CardId.FallenVirtuous) && Usable(c));
         }
 

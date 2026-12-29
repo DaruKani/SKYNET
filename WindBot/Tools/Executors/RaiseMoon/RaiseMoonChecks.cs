@@ -1734,6 +1734,71 @@ internal static class RaiseMoonChecks
         }
     }
 
+    private static void FallenMonsterLocks()
+    {
+        const int denko = 13974207, diabellze = 53765052, canceller = 84636823, rod = 40672993;
+        foreach (int id in new[] { denko, diabellze, 53765053, canceller, rod })
+        foreach (string state in new[] { "active", "disabled", "enemy Set", "Main2", "alone", "both locks" })
+        foreach (string copy in new[] { "hand", "older Set", "opponent turn" })
+        {
+            if (state == "enemy Set" && id != denko || state == "Main2" && id != rod ||
+                state == "alone" && (id != canceller || copy == "opponent turn") ||
+                state == "both locks" && (id != denko || copy != "older Set"))
+                continue;
+            bool both = state == "both locks";
+            Open(both ? new[] { Fallen, Fallen } : new[] { Fallen });
+            duel.Turn = 2;
+            if (copy != "hand")
+            {
+                SetSpellAt(bot.Hand.First(), 1);
+                NextTurn();
+                if (copy == "older Set")
+                    NextTurn();
+            }
+            if (state == "Main2")
+            {
+                duel.Phase = DuelPhase.Main2;
+                ai.OnNewPhase();
+            }
+            var monster = EnemyFieldCard(id, CardLocation.MonsterZone, 0);
+            if (state == "disabled")
+                Disable(monster);
+            if (state == "enemy Set")
+                EnemyFieldCard(0, CardLocation.SpellZone, 1);
+            if (state != "alone")
+                EnemyFieldCard(7894706, CardLocation.MonsterZone, 1);
+            if (both)
+                EnemyFieldCard(diabellze, CardLocation.MonsterZone, 2);
+
+            // Denko checks its controller's Set back row. Diabellze
+            // requires our spell to be Set. Canceller cannot answer
+            // JACKPOT itself, even when script hints are enabled.
+            bool blocked = both || state == "active" && (id == denko ? copy != "hand" :
+                id == canceller || id == rod || copy == "hand");
+            string label = id + " " + state + " " + copy;
+            var lapi = Monster(Lapi, 1);
+            Monster(Carol, 0);
+            if (copy == "opponent turn")
+            {
+                Check("Lapi can overlay under " + label,
+                    ai.OnSelectChain(new[] { lapi }, new[] { Desc(Lapi, 2) }, new[] { false }, 0) == 0);
+                Link(lapi, 2, true);
+                Check("Lapi respects the Set spell window under " + label,
+                    Pick(HintMsg.SpSummon, Extra(Bets), Extra(Jackpot)) == Extra(blocked ? Bets : Jackpot));
+                Finish();
+                continue;
+            }
+            Check("Check Fallen access before summoning under " + label,
+                Summon(Bets) == blocked && (blocked || Summon(Jackpot)));
+            ai.CleanSelectMaterials();
+            var main = Idle();
+            main.SpecialSummonableCards.Add(Extra(Jackpot));
+            Extra(Bets).ActionIndex[1] = 1;
+            main.SpecialSummonableCards.Add(Extra(Bets));
+            Planned("Plan the Rank 7 under " + label, MainPhaseAction.MainAction.SpSummon, blocked ? 1 : 0);
+        }
+    }
+
     private static void FallenSpellLocks()
     {
         const int order = 61740673, fragrance = 58921041;
@@ -4133,6 +4198,7 @@ internal static class RaiseMoonChecks
         VillageLapi();
         VillagePlanner();
         VillageDelayedMaterials();
+        FallenMonsterLocks();
         OgreOrFallen();
         GraveRecovery();
         MatchDecisions();
