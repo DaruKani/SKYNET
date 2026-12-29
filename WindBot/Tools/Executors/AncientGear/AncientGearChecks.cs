@@ -450,6 +450,48 @@ internal static class AncientGearChecks
         FinishChain();
     }
 
+    private static void CalledTanker(int source, int turns)
+    {
+        Start(4 - turns, Id.Dark, Id.Tanker, source, Id.Advance);
+        duel.Player = duel.Turn % 2;
+        ClientCard prior = LeaveHand(Id.Tanker, CardLocation.Grave);
+        ClientCard called = Make(Id.CalledByTheGrave, CardLocation.SpellZone);
+        called.Controller = 1;
+        BeginLink(called);
+        duel.SolvingChainIndex = 1;
+        bot.Graveyard.Remove(prior);
+        duel.AddCard(CardLocation.Removed, prior, 0, 0, (int)CardPosition.FaceUpAttack, prior.RawId);
+        ai.OnMove(prior, 0, (int)CardLocation.Grave, 0, (int)CardLocation.Removed);
+        ai.OnChainSolved(1);
+        FinishChain();
+        while (duel.Turn < 4)
+        {
+            duel.Turn++;
+            duel.Player = duel.Turn % 2;
+            ai.OnNewTurn();
+        }
+        bool statue = source == Id.Statue;
+        ClientCard advance = statue ? null : LeaveHand(Id.Advance, CardLocation.SpellZone, 1);
+        ClientCard card = LeaveHand(source, statue ? CardLocation.MonsterZone : CardLocation.SpellZone);
+        if (statue) TributeStatue(card);
+        BeginLink(card, source * 16);
+        if (!statue)
+            Check(ai.OnSelectCard(new[] { advance }, 1, 1, HintMsg.Destroy, false).Single() == advance,
+                "Target Advance before the Catapult summon");
+        duel.SolvingChainIndex = 1;
+        if (!statue)
+        {
+            bot.SpellZone[1] = null;
+            duel.AddCard(CardLocation.Grave, advance, 0, 0, (int)CardPosition.FaceUpAttack, advance.RawId);
+            ai.OnMove(advance, 0, (int)CardLocation.SpellZone, 0, (int)CardLocation.Grave);
+        }
+        ClientCard dark = statue ? bot.Hand.Single(c => c.Id == Id.Dark) : DeckCard(Id.Dark);
+        ClientCard tanker = DeckCard(Id.Tanker);
+        var offers = turns == 1 ? new[] { dark, tanker } : new[] { tanker, dark };
+        Check(ai.OnSelectCard(offers, 1, 1, HintMsg.SpSummon, false).Single() == (turns < 2 ? dark : tanker)
+            && !ai.HaveSelectedCards(), card.Name + " rechecks Tanker " + turns + " turns after Called by the Grave");
+    }
+
     private static void SearchAlternatives()
     {
         Start(1, Id.Dark);
@@ -1409,6 +1451,11 @@ internal static class AncientGearChecks
         SearchAlternatives();
         CatapultWithDark(false);
         CatapultWithDark(true);
+        foreach (int turns in new[] { 2, 0, 1 })
+        {
+            CalledTanker(Id.Statue, turns);
+            CalledTanker(Id.Catapult, turns);
+        }
         foreach (string condition in new[] { "Dark in hand", "both Dark Golems banished", "Ash", "open", "reversed", "new turn" })
             TankerStatue(condition);
         foreach (string condition in new[] { "Fusion drawn", "Droll", "spent Dark" })

@@ -1555,7 +1555,8 @@ namespace WindBot.Game.AI.Decks
                 return Prefer(cards, min, max, TankerTargets(!town, Hand(CardId.Fusion)));
             }
             if ((source == CardId.Statue || source == CardId.Catapult) && hint == HintMsg.SpSummon
-                && Hand(CardId.Dark) && !tankerUsed && Bot.MonsterZone.Take(5).Count(c => c == null) >= 2)
+                && Hand(CardId.Dark) && !tankerUsed && !DefaultCheckWhetherCardIdIsNegated(CardId.Tanker)
+                && Bot.MonsterZone.Take(5).Count(c => c == null) >= 2)
                 return Prefer(cards, min, max, CardId.Tanker, CardId.Dark);
             if (source == CardId.Statue || source == CardId.Catapult || source == CardId.Tanker || source == CardId.Town
                 || source == CardId.Fortress || source == CardId.Howitzer)
