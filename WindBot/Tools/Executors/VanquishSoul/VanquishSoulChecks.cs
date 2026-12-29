@@ -603,6 +603,73 @@ internal static class VanquishSoulChecks
         f.End();
     }
 
+    private static MainPhaseAction DefenseMenu(Fixture f, bool reverse, int spell = 0)
+    {
+        var menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true };
+        var monsters = f.Duel.Fields[0].Hand.Where(c => c.IsMonster() && c.Level <= 4);
+        foreach (ClientCard card in reverse ? monsters.Reverse() : monsters)
+        {
+            card.ActionIndex[(int)Action.SetMonster] = menu.MonsterSetableCards.Count;
+            menu.MonsterSetableCards.Add(card);
+            card.ActionIndex[(int)Action.Summon] = menu.SummonableCards.Count;
+            menu.SummonableCards.Add(card);
+        }
+        if (spell == Id.CalledByTheGrave)
+        {
+            ClientCard called = f.InHand(spell);
+            called.ActionIndex[(int)Action.SetSpell] = 0;
+            menu.SpellSetableCards.Add(called);
+        }
+        if (spell == Id.Stake)
+        {
+            menu.ActivableCards.Add(f.InHand(spell));
+            menu.ActivableIndexes.Add(0);
+            menu.ActivableDescs.Add(0);
+        }
+        return f.AI.OnSelectIdleCmd(menu);
+    }
+
+    private static void SpareDefense(bool reverse)
+    {
+        var f = new Fixture(Id.Crow, Id.Crow, Id.AshBlossomJoyousSpring, Id.CalledByTheGrave, Id.HarpiesFeatherDuster);
+        f.Duel.Turn = 1;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        Check(DefenseMenu(f, reverse, Id.CalledByTheGrave).Action == Action.SetSpell,
+            "Set Called by the Grave before considering the spare Crow");
+        ClientCard called = f.InHand(Id.CalledByTheGrave);
+        f.Duel.RemoveCard(CardLocation.Hand, called, 0, called.Sequence);
+        f.Duel.AddCard(CardLocation.SpellZone, called, 0, 0, (int)CardPosition.FaceDownDefence, called.Id);
+        f.AI.OnMove(called, 0, (int)CardLocation.Hand, 0, (int)CardLocation.SpellZone);
+        MainPhaseAction play = DefenseMenu(f, reverse);
+        Check(play.Action == Action.SetMonster && f.Duel.MainPhase.MonsterSetableCards[play.Index].Id == Id.Crow
+            && !f.AI.HaveSelectedCards(), "Set a spare Crow on the empty field and keep Ash in hand");
+
+        f = new Fixture(Id.Crow, Id.AshBlossomJoyousSpring, Id.Crow, Id.AshBlossomJoyousSpring, Id.Raigeki);
+        play = DefenseMenu(f, reverse);
+        Check(play.Action == Action.SetMonster && f.Duel.MainPhase.MonsterSetableCards[play.Index].Id == Id.AshBlossomJoyousSpring,
+            "Prefer a duplicate Ash's 1800 DEF when both hand traps have spare copies");
+        f = new Fixture(Id.Crow, Id.Crow, Id.Razen, Id.InfiniteImpermanence, Id.HarpiesFeatherDuster);
+        play = DefenseMenu(f, reverse);
+        Check(play.Action == Action.Summon && f.Duel.MainPhase.SummonableCards[play.Index].Id == Id.Razen,
+            "Normal Summon Razen before setting a spare Crow");
+        f = new Fixture(Id.Crow, Id.Crow, Id.Stake, Id.AshBlossomJoyousSpring, Id.HarpiesFeatherDuster);
+        Check(DefenseMenu(f, reverse, Id.Stake).Action == Action.Activate, "Use a live Stake before setting a hand trap");
+    }
+
+    private static void HoldDefense()
+    {
+        var f = new Fixture(Id.Crow, Id.AshBlossomJoyousSpring, Id.MaxxC, Id.Raigeki, Id.HarpiesFeatherDuster);
+        Check(DefenseMenu(f, false).Action == Action.ToEndPhase, "Keep distinct hand traps available");
+        f = new Fixture(Id.Crow, Id.Crow);
+        f.Put(Id.Mad, CardLocation.MonsterZone);
+        Check(DefenseMenu(f, false).Action == Action.ToEndPhase, "Do not set a hand trap behind an existing monster");
+        f = new Fixture(Id.MaxxC, Id.MaxxC);
+        Check(DefenseMenu(f, false).Action == Action.ToEndPhase, "Retain Maxx C even with two copies");
+        f = new Fixture(Id.AshBlossomJoyousSpring, Id.AshBlossomJoyousSpring, Id.Jiao);
+        Check(DefenseMenu(f, false).Action == Action.ToEndPhase, "Keep both FIRE reveals for Jiaolong");
+    }
+
     private static void NormalChoice()
     {
         var dark = new Fixture(Id.Mad, Id.Razen, Id.Crow, Id.InfiniteImpermanence, Id.CalledByTheGrave);
@@ -1241,6 +1308,9 @@ internal static class VanquishSoulChecks
         SetStake();
         StakeWithoutPlan();
         NormalChoice();
+        HoldDefense();
+        SpareDefense(false);
+        SpareDefense(true);
         foreach (bool reverse in new[] { false, true })
         {
             BorgerTag(reverse, false);

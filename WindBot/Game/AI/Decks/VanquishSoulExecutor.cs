@@ -821,6 +821,21 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpSummon, CardId.Dweller, () => Util.IsTurn1OrMain2() && !Field(CardId.Dweller) && Pair(4, CardId.Mad, CardId.Pantera));
             AddExecutor(ExecutorType.Activate, CardId.Dweller, () => Duel.Player == 1 && Duel.LastChainPlayer != 0);
             FinishRoutes();
+            // Last resort after all engine plays and back row sets. A second
+            // once-per-turn Ash also has more DEF than Crow.
+            AddExecutor(ExecutorType.MonsterSet, CardId.AshBlossomJoyousSpring, SetSpareDefender);
+            AddExecutor(ExecutorType.MonsterSet, CardId.Crow, SetSpareDefender);
+        }
+
+        private bool SetSpareDefender()
+        {
+            if (Duel.Player != 0 || Duel.MainPhase == null || Bot.GetMonsterCount() != 0
+                || Duel.MainPhase.SummonableCards.Any(c => Starters.Contains(c.Id))
+                || !Bot.Hand.Contains(Card) || !Bot.Hand.Any(c => c != Card && c.Id == Card.Id)) return false;
+            // After setting Ash and summoning Jiaolong, two other FIRE
+            // monsters must still be in hand for Jiaolong's search.
+            return Card.Id != CardId.AshBlossomJoyousSpring || !Hand(CardId.Jiao)
+                || RevealCount(CardAttribute.Fire) >= 4;
         }
 
         private bool LiveBattle()
