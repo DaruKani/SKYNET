@@ -605,11 +605,19 @@ namespace WindBot.Game.AI.Decks
 
         private static bool CanDefendWithForgotten(Position p)
         {
-            // Even after the starter and Normal Summon are exhausted,
-            // the discarded Stare can defend through Forgotten's Calls.
-            return p.Spent(Use.Fortify) && p.Spent(Use.Normal)
-                && p.Field.Count == 0 && p.Life > 0 && p.Rules.EnemyPower >= p.Life
-                && p.Backrow > 0 && p.SetCalls == 0 && p.Calls == 0 && p.Settable() > 0
+            // A stopped mill leaves Uni on the field, so Fortification cannot
+            // search. A drawn Bloom can still start Pumpking via the discard.
+            bool exposed = p.Field.Count == 0 && p.Spent(Use.Fortify)
+                && p.Life > 0 && p.Rules.EnemyPower >= p.Life;
+            bool stopped = p.Field.Count == 1 && p.Has(Uni) && p.Spent(Use.UniSend)
+                && (!p.Spent(Use.ZombieAttack) || (p.Spent(Use.BloomEffect) && !p.Spent(Use.ZombieLock)));
+            if (!p.Spent(Use.Normal) || (!exposed && !stopped))
+                return false;
+            if (stopped && p.Active(Uni) && !p.Rules.Drain && !p.Rules.NoRemove
+                && !p.Spent(Use.UniDiscard | Use.BloomEffect) && p.Hand.Contains(Bloom)
+                && p.CanUse(Bloom) && p.CanUse(Pumpkin) && p.Deck.Contains(Pumpkin))
+                return false;
+            return p.Backrow > 0 && p.SetCalls == 0 && p.Calls == 0 && p.Settable() > 0
                 && !p.Spent(Use.ForgottenField) && !p.DeltaActive
                 && p.CanUse(Forgotten) && p.CanUse(Haunted) && p.CanSpecial(Stare, Grave);
         }
@@ -7545,6 +7553,10 @@ namespace WindBot.Game.AI.Decks
             if ((HasPumpkingInHand() || pumpkingHandEffectAttempted || HasGreatPumpkingOnField())
                 && !HasForgotten() && Bot.HasInDeck(CardId.CallOfTheForgotten))
                 return DefaultCheckWhetherBotCanSearch();
+
+            if ((_used & Use.UniSend) != 0 && Bot.HasInMonstersZone(Uni, faceUp: true))
+                return !HasForgotten() && Bot.HasInDeck(Forgotten) && DefaultCheckWhetherBotCanSearch()
+                    && !DefaultCheckWhetherBotWillBeBanished(Card) && CanDefendWithForgotten(Capture(null));
 
             if (ectoplasmicSearchUsed
                 || Bot.HasInHand(CardId.EctoplasmicFortification)

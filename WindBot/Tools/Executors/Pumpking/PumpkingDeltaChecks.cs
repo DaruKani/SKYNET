@@ -745,6 +745,130 @@ internal static class PumpkingDeltaChecks
             "use Forgotten while Stare is a live revival target");
     }
 
+    private enum UniInterruption
+    {
+        Mill, BloomSearch, DrawnBloom, AllCallsDrawn, Macro
+    }
+
+    private static void StareAfterUni(UniInterruption scenario, bool reverse = false)
+    {
+        Start();
+        if (scenario == UniInterruption.Macro)
+        {
+            duel.Turn = 2;
+            ai.OnNewTurn();
+        }
+        var uni = Put(Uni, H);
+        var stare = Put(Snake, H);
+        if (scenario == UniInterruption.AllCallsDrawn)
+        {
+            for (int i = 0; i < 3; i++)
+                Put(Call, H);
+        }
+        else
+        {
+            Put(scenario == UniInterruption.DrawnBloom ? Bloom : CardId.GhostBelle, H);
+            Put(CardId.MaxxC, H);
+            Put(CardId.InfiniteImpermanence, H);
+        }
+
+        // Start from the observed Normal Summon, without assuming that Uni
+        // takes priority over an available Stare in the opening menu.
+        Move(uni, M);
+        duel.LastSummonPlayer = 0;
+        ai.OnSummoning();
+        AddLink(uni, 1);
+        if (scenario == UniInterruption.BloomSearch)
+        {
+            duel.SolvingChainIndex = 1;
+            Pick(Bloom, HintMsg.ToGrave, D, Changshi, Bloom, CardId.Mezuki);
+            var bloom = Put(Bloom, G);
+            typeof(ClientCard).GetProperty("Level").SetValue(uni, 4);
+            Solve(1);
+            AddLink(bloom);
+            Move(bloom, CardLocation.Removed);
+        }
+        AddLink(Put(Ash, G, 0, 1));
+        Solve(2);
+        Solve(1, true);
+        if (scenario == UniInterruption.BloomSearch)
+            Check(bot.Banished.Any(c => c.Id == Bloom) && !bot.HasInHand(Ghost),
+                "Ash stops Bloom's search without refunding its banish cost");
+        if (scenario == UniInterruption.Macro)
+        {
+            AddLink(Put((int)WindBot.Game.AI.Enums.Floodgate.MacroCosmos, S, 0, 1));
+            Solve(1);
+        }
+
+        var menu = Menu();
+        if (reverse)
+            Offer(menu, stare, 7, Snake * 16);
+        Offer(menu, uni, 3, Uni * 16);
+        if (!reverse)
+            Offer(menu, stare, 7, Snake * 16);
+        var action = ai.OnSelectIdleCmd(menu);
+        if (scenario == UniInterruption.AllCallsDrawn || scenario == UniInterruption.Macro)
+        {
+            Check(action.Action == MainPhaseAction.MainAction.ToEndPhase && stare.Location == H,
+                "hold Stare without a live Forgotten revival after " + scenario);
+            return;
+        }
+        if (scenario == UniInterruption.DrawnBloom)
+        {
+            Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 3,
+                "preserve the live Uni discard into a drawn Bloom after Ash stops the mill");
+            AddLink(uni);
+            duel.SolvingChainIndex = 1;
+            Check(Select(HintMsg.Discard, 1, 1, bot.Hand.ToArray()).Single().Id == Bloom,
+                "discard the drawn Bloom and retain Stare");
+            Solve(1);
+            return;
+        }
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 7,
+            "use Stare after Ash stops " + scenario + " with Uni still on the field");
+        AddLink(stare);
+        Move(stare, G);
+        Check(CostObserved() && bot.Hand.Count == 3, "Stare pays before the search response");
+        if (reverse)
+        {
+            AddLink(Put(CardId.MaxxC, G, 0, 1));
+            Solve(2);
+        }
+        duel.SolvingChainIndex = 1;
+        Pick(Forgotten, HintMsg.AddToHand, D, reverse
+            ? new[] { Forgotten, Call, Fortification } : new[] { Fortification, Call, Forgotten });
+        var field = Put(Forgotten, H);
+        Solve(1);
+        menu = Menu();
+        Offer(menu, field, 8, Forgotten * 16);
+        action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 8,
+            "use Forgotten to prepare Calls with Stare in the graveyard");
+        Move(field, S, 5);
+        AddLink(field);
+        duel.SolvingChainIndex = 1;
+        Check(ai.OnSelectYesNo(Forgotten * 16 + 2)
+            && Select(HintMsg.Set, 1, 3, C(Call, D), C(Call, D), C(Call, D)).Count == 3,
+            "accept the optional Set and choose all three distinct Calls");
+        for (int i = 0; i < 3; i++)
+            Put(Call, S, i).Position = (int)CardPosition.FaceDown;
+        Solve(1);
+        if (scenario != UniInterruption.Mill || reverse)
+            return;
+        duel.Player = 1;
+        duel.Turn++;
+        ai.OnNewTurn();
+        duel.Player = 0;
+        duel.Turn++;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        menu = Menu();
+        Offer(menu, uni, 6, Uni * 16 + 1);
+        action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 6,
+            "the surviving Uni can mill again on the next own turn");
+    }
+
     private static void UniDiscard()
     {
         Start();
@@ -1071,6 +1195,7 @@ internal static class PumpkingDeltaChecks
             AddLink(stare);
             Move(stare, G);
             Check(CostObserved(), "observe the Stare payment even when the planner timed out");
+            StareAfterUni(UniInterruption.Mill, true);
         }
         finally
         {
@@ -1224,6 +1349,12 @@ internal static class PumpkingDeltaChecks
         StrandedStare(true, true, macro: true);
         ResetDiscardedCall(false);
         ResetDiscardedCall(true);
+        StareAfterUni(UniInterruption.Mill);
+        StareAfterUni(UniInterruption.Mill, true);
+        StareAfterUni(UniInterruption.BloomSearch);
+        StareAfterUni(UniInterruption.DrawnBloom);
+        StareAfterUni(UniInterruption.AllCallsDrawn);
+        StareAfterUni(UniInterruption.Macro);
         StareWithoutSearchSlot();
         DirectAttackCall(SkillDrain, 1);
         DirectAttackCall(SkillDrain, 0);
