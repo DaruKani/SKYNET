@@ -1050,8 +1050,10 @@ internal static class TachyonChecks
             // CL1 Magnamhut targets Veiler. CL2 Destruction revives a
             // properly summoned 107 first. Baldrake merges both summons.
             xyz = Make(Tachyon, CardLocation.Grave, 1);
+            Set(xyz, "ProcCompleted", 0x0008);
             mag = Make(Magnamhut, CardLocation.Hand, 1);
             var veiler = Make(Veiler, CardLocation.Grave, 1);
+            veiler.Sequence = 1;
             var destruction = Make(Destruction, CardLocation.SpellZone, 1);
             enemy.Hand.Add(mag);
             enemy.Graveyard.Add(xyz);
@@ -1142,6 +1144,103 @@ internal static class TachyonChecks
         Check(ai.OnSelectChain(new[] { baldrake }, generic, optional, 0) == -1 && !ai.HaveSelectedCards(),
             laterSummon ? "A WATER Druiswurm cannot pay Baldrake's LIGHT or DARK tribute"
                 : "Keep the sole Tachyon Xyz when Baldrake has no spare tribute");
+    }
+
+    private static void NextSpiralXyz(ClientCard spiral, ClientCard mag, int boss)
+    {
+        duel.Turn++;
+        duel.Player = 0;
+        duel.Phase = DuelPhase.Main1;
+        duel.LastSummonedCards.Clear();
+        duel.LastSummonPlayer = -1;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        var menu = Menu();
+        Activate(menu, spiral, Spiral * 16);
+        Check(spiral.Location == CardLocation.Grave && ai.OnSelectIdleCmd(menu).Action == Action.Activate,
+            "Summon Galactic Spiral Dragon from the GY on the next turn");
+        Link(spiral, Spiral * 16, true);
+        Summoned(spiral, 4);
+        spiral.Position = (int)CardPosition.FaceUpDefence;
+        EndLink();
+        menu = Menu();
+        Activate(menu, spiral, Spiral * 16 + 1);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate,
+            "Use Spiral's field effect before offering any Rank 8 summons");
+        Link(spiral, Spiral * 16 + 1, true);
+        foreach (var monster in bot.GetFaceupMonsters().Where(c => c.Level > 0))
+            Set(monster, "Level", 8);
+        EndLink();
+        menu = Menu();
+        OfferRanks(menu, Draglubion, Harbinger, Dragluxion);
+        var action = ai.OnSelectIdleCmd(menu);
+        var rank = bot.ExtraDeck.First(c => c.Id == boss);
+        Check(action.Action == Action.SpSummon && menu.SpecialSummonableCards[action.Index] == rank,
+            "Choose " + rank.Name + " for the new pair");
+        var bodies = bot.GetFaceupMonsters().Where(c => c.Level == 8).Reverse().ToList();
+        var materials = ai.OnSelectCard(bodies, 2, 2, HintMsg.XyzMaterial, false);
+        Check(materials.Count == 2 && materials.Contains(mag) && materials.Contains(spiral),
+            "Use Spiral and Magnamhut as materials, keeping any fielded Druiswurm");
+        ai.CleanSelectMaterials();
+    }
+
+    private static void DruiswurmOrSpiral(bool reverse, bool target = true, bool monster = true,
+        int room = 3, bool spent = false)
+    {
+        Start(4, Magnamhut, Spiral, Druiswurm, Baldrake);
+        duel.Player = 1;
+        var mag = bot.Hand[0];
+        var spiral = bot.Hand[1];
+        var druis = bot.Hand[2];
+        var veiler = Make(Veiler, CardLocation.Grave, 1);
+        if (target) duel.Fields[1].Graveyard.Add(veiler);
+        if (monster)
+        {
+            OpposingSummon();
+            // A defender precludes the faster Draglubion / Numeron lethal.
+            duel.Fields[1].MonsterZone[0].Position = (int)CardPosition.FaceUpDefence;
+        }
+        if (spent)
+        {
+            Link(druis, 0, false);
+            Target(veiler);
+            EndLink(true);
+        }
+        Move(bot.Hand[3], CardLocation.Removed);
+        Move(spiral, CardLocation.Grave);
+        Move(druis, CardLocation.Grave);
+        Move(bot.ExtraDeck.First(c => c.Id == Tachyon), CardLocation.MonsterZone);
+        ResolveDroll();
+        Summoned(mag, 1);
+        foreach (int id in new[] { Neo, Draglubion, Harbinger }.Take(3 - room))
+            Move(bot.ExtraDeck.First(c => c.Id == id), CardLocation.MonsterZone, bot.GetMonsterCount());
+        Check(ai.OnSelectEffectYn(mag, -1), "Register Magnamhut with Druiswurm and Spiral in the GY");
+        Link(mag, 0, true);
+        EndLink();
+        duel.Phase = DuelPhase.End;
+        ai.OnNewPhase();
+        bool live = target && monster && room >= 2 && !spent;
+        var offers = reverse ? new[] { druis, spiral } : new[] { spiral, druis };
+        var chosen = ai.OnSelectCard(offers, 1, 1, HintMsg.AddToHand, false).Single();
+        Check(chosen == (live ? druis : spiral), live
+            ? "Recover live Druiswurm and leave Spiral usable from the GY" + (reverse ? " in reverse order" : "")
+            : "Keep Spiral with " + (!target ? "no opposing target" : !monster ? "no opposing monster"
+                : room < 2 ? "fewer than two free zones" : "Druiswurm's hand effect spent"));
+        if (!live) return;
+        Move(druis, CardLocation.Hand);
+        Check(ai.OnSelectChain(new[] { druis }, new[] { 0 }, new[] { false }, 0) == 0,
+            "Activate the recovered Druiswurm before leaving the opposing End Phase");
+        Link(druis, 0, false);
+        Check(ai.OnSelectCard(new[] { spiral, veiler }, 1, 1, HintMsg.Remove, false).Single() == veiler,
+            "Druiswurm banishes the public opposing Veiler and preserves Spiral");
+        Target(veiler);
+        duel.SolvingChainIndex = 1;
+        duel.RemoveCard(CardLocation.Grave, veiler, 1, veiler.Sequence);
+        duel.AddCard(CardLocation.Removed, veiler, 1, 0, (int)CardPosition.FaceUpAttack, veiler.Id);
+        ai.OnMove(veiler, 1, (int)CardLocation.Grave, 1, (int)CardLocation.Removed);
+        Summoned(druis, 3);
+        EndLink();
+        NextSpiralXyz(spiral, mag, Harbinger);
     }
 
     private static void MagnamhutAfterDroll()
@@ -2081,6 +2180,14 @@ internal static class TachyonChecks
         RegainedChainControls();
         BaldrakeAfterXyz(args[1], false);
         BaldrakeAfterXyz(args[1], true);
+        DruiswurmOrSpiral(false);
+        DruiswurmOrSpiral(true);
+        DruiswurmOrSpiral(true, room: 2);
+        DruiswurmOrSpiral(false, target: false);
+        DruiswurmOrSpiral(true, monster: false);
+        DruiswurmOrSpiral(false, room: 0);
+        DruiswurmOrSpiral(true, room: 1);
+        DruiswurmOrSpiral(true, spent: true);
         SeyfertFollowUp(6, 2, false);
         SeyfertFollowUp(6, 1, false);
         SeyfertFollowUp(6, 2, true);

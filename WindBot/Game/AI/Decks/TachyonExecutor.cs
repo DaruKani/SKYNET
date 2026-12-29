@@ -1201,6 +1201,15 @@ namespace WindBot.Game.AI.Decks
                 && (!Hand(CardId.Infinity) || _infinityUsed) && Ready() && DefaultCheckWhetherBotCanSearch();
         }
 
+        private bool CanExtendWithDruiswurm()
+        {
+            // Banish an opposing target now and leave a zone for Spiral next turn.
+            return Duel.Player == 1 && Enemy.GetMonsterCount() > 0 && Enemy.Graveyard.Any(LightOrDark)
+                && !usedBystials.Contains(CardId.Druiswurm) && !DefaultCheckWhetherCardIdIsNegated(CardId.Druiswurm)
+                && Bot.MonsterZone.Take(5).Count(c => c == null) >= 2
+                && Bot.GetFaceupMonsters().Any(c => LightOrDark(c) && c.HasRace(CardRace.Dragon));
+        }
+
         private bool SawOpposingSummon()
         {
             return Duel.LastSummonPlayer == 1 && Duel.LastSummonedCards.Any(c => c != null
@@ -1538,8 +1547,11 @@ namespace WindBot.Game.AI.Decks
                 if (!DefaultCheckWhetherBotCanDraw() && cards.All(c => c.Location == CardLocation.Grave)
                     && (preferred == null || preferred[0].IsCode(CardId.Lubellion)))
                 {
-                    bool search = !Hand(CardId.Lubellion) && Bot.HasInDeck(CardId.Magnamhut, CardId.Druiswurm, CardId.Baldrake);
+                    bool search = cards.Any(c => c.IsCode(CardId.Lubellion)) && !Hand(CardId.Lubellion)
+                        && Bot.HasInDeck(CardId.Magnamhut, CardId.Druiswurm, CardId.Baldrake);
                     preferred = Prefer(cards, min, max, search ? CardId.Lubellion : CardId.Spiral) ?? preferred;
+                    if (preferred != null && preferred[0].IsCode(CardId.Spiral) && CanExtendWithDruiswurm())
+                        preferred = Prefer(cards, min, max, CardId.Druiswurm) ?? preferred;
                     // The host can also offer Dragons that return to the Extra
                     // Deck. Take a hand card first and save Satellite for battle.
                     if (preferred == null && min == 1 && max == 1 && cards.Count > 0)
