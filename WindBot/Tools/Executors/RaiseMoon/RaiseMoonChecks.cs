@@ -1592,6 +1592,80 @@ internal static class RaiseMoonChecks
         }
     }
 
+    private static void VillagePlanner()
+    {
+        foreach (string state in new[] { "only Cielo", "Veiler", "disabled Veiler", "face-down Veiler",
+            "no enemy caster", "disabled Village", "spare Carol", "disabled Cielo",
+            "disabled Cielo without Bets", "second Cielo", "no caster" })
+        foreach (bool reverse in new[] { false, true })
+        {
+            Open(Fallen);
+            duel.Turn = 2;
+            bool noBets = state == "disabled Cielo without Bets";
+            if (noBets)
+                while (bot.HasInExtra(Bets))
+                    Dump(Bets);
+            var field = EnemyFieldCard(68462976, CardLocation.SpellZone, 5);
+            if (state == "disabled Village")
+                Disable(field);
+            if (state != "no enemy caster")
+                EnemyFieldCard(Magician, CardLocation.MonsterZone, 3);
+            EnemyFieldCard(7894706, CardLocation.MonsterZone, 1);
+            var lapi = Monster(Lapi, 0);
+            var other = Monster(state == "no caster" ? Carol : Cielo, 3);
+            var support = state.Contains("Veiler") ? Monster(97268402, 4) : null;
+            if (state == "disabled Veiler")
+                Disable(support);
+            if (state == "face-down Veiler")
+                support.Position = (int)CardPosition.FaceDownDefence;
+            bool spare = state == "spare Carol" || state == "disabled Cielo" || noBets || state == "second Cielo";
+            var third = spare ? Monster(state == "second Cielo" ? Cielo : Carol, 2) : null;
+            if (state == "disabled Cielo" || noBets)
+                Disable(other);
+            else if (other.Id == Cielo)
+            {
+                Link(other, 2, true);
+                ai.OnDraw(0);
+                Finish();
+            }
+            var materials = spare ? new[] { other, third, lapi } : new[] { other, lapi };
+            if (reverse)
+                Array.Reverse(materials);
+            string label = state + " reverse=" + reverse;
+            bool protect = state == "only Cielo" || state == "face-down Veiler" || state == "no caster";
+            int maximum = protect ? 2 : materials.Length;
+            Check("Village fallback evaluates the remaining casters " + label,
+                (noBets || Summon(Bets) == protect) && (protect || Summon(Jackpot)));
+            var fallback = ai.OnSelectCard(materials, 2, maximum, HintMsg.XyzMaterial, false);
+            Check("Village fallback uses only the chosen pair " + label, fallback.Count == 2 &&
+                fallback.All(materials.Contains) && fallback.Contains(lapi) &&
+                (!spare || materials.Except(fallback).Single().HasRace(CardRace.SpellCaster)));
+            ai.CleanSelectMaterials();
+
+            var main = Idle();
+            // Protected Bets can keep a live Lapi. If only JACKPOT is
+            // offered, leave the disabled Spellcaster for Fallen instead.
+            bool keepLapi = state == "disabled Cielo";
+            int expected = protect || keepLapi ? Bets : Jackpot;
+            var offers = noBets ? new[] { Extra(Jackpot) } : new[] { Extra(Jackpot), Extra(Bets) };
+            if (reverse)
+                Array.Reverse(offers);
+            foreach (var xyz in offers)
+            {
+                xyz.ActionIndex[1] = main.SpecialSummonableCards.Count;
+                main.SpecialSummonableCards.Add(xyz);
+            }
+            Planned("Village planner forecasts the field after overlay " + label,
+                MainPhaseAction.MainAction.SpSummon, offers[0].IsCode(expected) ? 0 : 1);
+            var pair = ai.OnSelectCard(materials, 2, expected == Bets ? 2 : maximum, HintMsg.XyzMaterial, false);
+            Check("Village planner preserves the chosen pair and hand spell " + label,
+                pair.Count == 2 && pair.All(materials.Contains) &&
+                (keepLapi ? pair.Contains(other) && pair.Contains(third) : pair.Contains(lapi) &&
+                    (!spare || materials.Except(pair).Single().HasRace(CardRace.SpellCaster))) &&
+                bot.Hand.Single().IsCode(Fallen));
+        }
+    }
+
     private static void FallenSpellLocks()
     {
         const int order = 61740673, fragrance = 58921041;
@@ -3989,6 +4063,7 @@ internal static class RaiseMoonChecks
         FallenSpellLocks();
         FragranceSetTiming();
         VillageLapi();
+        VillagePlanner();
         OgreOrFallen();
         GraveRecovery();
         MatchDecisions();
