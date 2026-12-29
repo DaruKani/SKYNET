@@ -1637,6 +1637,101 @@ internal sealed class KairyuShinChecks
             "banish Warrior and keep Kraken for its return" + label);
     }
 
+    private void SpecialSummoned(ClientCard monster)
+    {
+        _duel.SummoningCards.Add(monster);
+        _ai.OnSpSummoned();
+        _duel.SummoningCards.Clear();
+    }
+
+    private void FifthSummon(bool keepJelly, int partner)
+    {
+        _duel.Turn = 9;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        Place(Ocean, CardLocation.SpellZone, 5);
+        var enemy = Opponent(Giga, 0);
+        var penguin = Place(Penguin, CardLocation.MonsterZone);
+        SpecialSummoned(penguin);
+        var jelly = Place(Jelly, CardLocation.MonsterZone, 1);
+        _duel.LastSummonPlayer = 0;
+        _duel.SummoningCards.Add(jelly);
+        _ai.OnSummoning();
+        _duel.SummoningCards.Clear();
+        var body = Place(partner, CardLocation.Hand);
+        Chain(jelly, Jelly * 16);
+        Place(Ocean, CardLocation.Grave);
+        _duel.SolvingChainIndex = 1;
+        Move(body, CardLocation.MonsterZone, 2);
+        SpecialSummoned(body);
+        End();
+        var sonar = Place(Sonar, CardLocation.SpellZone);
+        Chain(sonar);
+        _duel.SolvingChainIndex = 1;
+        var kraken = Place(Kraken, CardLocation.Hand);
+        SpecialSummoned(Place(Giga, CardLocation.MonsterZone, 3));
+        End();
+        Move(sonar, CardLocation.Grave);
+        // Kraken is the fifth summon. Its return and destruction finish before Nibiru can activate.
+        Chain(kraken, Kraken * 16);
+        _duel.SolvingChainIndex = 1;
+        Move(kraken, CardLocation.MonsterZone, 4);
+        SpecialSummoned(kraken);
+        var returned = keepJelly ? penguin : jelly;
+        Move(returned, CardLocation.Hand);
+        Bot.Hand.Add(returned);
+        _duel.Fields[1].MonsterZone[0] = null;
+        enemy.Location = CardLocation.Grave;
+        _duel.Fields[1].Graveyard.Add(enemy);
+        End();
+    }
+
+    private void NibiruResponse(bool keepJelly, bool reverse, int partner = Dragon)
+    {
+        const int nibiru = 27204311;
+        var trap = Place(Stealth, CardLocation.SpellZone, 1);
+        FifthSummon(keepJelly, partner);
+        var desc = Stealth * 16 + 1;
+        Check(_ai.OnSelectChain(new[] { trap }, new[] { desc }, new[] { false }, 0) == -1,
+            "five summons alone do not justify a Stealth payment");
+        Chain(Card(nibiru, CardLocation.Hand, 1), nibiru * 16);
+        if (keepJelly)
+        {
+            var jelly = Bot.MonsterZone[1];
+            var offers = reverse ? new[] { jelly, trap } : new[] { trap, jelly };
+            int choice = _ai.OnSelectChain(offers, offers.Select(c => c.Id * 16 + 1).ToArray(), new[] { false, false }, 0);
+            Check(choice == Array.IndexOf(offers, jelly), "prefer the live Jellyfish negate to banishing a WATER");
+            Chain(jelly, Jelly * 16 + 1);
+            Check(_ai.OnSelectChain(new[] { trap }, new[] { desc }, new[] { false }, 0) == -1
+                && !_ai.HaveSelectedCards(), "hold Stealth while Jellyfish answers Nibiru");
+            _duel.SolvingChainIndex = 2;
+            _duel.NegatedChainIndexList.Add(1);
+            Check(_ai.OnSelectYesNo(Jelly * 16 + 2), "take the offered Jellyfish boost after negating Nibiru");
+            _ai.OnChainSolved(2);
+            End();
+            Check(_ai.OnSelectChain(new[] { trap }, new[] { desc }, new[] { false }, 0) == -1,
+                "retire the Nibiru response after the chain");
+            return;
+        }
+        Check(_ai.OnSelectChain(new[] { trap }, new[] { desc }, new[] { false }, 0) == 0,
+            "use Stealth to save a WATER when Jellyfish has returned to hand");
+        Chain(trap, desc);
+        var cards = Bot.GetFaceupMonsters().ToArray();
+        if (reverse) Array.Reverse(cards);
+        var saved = Pick(HintMsg.Remove, cards);
+        Check(saved == Bot.MonsterZone[2] && !_ai.HaveSelectedCards(),
+            "banish the threatened " + NamedCard.Get(partner).Name + " before Nibiru releases the field");
+        Move(saved, CardLocation.Removed);
+        Bot.Banished.Add(saved);
+        _duel.SolvingChainIndex = 2;
+        _ai.OnChainSolved(2);
+        _duel.SolvingChainIndex = 1;
+        foreach (var other in Bot.GetFaceupMonsters().ToArray()) Move(other, CardLocation.Grave);
+        End();
+        Check(Bot.Banished.Contains(saved) && !Bot.Graveyard.Contains(saved) && !_ai.HaveSelectedCards(),
+            "the saved card stays outside Nibiru's release group");
+    }
+
     public static void Main(string[] args)
     {
         NamedCardsManager.Init(Path.GetFullPath(args[0]));
@@ -1782,6 +1877,11 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().PendingSeaII(Ocean);
         new KairyuShinChecks().PendingSeaII(0);
         new KairyuShinChecks().PendingSeaII(SeaII);
+        new KairyuShinChecks().NibiruResponse(true, false);
+        new KairyuShinChecks().NibiruResponse(true, true);
+        new KairyuShinChecks().NibiruResponse(false, false);
+        new KairyuShinChecks().NibiruResponse(false, true);
+        new KairyuShinChecks().NibiruResponse(false, true, Whale);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }

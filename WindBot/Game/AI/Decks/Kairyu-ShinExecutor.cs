@@ -1317,6 +1317,34 @@ namespace WindBot.Game.AI.Decks
             return Bot.LifePoints <= 0 || damage < Bot.LifePoints;
         }
 
+        private int PendingNibiru()
+        {
+            if (Duel.SolvingChainIndex != 0)
+                return -1;
+            for (int i = Duel.CurrentChainInfo.Count - 1; i >= 0; --i)
+            {
+                ChainInfo link = Duel.CurrentChainInfo[i];
+                if (link.ActivatePlayer == 1 && link.ActivateLocation == CardLocation.Hand
+                    && link.IsActivateCode(_CardId.NibiruThePrimalBeing) && !Duel.NegatedChainIndexList.Contains(i + 1))
+                    return i;
+            }
+            return -1;
+        }
+
+        private bool NeedsNibiruRescue()
+        {
+            int index = PendingNibiru();
+            if (index < 0)
+                return false;
+            // Jellyfish can only negate the immediately preceding link.
+            if (index + 1 == Duel.CurrentChainInfo.Count)
+                return true;
+            ChainInfo reply = Duel.CurrentChainInfo[index + 1];
+            return reply.ActivatePlayer != 0 || !reply.IsActivateCode(CardId.Jellyfish)
+                || reply.ActivateDescription != Util.GetStringId(CardId.Jellyfish, 1)
+                || Duel.NegatedChainIndexList.Contains(index + 2);
+        }
+
         private bool UseStealthAttack()
         {
             if (!Ready())
@@ -1330,7 +1358,9 @@ namespace WindBot.Game.AI.Decks
             ClientCard rescue;
             if (PendingKraken(out rescue) != null)
                 return rescue != null;
-            if (ActivateDescription == Util.GetStringId(CardId.StealthAttack, 1) && DrainTarget() != null)
+            if (ActivateDescription == Util.GetStringId(CardId.StealthAttack, 1)
+                && (DrainTarget() != null || (NeedsNibiruRescue() && Bot.GetFaceupMonsters().Any(c =>
+                    c.HasAttribute(CardAttribute.Water) && !c.HasType(CardType.Token)))))
                 return true;
             // The core can advance directly from BattleStart to Main2. Protect the
             // temporary body on a real battle prompt, before its end-of-battle destruction.
@@ -1683,6 +1713,14 @@ namespace WindBot.Game.AI.Decks
                 ClientCard dragon = DrainTarget();
                 if (dragon != null && own.Contains(dragon))
                     return new[] { dragon };
+                if (NeedsNibiruRescue())
+                {
+                    // Nibiru tributes on resolution. Preserve the lock for the End Phase return.
+                    return Prefer(own.Where(c => c.Location == CardLocation.MonsterZone && c.IsFaceup()
+                        && c.HasAttribute(CardAttribute.Water) && !c.HasType(CardType.Token)).ToList(),
+                        min, max, CardId.Kairyu, CardId.Jellyfish, CardId.Whale, CardId.Kraken,
+                        CardId.Raiho, CardId.Gagagigo, CardId.Atlantis, CardId.Penguin);
+                }
             }
             if (source == CardId.StealthAttack && hint == HintMsg.Remove && SaveDefender() && own.Contains(Bot.BattlingMonster))
                 return new[] { Bot.BattlingMonster };
