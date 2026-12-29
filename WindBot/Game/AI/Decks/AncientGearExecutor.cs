@@ -235,7 +235,7 @@ namespace WindBot.Game.AI.Decks
                 CanDraw = DefaultCheckWhetherBotCanDraw(),
                 DeckToGrave = !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck),
                 FieldToGrave = !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone),
-                TownToGrave = !DefaultCheckWhetherBotWillBeBanished(CardType.Spell, CardLocation.SpellZone),
+                TownToGrave = TownCanTrigger(),
                 TownRevive = TownCanRevive(),
                 Tax = enemyResolvedEffectIdList.Contains(_CardId.MaxxC),
                 Fuwalos = enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos),
@@ -261,6 +261,15 @@ namespace WindBot.Game.AI.Decks
             foreach (int id in MainList.Distinct())
                 state.Deck.AddRange(Enumerable.Repeat(id, Math.Max(0, Bot.GetCardCountInDeck(id))));
             return state;
+        }
+
+        private static int[] TankerTargets(bool useStatue, bool haveFusion)
+        {
+            if (!useStatue)
+                return new[] { CardId.Dark, CardId.Golem, CardId.Wyvern, CardId.Statue, CardId.Hound, CardId.Box };
+            // Original Golem enables a held Fusion but cannot search for one.
+            return new[] { CardId.Dark, haveFusion ? CardId.Golem : CardId.Statue,
+                haveFusion ? CardId.Statue : CardId.Golem, CardId.Wyvern, CardId.Hound, CardId.Box };
         }
 
         // Resolve trigger searches in their own snapshot. No draw is inserted
@@ -304,10 +313,10 @@ namespace WindBot.Game.AI.Decks
             if (id == CardId.Hound && !special) p.Burn += 600;
             if (id == CardId.Tanker && !p.Tanker && p.Free > 0)
             {
-                bool statue = !p.GolemName && !p.Statue && p.Deck.Contains(CardId.Dark) && p.Slots > 0
+                bool town = !p.Boost && p.Free >= 2 && p.TownToGrave && p.Spells.Contains(CardId.Town);
+                bool statue = !town && !p.GolemName && !p.Statue && p.Deck.Contains(CardId.Dark) && p.Slots > 0
                     && (p.Hand.Contains(CardId.Fusion) || !p.Dark && p.CanSearch && p.Deck.Contains(CardId.Fusion));
-                var targets = new[] { CardId.Dark, CardId.Golem, statue ? CardId.Statue : CardId.Wyvern,
-                    statue ? CardId.Wyvern : CardId.Statue, CardId.Hound, CardId.Box };
+                var targets = TankerTargets(statue, p.Hand.Contains(CardId.Fusion));
                 int target = targets.FirstOrDefault(c => p.Hand.Contains(c) || p.Enemies > 0 && p.Grave.Contains(c));
                 if (target != 0)
                 {
@@ -511,7 +520,7 @@ namespace WindBot.Game.AI.Decks
                 draw.FreeGolem = true;
                 yield return draw;
             }
-            if (p.Field.Contains(CardId.Tanker) && !p.Pair && !p.Boost && p.Free > 0
+            if (p.Field.Contains(CardId.Tanker) && !p.Pair && !p.Boost && p.Free > 0 && p.TownToGrave
                 && p.Spells.Contains(CardId.Town) && (p.Deck.Contains(CardId.Dark) || p.Hand.Contains(CardId.Dark)))
             {
                 var town = p.Copy();
@@ -1353,6 +1362,13 @@ namespace WindBot.Game.AI.Decks
             return Bot.GetFaceupMonsters().Any(c => c.Id == CardId.Dark && c.IsDisabled());
         }
 
+        private bool TownCanTrigger()
+        {
+            return !DefaultCheckWhetherBotWillBeBanished(CardType.Spell, CardLocation.SpellZone)
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Town)
+                && (!Field(CardId.Town) || Bot.HasInSpellZone(CardId.Town, true, true));
+        }
+
         private bool TownCanRevive()
         {
             return !Enemy.HasInSpellZone((int)Enums.Floodgate.Necrovalley, true, true);
@@ -1360,7 +1376,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool ScheduleBallista()
         {
-            if (!TownTarget() || DefaultCheckWhetherBotWillBeBanished(CardType.Spell, CardLocation.SpellZone)) return false;
+            if (!TownTarget() || !TownCanTrigger()) return false;
             var spent = Bot.GetFaceupMonsters().Where(c => c.IsDisabled() && c.HasRace(CardRace.Machine)
                 && c.HasAttribute(CardAttribute.Earth)).ToList();
             var low = spent.Where(c => c.IsCode(CardId.Statue, CardId.Wyvern, CardId.Tanker, CardId.Box, CardId.Hound))
@@ -1530,7 +1546,14 @@ namespace WindBot.Game.AI.Decks
                 && Bot.MonsterZone.Take(5).Any(c => c == null) && Bot.HasInDeck(CardId.Dark)
                 && !DefaultCheckWhetherCardIdIsNegated(CardId.Dark) && !DefaultCheckAllAvailableSpellColumnNegated()
                 && (Hand(CardId.Fusion) || !darkUsed && Searchable(CardId.Fusion)))
-                return Prefer(cards, min, max, CardId.Dark, CardId.Golem, CardId.Statue, CardId.Wyvern);
+            {
+                // With a second free zone Tanker can destroy Geartown for Dark,
+                // preserving Wyvern's search and both bodies for Ballista.
+                bool town = !boostUsed && Bot.MonsterZone.Take(5).Count(c => c == null) >= 2
+                    && Bot.HasInMonstersZone(CardId.Tanker, notDisabled: true, faceUp: true)
+                    && !DefaultCheckWhetherCardIdIsNegated(CardId.Tanker) && Field(CardId.Town) && TownCanTrigger();
+                return Prefer(cards, min, max, TankerTargets(!town, Hand(CardId.Fusion)));
+            }
             if ((source == CardId.Statue || source == CardId.Catapult) && hint == HintMsg.SpSummon
                 && Hand(CardId.Dark) && !tankerUsed && Bot.MonsterZone.Take(5).Count(c => c == null) >= 2)
                 return Prefer(cards, min, max, CardId.Tanker, CardId.Dark);

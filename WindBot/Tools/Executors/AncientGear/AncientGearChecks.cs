@@ -530,6 +530,45 @@ internal static class AncientGearChecks
             && bot.Graveyard.Contains(statue) && bot.MonsterZone[0] == tanker, "Keep Tanker and recruit Dark Golem");
     }
 
+    private static void TankerAlternatives(string condition, int expected)
+    {
+        bool town = condition == "Geartown" || condition == "spent boost" || condition == "Macro Cosmos"
+            || condition == "Crossout" || condition == "reversed";
+        Start(condition == "Geartown" || condition == "reversed" ? 1 : 2, Id.Tanker, Id.Wyvern, Id.Statue,
+            town ? Id.Town : Id.Golem, condition == "Fusion drawn" ? Id.Fusion : Id.AshBlossomJoyousSpring);
+        if (town) LeaveHand(Id.Town, CardLocation.SpellZone, 5);
+        if (condition == "Macro Cosmos")
+            duel.AddCard(CardLocation.SpellZone, 30241314, 1, 0, (int)CardPosition.FaceUpAttack);
+        if (condition == "spent boost")
+        {
+            BeginLink(Body(Id.Tanker, 0), Id.Tanker * 16 + 1);
+            duel.SolvingChainIndex = 1;
+            ai.OnChainSolved(1);
+            FinishChain();
+        }
+        if (condition == "Crossout")
+        {
+            ClientCard crossout = Make(65681983, CardLocation.SpellZone);
+            crossout.Controller = 1;
+            BeginLink(crossout);
+            duel.SolvingChainIndex = 1;
+            duel.AddCard(CardLocation.Removed, Id.Town, 1, 0, (int)CardPosition.FaceUpAttack);
+            ai.OnMove(duel.Fields[1].Banished.Single(), 1, (int)CardLocation.Deck, 1, (int)CardLocation.Removed);
+            ai.OnChainSolved(1);
+            FinishChain();
+        }
+        if (condition == "Droll") ResolveSearchLock(94145021, false);
+        if (condition == "spent Dark") NegateWithAsh(Make(Id.Dark, CardLocation.MonsterZone), Id.Dark * 16);
+        ClientCard tanker = LeaveHand(Id.Tanker, CardLocation.MonsterZone, 1);
+        BeginLink(tanker, Id.Tanker * 16);
+        duel.SolvingChainIndex = 1;
+        var offers = bot.Hand.Where(c => c.IsCode(Id.Golem, Id.Statue, Id.Wyvern)).ToList();
+        if (condition == "reversed") offers.Reverse();
+        ClientCard choice = offers.Single(c => c.Id == expected);
+        Check(ai.OnSelectCard(offers, 1, 1, HintMsg.SpSummon, false).Single() == choice && !ai.HaveSelectedCards(),
+            "Tanker keeps the route through " + choice.Name + " with " + condition);
+    }
+
     private static void TributeStatue(ClientCard statue)
     {
         bot.MonsterZone[statue.Sequence] = null;
@@ -1372,6 +1411,12 @@ internal static class AncientGearChecks
         CatapultWithDark(true);
         foreach (string condition in new[] { "Dark in hand", "both Dark Golems banished", "Ash", "open", "reversed", "new turn" })
             TankerStatue(condition);
+        foreach (string condition in new[] { "Fusion drawn", "Droll", "spent Dark" })
+            TankerAlternatives(condition, Id.Golem);
+        foreach (string condition in new[] { "spent boost", "Macro Cosmos", "Crossout", "original Golem" })
+            TankerAlternatives(condition, Id.Statue);
+        TankerAlternatives("Geartown", Id.Wyvern);
+        TankerAlternatives("reversed", Id.Wyvern);
         BattleChecks();
         foreach (MegatonBoard board in Enum.GetValues(typeof(MegatonBoard)))
             MegatonChecks(board);
