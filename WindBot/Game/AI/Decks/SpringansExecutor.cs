@@ -57,6 +57,7 @@ namespace WindBot.Game.AI.Decks
             public const int Chixiao = 69248256; // Swordsoul Grandmaster - Chixiao
             public const int Dragite = 9464441; // Adamancipator Risen - Dragite
             public const int Qixing = 47710198; // Swordsoul Sinister Sovereign - Qixing Longyuan
+            public const int Chengying = 96633955; // Swordsoul Supreme Sovereign - Chengying
         }
 
         private static readonly int[] MainList =
@@ -106,7 +107,7 @@ namespace WindBot.Game.AI.Decks
         private readonly HashSet<ClientCard> hosts = new HashSet<ClientCard>();
         private readonly HashSet<int> spent = new HashSet<int>();
         private bool normalUsed, fieldUsed, bearLock, hammerLock, bearUsed, rockeyUsed, springUsed;
-        private bool enemyChixiaoUsed, enemyDragiteUsed;
+        private bool enemyChixiaoUsed, enemyDragiteUsed, enemyChengyingUsed;
         private bool enemyQixingMonsterUsed, enemyQixingSpellUsed;
         private int summons;
         private ClientCard properMerry;
@@ -901,7 +902,7 @@ namespace WindBot.Game.AI.Decks
                 prepared = menu;
                 choice = Decide(menu);
             }
-            if (choice == null) return !disconnected.IsCancellationRequested && fallback;
+            if (choice == null) return !disconnected.IsCancellationRequested && fallback && !DeferGolgonda(menu);
             Step step = choice.First;
             if (step == null) return false;
             Offer offer = step.Offer;
@@ -960,7 +961,7 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnNewTurn();
             normalUsed = fieldUsed = bearLock = hammerLock = bearUsed = rockeyUsed = springUsed = payingTally = false;
-            enemyChixiaoUsed = enemyDragiteUsed = false;
+            enemyChixiaoUsed = enemyDragiteUsed = enemyChengyingUsed = false;
             enemyQixingMonsterUsed = enemyQixingSpellUsed = false;
             summons = 0;
             hammerForShuraig = null;
@@ -1040,6 +1041,7 @@ namespace WindBot.Game.AI.Decks
                 // Both Chixiao effects share a use. Only Dragite's negate
                 // spends its response, even if the effect is then negated.
                 if (link.IsActivateCode(CardId.Chixiao)) enemyChixiaoUsed = true;
+                if (link.IsActivateCode(CardId.Chengying)) enemyChengyingUsed = true;
                 if (link.IsActivateCode(CardId.Dragite) && link.ActivateDescription == Util.GetStringId(CardId.Dragite, 1))
                     enemyDragiteUsed = true;
                 if (link.IsActivateCode(CardId.Qixing))
@@ -1360,6 +1362,37 @@ namespace WindBot.Game.AI.Decks
                     || card.IsCode(CardId.Booty) && (Bot.HasInDeck(CardId.Golgonda) || !GraveLocked() && Grave(CardId.Golgonda)));
         }
 
+        private bool CanBanishOnEmptyField()
+        {
+            return !resolvedEffectIdList.Contains(_CardId.ArtifactLancea)
+                && !Enemy.HasInSpellZone(_CardId.ImperialIronWall, true, true);
+        }
+
+        private bool DeferGolgonda(MainPhase menu)
+        {
+            // The fallback reaches Booty before Fraktall. If a response
+            // banishes Fraktall, Chengying needs both a field and a GY card.
+            if (Type != ExecutorType.Activate || Card.Location != CardLocation.Hand
+                || !Card.IsCode(CardId.Booty, CardId.Golgonda) || !Bot.IsFieldEmpty()
+                || enemyChengyingUsed || !CanBanishOnEmptyField() || bearLock || hammerLock
+                || !Enemy.GetFaceupMonsters().Any(c => c.IsCode(CardId.Chengying) && !DefaultCheckWhetherCardIsNegated(c))
+                || !OpensGolgonda(Card) || DefaultSpellWillBeNegated(Card) || DefaultCheckWhetherSpellActivateWillBeNegated(Card)
+                || spent.Contains(CardId.Fraktall) || spent.Contains(CardId.Nervall)
+                || !Bot.HasInDeck(CardId.Nervall) || DefaultCheckWhetherCardIdIsNegated(CardId.Nervall)
+                || Bot.HasInDeck(CardId.Kitt) && (spent.Contains(CardId.Kitt) || DefaultCheckWhetherCardIdIsNegated(CardId.Kitt))
+                || !DefaultCheckWhetherBotCanSearch() || !Bot.HasInDeck(CardId.Fraktall, CardId.SpringKitt)
+                || DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand)
+                || DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck)) return false;
+            for (int i = 0; i < menu.ActivableCards.Count; i++)
+            {
+                ClientCard offer = menu.ActivableCards[i];
+                if (offer.Controller == 0 && offer.Location == CardLocation.Hand && offer.IsCode(CardId.Fraktall)
+                    && menu.ActivableDescs[i] == Util.GetStringId(CardId.Fraktall, 0)
+                    && !DefaultCheckWhetherCardIsNegated(offer)) return true;
+            }
+            return false;
+        }
+
         private bool HasOpeningPlay(MainPhase menu)
         {
             bool zoo = Bot.HasInExtra(CardId.Drident) && (Bot.HasInDeck(CardId.Ratpier)
@@ -1391,8 +1424,7 @@ namespace WindBot.Game.AI.Decks
                 || Card.Location != CardLocation.Hand || !Duel.MainPhase.ActivableCards.Contains(Card)
                 || !Bot.IsFieldEmpty() || !Ready() || AI.HaveSelectedCards() || !HasOpeningPlay(Duel.MainPhase)) return false;
             var active = Enemy.GetFaceupMonsters().Where(c => !DefaultCheckWhetherCardIsNegated(c)).ToList();
-            bool canBanish = !resolvedEffectIdList.Contains(_CardId.ArtifactLancea)
-                && !Enemy.HasInSpellZone(_CardId.ImperialIronWall, true, true);
+            bool canBanish = CanBanishOnEmptyField();
             // Qixing can burn us for the trap before it resolves. Its other
             // banish can remove Merrymaker before we can rank up.
             if (canBanish && !enemyQixingSpellUsed && Bot.LifePoints <= 1200 && active.Any(c => c.IsCode(CardId.Qixing)))

@@ -586,10 +586,13 @@ internal static class SpringansChecks
         QixingWindow("new turn", qixing);
     }
 
-    private static void InterruptFraktall(bool ash)
+    private static void InterruptFraktall(bool ash, ClientCard fraktall = null)
     {
-        ClientCard fraktall = DeckCard(Id.Fraktall);
-        duel.AddCard(CardLocation.Hand, fraktall, 0, bot.Hand.Count, fraktall.Position, fraktall.Id);
+        if (fraktall == null)
+        {
+            fraktall = DeckCard(Id.Fraktall);
+            duel.AddCard(CardLocation.Hand, fraktall, 0, bot.Hand.Count, fraktall.Position, fraktall.Id);
+        }
         BeginLink(fraktall, Id.Fraktall * 16);
         LeaveHand(fraktall.Id, CardLocation.Grave);
         ClientCard response = ash ? Make(Id.AshBlossomJoyousSpring, CardLocation.Grave) : Make(24224830, CardLocation.SpellZone);
@@ -670,9 +673,14 @@ internal static class SpringansChecks
         duel.LastSummonedCards.Add(zexal);
         ai.OnSpSummoned();
         duel.LastSummonedCards.Clear();
-        menu = Menu();
+        FieldAfterFraktall(starter, scenario, zexal);
+    }
+
+    private static void FieldAfterFraktall(int starter, string scenario, ClientCard zexal)
+    {
+        MainPhase menu = Menu();
         OfferHandEffect(menu, starter);
-        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Resume the field line after Zexal, " + scenario);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Resume the field line after Fraktall, " + scenario);
         ClientCard field;
         if (starter == Id.Booty)
         {
@@ -724,7 +732,108 @@ internal static class SpringansChecks
         duel.SolvingChainIndex = 1;
         var offers = bot.ExtraDeck.Where(c => c.IsCode(Id.GungHo, Id.Merrymaker)).Reverse().ToArray();
         Check(ai.OnSelectCard(offers, 1, 1, HintMsg.SpSummon, false).Single().Id == Id.Merrymaker
-            && bot.MonsterZone[0] == zexal && zexal.OverlayCount == 2, "Reach Merrymaker with Zexal still armed");
+            && (zexal == null || bot.MonsterZone[0] == zexal && zexal.OverlayCount == 2),
+            zexal == null ? "Reach Merrymaker after the paid interruption" : "Reach Merrymaker with Zexal still armed");
+    }
+
+    private static MainPhaseAction WithoutPlanner(MainPhase menu)
+    {
+        var gate = (SemaphoreSlim)ai.Executor.GetType().GetField("SearchSlots",
+            BindingFlags.NonPublic | BindingFlags.Static).GetValue(null);
+        int held = 0;
+        try
+        {
+            while (gate.Wait(0)) held++;
+            return ai.OnSelectIdleCmd(menu);
+        }
+        finally
+        {
+            if (held > 0) gate.Release(held);
+        }
+    }
+
+    private static MainPhase FraktallOpeningMenu(bool reverse)
+    {
+        MainPhase menu = Menu();
+        Normal(menu, Id.Fraktall);
+        menu.MonsterSetableCards.Add(menu.SummonableCards.Single());
+        foreach (ClientCard card in bot.Hand.Where(c => c.IsSpell() || c.IsTrap()))
+        {
+            card.ActionIndex[(int)Action.SetSpell] = menu.SpellSetableCards.Count;
+            menu.SpellSetableCards.Add(card);
+        }
+        foreach (ClientCard card in reverse ? bot.Hand.Reverse() : bot.Hand)
+        {
+            if (card.IsCode(Id.Fraktall)) OfferEffect(menu, card, Id.Fraktall * 16);
+            if (card.IsCode(Id.Golgonda, Id.Booty, Id.InfiniteImpermanence)) OfferEffect(menu, card, 0);
+        }
+        return menu;
+    }
+
+    private static void ProtectGolgonda(string scenario)
+    {
+        // The hand and simultaneous offers come from the second-turn Swordsoul opening.
+        int starter = scenario == "direct" ? Id.Golgonda : Id.Booty;
+        bool reverse = scenario == "Ash";
+        Start(2, Id.Fraktall, starter, Id.Hammer, Id.Hammer, Id.Captain, Id.InfiniteImpermanence);
+        bot.LifePoints = 6800;
+        ClientCard chixiao = Opponent(Id.Chixiao, 0);
+        ClientCard chengying = Opponent(scenario == "absent" ? 84815190 : 96633955, 1);
+        foreach (int id in new[] { 20001443, 56495147, 93490856 })
+        {
+            ClientCard fuel = Make(id, CardLocation.Grave);
+            UpdateStats(fuel);
+            fuel.Controller = 1;
+            duel.Fields[1].Graveyard.Add(fuel);
+        }
+        if (!reverse) duel.AddCard(CardLocation.SpellZone, 0, 1, 0, (int)CardPosition.FaceDownDefence);
+        MainPhase menu = FraktallOpeningMenu(reverse);
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        ClientCard imperm = LeaveHand(Id.InfiniteImpermanence, CardLocation.SpellZone);
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index].Id == Id.InfiniteImpermanence
+            && ai.OnSelectCard(new[] { chengying, chixiao }, 1, 1, HintMsg.Disable, false).Single() == chixiao,
+            "Keep the hand Impermanence window ahead of Fraktall, " + scenario);
+        ResolveSetup(imperm, 0);
+        duel.RemoveCard(CardLocation.SpellZone, imperm, 0, 0);
+        duel.AddCard(CardLocation.Grave, imperm, 0, bot.Graveyard.Count, imperm.Position, imperm.Id);
+        typeof(ClientCard).GetProperty("Disabled").SetValue(chixiao, 1, null);
+        if (scenario == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(chengying, 1, null);
+        if (scenario == "spent" || scenario == "reset")
+        {
+            ClientCard hammer = LeaveHand(Id.Hammer, CardLocation.SpellZone);
+            hammer.Position = (int)CardPosition.FaceDownDefence;
+            ResolveSetup(chengying, 0);
+            duel.RemoveCard(CardLocation.SpellZone, hammer, 0, 0);
+            duel.AddCard(CardLocation.Removed, hammer, 0, 0, hammer.Position, hammer.Id);
+            duel.RemoveCard(CardLocation.Grave, imperm, 0, 0);
+            duel.AddCard(CardLocation.Removed, imperm, 0, 1, imperm.Position, imperm.Id);
+        }
+        if (scenario == "reset")
+        {
+            duel.Turn = 4;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+        }
+        if (scenario == "Lancea") ResolveSetup(new ClientCard(34267821, CardLocation.Grave, 0, 1) { Controller = 1 }, 1);
+        if (scenario == "no discard") LeaveHand(Id.Captain, CardLocation.Removed);
+        if (scenario == "no Merry")
+        {
+            ExtraGrave(Id.Merrymaker);
+            ExtraGrave(Id.Merrymaker);
+        }
+        menu = FraktallOpeningMenu(reverse);
+        move = scenario == "admitted" ? ai.OnSelectIdleCmd(menu) : WithoutPlanner(menu);
+        bool protect = scenario == "Called By" || reverse || scenario == "direct" || scenario == "reset" || scenario == "admitted";
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index].Id == (protect ? Id.Fraktall : starter)
+            && !ai.HaveSelectedCards(), (protect ? "Pay Fraktall before exposing Golgonda" : "Keep the usual field fallback")
+                + ", " + scenario);
+        if (!protect || scenario == "reset" || scenario == "admitted") return;
+        ClientCard fraktall = menu.ActivableCards[move.Index];
+        InterruptFraktall(reverse, fraktall);
+        Check(fraktall.Location == (reverse ? CardLocation.Grave : CardLocation.Removed)
+            && bot.IsFieldEmpty() && bot.HasInHand(starter) && bot.HasInHand(Id.Captain),
+            "No field card for Chengying after the paid interruption, " + scenario);
+        FieldAfterFraktall(starter, scenario, null);
     }
 
     private static void FraktallLine(bool interrupted)
@@ -2533,6 +2642,9 @@ internal static class SpringansChecks
         foreach (string scenario in new[] { "proper", "Rockey", "spent", "Regulus", "Maxx C", "other host",
             "minimum", "stock", "Crow" })
             CaptainPayment(scenario);
+        foreach (string scenario in new[] { "absent", "disabled", "spent", "Lancea", "no discard", "no Merry",
+            "admitted", "Called By", "Ash", "direct", "reset" })
+            ProtectGolgonda(scenario);
         Console.WriteLine("Passed {0} Springans checks.", checks);
         return 0;
     }
