@@ -1553,7 +1553,15 @@ namespace WindBot.Game.AI.Decks
             int power = attacker.GetAttackPower();
             if (Bot.GetMonsterCount() <= 1 && Bot.LifePoints <= power)
                 return false;
-            return power > defender.GetDefensePower() || (defender.IsAttack() && power == defender.Attack && power > 0);
+            if (power < defender.GetDefensePower() || (power == defender.GetDefensePower() && (!defender.IsAttack() || power <= 0)))
+                return false;
+            // Removing the defender allows the current attack to replay, including
+            // against a weaker defense target. Count later attacks only once.
+            if (DamageOnDestruction(attacker, defender, PiercingMultiplier(attacker)) >= Bot.LifePoints)
+                return true;
+            var blockers = Bot.GetMonsters().Where(c => c != defender).ToList();
+            var replay = new[] { attacker }.Concat(VisibleAttacks(true));
+            return BattleDamageEstimate(replay, blockers) < Bot.LifePoints;
         }
 
         private bool UseReef()

@@ -2041,6 +2041,33 @@ internal sealed class KairyuShinChecks
         Check(Pick(HintMsg.Remove, kraken, warrior) == warrior, "save Ocean after Wyvern's only attack");
     }
 
+    private void WarriorReplay(int threat, int life, bool save, bool disabled = false)
+    {
+        _duel.Player = 1;
+        _duel.Turn = 4;
+        _duel.Phase = DuelPhase.BattleStart;
+        Bot.LifePoints = life;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        Place(Ocean, CardLocation.SpellZone, 5);
+        var trap = Place(Stealth, CardLocation.SpellZone);
+        var warrior = Place(43797906, CardLocation.MonsterZone);
+        typeof(ClientCard).GetProperty("Attack").SetValue(warrior, warrior.Data.Attack + 200);
+        if (threat == 55410871) OjamaTrio();
+        var attacker = Opponent(threat, 0);
+        if (disabled) typeof(ClientCard).GetProperty("Disabled").SetValue(attacker, 1);
+        _duel.Fields[1].BattlingMonster = attacker;
+        Bot.BattlingMonster = warrior;
+        Bot.UnderAttack = true;
+        _ai.OnAttack();
+        int choice = _ai.OnSelectChain(new[] { trap }, new[] { Stealth * 16 + 1 }, new[] { false }, 4096);
+        string label = " against " + attacker.Name + " at " + life + " LP, disabled " + disabled;
+        Check(choice == (save ? 0 : -1) && !_ai.HaveSelectedCards(), "compare the Warrior hit with a replay" + label);
+        if (!save) return;
+        Chain(trap, Stealth * 16 + 1);
+        Check(Pick(HintMsg.Remove, warrior) == warrior, "banish the threatened Warrior" + label);
+    }
+
     private void TwinSwordBattle(int life, bool spend, int defense, int attack = 0, bool disabled = false)
     {
         _duel.Player = 1;
@@ -2361,6 +2388,16 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().PiercingAttack(40225398, 300, 43797906, current: true);
         foreach (AttackHistory history in Enum.GetValues(typeof(AttackHistory)))
             new KairyuShinChecks().SpentAttack(history);
+        // Chaos MAX hits Warrior for 1900. A replay into a token deals 6000 plus 300 burn.
+        new KairyuShinChecks().WarriorReplay(55410871, 1900, true);
+        new KairyuShinChecks().WarriorReplay(55410871, 1901, false);
+        new KairyuShinChecks().WarriorReplay(55410871, 6300, false);
+        new KairyuShinChecks().WarriorReplay(55410871, 6301, true);
+        new KairyuShinChecks().WarriorReplay(55410871, 1901, true, disabled: true);
+        // Cyber Twin can replay directly and still has its second attack.
+        new KairyuShinChecks().WarriorReplay(74157028, 5600, false);
+        new KairyuShinChecks().WarriorReplay(74157028, 5601, true);
+        new KairyuShinChecks().WarriorReplay(74157028, 5600, true, disabled: true);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }
