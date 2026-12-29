@@ -560,11 +560,15 @@ namespace WindBot.Game.AI.Decks
             if (link.ActivatePlayer != 1 || link.ActivateLocation != CardLocation.Grave
                 || !link.IsActivateCode(id) || link.ActivateDescription != Util.GetStringId(id, offset)
                 || Duel.NegatedChainIndexList.Contains(index + 1) || DefaultCheckWhetherCardIdIsNegated(id)) return null;
-            // Scarred's current name is Red Dragon Archfiend in the GY.
-            // Called checks original names, so keep the triggering instance.
             ClientCard target = link.RelatedCard;
-            return target.Controller == 1 && target.Location == CardLocation.Grave && target.IsCode(id)
-                && Enemy.Graveyard.Contains(target) ? target : null;
+            if (target.Controller == 1 && target.Location == CardLocation.Grave && target.IsCode(id)
+                && Enemy.Graveyard.Contains(target)) return target;
+            // Scarred can still resolve after leaving the GY. Called can
+            // negate it through another copy with the same original name,
+            // even though Scarred's current name is Red Dragon Archfiend.
+            if (id != CardId.ScarredDragon || link.ActivateOriginalCodeRule != CardId.ScarredDragon) return null;
+            return Enemy.Graveyard.FirstOrDefault(c => c.Controller == 1 && c.Location == CardLocation.Grave
+                && c.IsFaceup() && c.IsMonster() && c.OriginalCodeRule == link.ActivateOriginalCodeRule);
         }
 
         private bool BanishGraveTrigger(int id, int offset)

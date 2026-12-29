@@ -3009,10 +3009,17 @@ internal static class GateGuardianChecks
         duel.Turn++;
         ai.OnNewTurn();
         Opponent(0, Zone.Extra);
-        ClientCard red = Opponent(archfiend, Zone.Grave);
-        ClientCard duplicate = Opponent(scarred, Zone.Grave);
-        Update(duplicate, Query.Alias, archfiend);
-        ClientCard material = Opponent(state == "covered" || state == "other" ? vision : 34761841, Zone.Grave);
+        bool covered = state == "covered" || state == "covered duplicate";
+        bool replacement = state == "duplicate" || state == "covered duplicate";
+        bool moved = state == "moved" || state == "alias only" || replacement;
+        if (state != "moved") Opponent(archfiend, Zone.Grave);
+        ClientCard duplicate = null;
+        if (!moved || replacement)
+        {
+            duplicate = Opponent(scarred, Zone.Grave);
+            Update(duplicate, Query.Alias, archfiend);
+        }
+        ClientCard material = Opponent(covered || state == "other" ? vision : 34761841, Zone.Grave);
         ClientCard dragon = Opponent(scarred, Zone.MonsterZone);
         dragon.IsSpecialSummoned = true;
         Move(dragon, Zone.Grave);
@@ -3024,18 +3031,22 @@ internal static class GateGuardianChecks
             Link(material, vision * 16 + 1);
         }
         else Link(dragon, scarred * 16);
-        if (state == "covered") Link(material, vision * 16 + 1);
+        if (covered) Link(material, vision * 16 + 1);
         if (state == "negated") duel.NegatedChainIndexList.Add(1);
         if (state == "late") Resolve();
-        if (state == "moved")
+        if (moved)
         {
+            // Snow removes the activating card as cost. Scarred's summon
+            // can still resolve. Called checks the original name, so the
+            // printed Red Dragon Archfiend cannot replace Scarred here.
             Link(Opponent(55623480, Zone.Grave), 55623480 * 16 + 1);
             Move(dragon, Zone.Removed);
+            Update(dragon, Query.Alias, 0);
             foreach (int id in new[] { Sanga, Suijin, Kazejin, Wall, Pot, Foolish })
                 Move(Opponent(id, Zone.Grave), Zone.Removed);
         }
         int result = ai.OnSelectChain(new[] { called }, new[] { 0 }, new bool[1]);
-        if (state != "King" && state != "covered")
+        if (state != "King" && !covered && !replacement)
         {
             Check(result == -1 && !ai.HaveSelectedCards(), "Hold Called outside the Scarred threat, " + state);
             return;
@@ -3043,9 +3054,10 @@ internal static class GateGuardianChecks
         Check(result == 0, "Answer Scarred in the Graveyard with an exposed attacker, " + state);
         called.Position = (int)CardPosition.FaceUpAttack;
         Link(called);
-        ClientCard[] targets = { duplicate, material, red, dragon };
+        ClientCard[] targets = duel.Fields[1].Graveyard.Where(c => c.IsMonster()).ToArray();
         if (reverse) Array.Reverse(targets);
-        Check(Pick(HintMsg.Remove, targets) == dragon, "Banish the activating Scarred despite a shared name and duplicate");
+        Check(Pick(HintMsg.Remove, targets) == (replacement ? duplicate : dragon),
+            "Prefer the activating Scarred, then a legal copy with the same original name, " + state);
     }
 
     private static void CalledAgainstTear(int id, string state, bool reverse)
@@ -3501,6 +3513,11 @@ internal static class GateGuardianChecks
             }
             TwoAfterWall(Sanga, "bone", true);
             TwoAfterWall(Suijin, "bone", false);
+            foreach (string state in new[] { "alias only", "duplicate", "covered duplicate" })
+            {
+                CalledAgainstScarred(state, false);
+                CalledAgainstScarred(state, true);
+            }
             Console.WriteLine("Passed {0} GateGuardian checks.", checks);
             return 0;
         }
