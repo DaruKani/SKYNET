@@ -518,6 +518,8 @@ namespace WindBot.Game.AI.Decks
                         yield return SendUmi(id, CardId.Ocean, CardLocation.SpellZone);
                         yield return SendUmi(id, CardId.SeaStealthII, CardLocation.SpellZone);
                     }
+                    else if (id == CardId.Kairyu && CanReplaceLastUmi(p))
+                        yield return SendUmi(id, p.Ocean ? CardId.Ocean : CardId.SeaStealthII, CardLocation.SpellZone);
                 }
             }
             if (!p.Available(Use.Normal))
@@ -552,6 +554,22 @@ namespace WindBot.Game.AI.Decks
         private static Move Spell(Position p, int source, int target = 0)
         {
             return new Move(source, p.Set.Contains(source) ? CardLocation.SpellZone : CardLocation.Hand, target);
+        }
+
+        private static bool CanReplaceLastUmi(Position p)
+        {
+            // Only risk the field after the Normal Summon and cheaper Ocean payments are gone.
+            if ((!p.Ocean && !p.Sea) || p.Available(Use.Normal) || p.Live(CardId.Kairyu)
+                || p.Deck.Contains(CardId.Ocean) || p.Have(CardId.Ocean) || !p.Ready(CardId.Kairyu)
+                || !p.Ready(CardId.SeaStealthII) || p.Rules.Drain || p.Rules.MonsterNegate || p.Rules.SpellNegate)
+                return false;
+            // Sea Stealth II is Umi on the field. Sending it opens its own replacement slot.
+            if (p.Set.Contains(CardId.SeaStealthII))
+                return true;
+            if (!p.Sea && p.Backrow <= p.Rules.DisabledColumns)
+                return false;
+            return p.Hand.Contains(CardId.SeaStealthII) || (p.Rules.Search && p.Available(Use.Kairyu)
+                && p.Deck.Contains(CardId.SeaStealthII));
         }
 
         private static Move SendUmi(int target, int payment, CardLocation location)

@@ -330,6 +330,128 @@ internal sealed class KairyuShinChecks
         End();
     }
 
+    private enum LastUmi
+    {
+        NormalAvailable, DrollResolved, NoSeaII, FullBackrow, SearchSpent,
+        SearchSeaII, HeldSeaIIUnderDroll, ImpermAfterCost
+    }
+
+    private void ReplaceLastUmi(int field, LastUmi scenario)
+    {
+        _duel.Turn = 9;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        var umi = Place(field, CardLocation.SpellZone, field == Ocean ? 5 : 0);
+        while (Bot.HasInDeck(Ocean)) Place(Ocean, CardLocation.Grave);
+        if (scenario == LastUmi.NoSeaII)
+            while (Bot.HasInDeck(SeaII)) Place(SeaII, CardLocation.Grave);
+        if (scenario == LastUmi.FullBackrow)
+            for (int i = 0; i < 5; ++i)
+                Place(i < 3 ? Imperm : 24224830, CardLocation.SpellZone, i).Position = (int)CardPosition.FaceDownDefence;
+        if (scenario == LastUmi.SearchSpent)
+        {
+            var previous = Place(Dragon, CardLocation.MonsterZone, 1);
+            Chain(previous);
+            NegateFirstLink(Card(Ash, CardLocation.Grave, 1));
+            Move(previous, CardLocation.Grave);
+        }
+        bool held = scenario == LastUmi.HeldSeaIIUnderDroll;
+        var replacement = held ? Place(SeaII, CardLocation.Hand) : null;
+        if (held || scenario == LastUmi.DrollResolved)
+        {
+            Chain(Card(Droll, CardLocation.Grave, 1));
+            End();
+        }
+        var dragon = Place(Dragon, CardLocation.Hand);
+        var jelly = Place(Jelly, CardLocation.MonsterZone);
+        if (field == Ocean)
+        {
+            typeof(ClientCard).GetProperty("Level").SetValue(dragon, 4);
+            typeof(ClientCard).GetProperty("Level").SetValue(jelly, 3);
+            typeof(ClientCard).GetProperty("Attack").SetValue(jelly, jelly.Data.Attack + 200);
+        }
+        var menu = Menu();
+        if (scenario == LastUmi.NormalAvailable)
+        {
+            dragon.ActionIndex[0] = 3;
+            menu.SummonableCards.Add(dragon);
+        }
+        else
+        {
+            _duel.LastSummonPlayer = 0;
+            _duel.SummoningCards.Add(jelly);
+            _ai.OnSummoning();
+            _duel.SummoningCards.Clear();
+        }
+        Offer(menu, jelly, 5, Jelly * 16);
+        var action = _ai.OnSelectIdleCmd(menu);
+        string label = " with " + umi.Name + " and " + scenario;
+        if (scenario == LastUmi.NormalAvailable)
+        {
+            Check(action.Action == MainPhaseAction.MainAction.Summon && action.Index == 3 && !_ai.HaveSelectedCards(),
+                "keep the field for a reduced Normal Summon" + label);
+            return;
+        }
+        if (!held && scenario != LastUmi.SearchSeaII && scenario != LastUmi.ImpermAfterCost)
+        {
+            Check(action.Action == MainPhaseAction.MainAction.ToEndPhase && !_ai.HaveSelectedCards(),
+                "hold the sole Umi without a live replacement" + label);
+            return;
+        }
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 5,
+            "use Jellyfish after the Normal Summon" + label);
+        Chain(jelly, Jelly * 16);
+        Check(Pick(HintMsg.ToGrave, umi) == umi, "send the offered face-up Umi as cost" + label);
+        Move(umi, CardLocation.Grave);
+        typeof(ClientCard).GetProperty("Level").SetValue(dragon, 5);
+        typeof(ClientCard).GetProperty("Level").SetValue(jelly, 4);
+        typeof(ClientCard).GetProperty("Attack").SetValue(jelly, jelly.Data.Attack);
+        if (scenario == LastUmi.ImpermAfterCost)
+        {
+            var imperm = Card(Imperm, CardLocation.SpellZone, 1);
+            _duel.Fields[1].SpellZone[0] = imperm;
+            Chain(imperm);
+            _duel.CurrentChainInfo[1].Targets.Add(jelly);
+            _duel.ChainTargets.Add(jelly);
+            _duel.SolvingChainIndex = 2;
+            _duel.NegatedChainIndexList.Add(1);
+            typeof(ClientCard).GetProperty("Disabled").SetValue(jelly, 1);
+            _ai.OnChainSolved(2);
+            End();
+            _duel.ChainTargets.Clear();
+            Check(Bot.Graveyard.Contains(umi) && Bot.Hand.Contains(dragon) && !Bot.HasInHand(SeaII)
+                && !_ai.HaveSelectedCards(), "Imperm leaves the paid Umi in the graveyard and Dragon in hand");
+            return;
+        }
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.SpSummon, dragon) == dragon, "deploy the hand Dragon" + label);
+        Move(dragon, CardLocation.MonsterZone, 1);
+        _duel.SummoningCards.Add(dragon);
+        _ai.OnSpSummoned();
+        _duel.SummoningCards.Clear();
+        End();
+        if (!held)
+        {
+            menu = Menu();
+            Offer(menu, dragon, 7);
+            action = _ai.OnSelectIdleCmd(menu);
+            Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 7,
+                "activate the new Dragon's search" + label);
+            Chain(dragon);
+            _duel.SolvingChainIndex = 1;
+            var sea = Card(SeaII);
+            Check(Pick(HintMsg.AddToHand, Card(Stealth), Card(Reef), sea) == sea,
+                "replace Umi immediately instead of taking delayed protection" + label);
+            replacement = Place(SeaII, CardLocation.Hand);
+            End();
+        }
+        menu = Menu();
+        Offer(menu, replacement, 9);
+        action = _ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 9
+            && Bot.Graveyard.Contains(umi) && !_ai.HaveSelectedCards(), "activate the replacement Sea Stealth II" + label);
+    }
+
     private void NoJellyfishLine(int lockCard)
     {
         Place(Ocean, CardLocation.SpellZone, 5);
@@ -1309,6 +1431,11 @@ internal sealed class KairyuShinChecks
             new KairyuShinChecks().BreakDuringKraken(target, life: 2500, second: true);
             new KairyuShinChecks().BreakDuringKraken(target, life: 3000, second: true);
         }
+        foreach (LastUmi scenario in Enum.GetValues(typeof(LastUmi)))
+            if (scenario != LastUmi.HeldSeaIIUnderDroll)
+                new KairyuShinChecks().ReplaceLastUmi(Ocean, scenario);
+        new KairyuShinChecks().ReplaceLastUmi(SeaII, LastUmi.SearchSeaII);
+        new KairyuShinChecks().ReplaceLastUmi(SeaII, LastUmi.HeldSeaIIUnderDroll);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }
