@@ -105,7 +105,7 @@ namespace WindBot.Game.AI.Decks
             _queenMaterialTrigger = null;
             // Put the Deck search below Queen's graveyard recovery. Rciela's
             // simultaneous search has a different order and keeps its priority.
-            if (_pure && Duel.CurrentChain.Count == 0 && cards.Any(c => c.Controller == 0
+            if (Duel.CurrentChain.Count == 0 && cards.Any(c => c.Controller == 0
                 && c.Location == CardLocation.MonsterZone && c.Id == CardId.Diabell))
                 _queenMaterialTrigger = cards.FirstOrDefault(c => c.Controller == 0
                     && c.Location == CardLocation.Grave && c.Id == CardId.AzaminaElzette);
@@ -1659,10 +1659,9 @@ namespace WindBot.Game.AI.Decks
                 RegisterAction(ExecutorType.Activate, CardId.Silvy, () => Card == _talesSilvy && Duel.CurrentChain.Count == 0
                     && ActivateDescription == Util.GetStringId(CardId.Silvy, 0) && LiveSummon(Card) && CanTakeTales());
             RegisterAction(ExecutorType.Activate, CardId.Silvera, () => Ready() && CanFlip());
-            if (_pure)
-                RegisterAction(ExecutorType.Activate, CardId.AzaminaElzette, () => !AI.SelectingEffectYn
-                    && Card == _queenMaterialTrigger && Card.Location == CardLocation.Grave
-                    && ActivateDescription == Util.GetStringId(CardId.AzaminaElzette, 2) && CanSearch());
+            RegisterAction(ExecutorType.Activate, CardId.AzaminaElzette, () => !AI.SelectingEffectYn
+                && Card == _queenMaterialTrigger && Card.Location == CardLocation.Grave
+                && ActivateDescription == Util.GetStringId(CardId.AzaminaElzette, 2) && CanSearch());
             RegisterAction(ExecutorType.Activate, CardId.Diabell, QueenEffect);
             RegisterAction(ExecutorType.Activate, CardId.Morrian, MorrianEffect);
             RegisterAction(ExecutorType.Activate, CardId.Curse, CurseEffect);

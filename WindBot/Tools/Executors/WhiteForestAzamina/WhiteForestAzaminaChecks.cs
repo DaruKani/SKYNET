@@ -954,6 +954,65 @@ internal static class WhiteForestAzaminaChecks
     }
 
 
+    private static void QueenTriggers(bool reverse)
+    {
+        var queen = bot.MonsterZone[0];
+        var material = bot.Graveyard.Single(c => c.Id == AzaminaElzette);
+        var offers = reverse ? new[] { material, queen } : new[] { queen, material };
+        var descriptions = offers.Select(c => c == material ? AzaminaElzette * 16 + 2 : 0).ToArray();
+        int first = ai.OnSelectChain(offers, descriptions, new[] { false, false });
+        Check(first == Array.IndexOf(offers, material), "put Azamina Elzette below Queen to protect the Deck search");
+        Chain(material, 2);
+        Check(ai.OnSelectChain(new[] { queen }, new[] { 0 }, new[] { false }) == 0,
+            "accept Queen's recovery on link two");
+        Chain(queen, -Diabell * 16);
+        var tales = bot.Graveyard.Single(c => c.Id == Tales);
+        var targets = bot.Graveyard.Where(c => c.IsSpell() || c.IsTrap()).ToArray();
+        Check(Select(HintMsg.AddToHand, 1, 1, targets).Single() == tales, "target Tales at Queen's activation");
+        duel.CurrentChainInfo.Last().Targets.Add(tales);
+    }
+
+    private static void SimultaneousTriggers()
+    {
+        foreach (bool reverse in new[] { false, true })
+        {
+            foreach (bool magician in new[] { false, true })
+            {
+                Start(Diabell);
+                bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == Diabell));
+                DrawHand(magician ? Diabellze : Witch, AshBlossomJoyousSpring, AshBlossomJoyousSpring,
+                    magician ? CalledByTheGrave : AshBlossomJoyousSpring);
+                bot.Graveyard.Add(Card(InfiniteImpermanence, CardLocation.Grave));
+                bot.Graveyard.Add(Card(Tales, CardLocation.Grave));
+                bot.Graveyard.Add(Card(AzaminaElzette, CardLocation.Grave));
+                QueenTriggers(reverse);
+                duel.SolvingChainIndex = 2;
+                var tales = duel.GetCurrentSolvingChainInfo().Targets.Single();
+                bot.Graveyard.Remove(tales);
+                tales.Location = CardLocation.Hand;
+                bot.Hand.Add(tales);
+                ai.OnChainSolved(2);
+                duel.SolvingChainIndex = 1;
+                var result = Select(HintMsg.AddToHand, 1, 1, Card(Morrian, CardLocation.Deck),
+                    Card(Deception, CardLocation.Deck), Card(Wanted, CardLocation.Deck)).Single();
+                Check(result.Id == (magician ? Wanted : Deception),
+                    "resolve Elzette after recovering Tales on the Magician and Deception routes");
+                Finish();
+                Check(!ai.HaveSelectedCards(), "the two searches leave no queued targets");
+            }
+
+            Start(Rciela);
+            DrawHand(InfiniteImpermanence, AshBlossomJoyousSpring, AshBlossomJoyousSpring, AshBlossomJoyousSpring);
+            var rciela = bot.MonsterZone[0];
+            var material = Card(AzaminaElzette, CardLocation.Grave);
+            bot.Graveyard.Add(material);
+            var offers = reverse ? new[] { material, rciela } : new[] { rciela, material };
+            int first = ai.OnSelectChain(offers, offers.Select(c => c.Id * 16 + (c == material ? 2 : 0)).ToArray(),
+                new[] { false, false });
+            Check(first == Array.IndexOf(offers, rciela), "Rciela still pays before Azamina Elzette");
+        }
+    }
+
     private static void EarlyNibiru()
     {
         Start(Diabell);
@@ -1135,6 +1194,7 @@ internal static class WhiteForestAzaminaChecks
             FiliaOptions();
             SetFilia();
             FiliaSource();
+            SimultaneousTriggers();
             EarlyNibiru();
             DragoonPayment();
             TargetedWanted();
