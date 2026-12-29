@@ -86,7 +86,7 @@ namespace WindBot.Game.AI.Decks
         private ChainInfo giantFusion;
         private ClientCard giantGolem;
         private ClientCard handImpermanence, handNegateTarget;
-        private ClientCard finishingTanker;
+        private ClientCard finishingSource;
         private bool chixiaoUsed;
         private int searchLockedThrough;
 
@@ -299,7 +299,10 @@ namespace WindBot.Game.AI.Decks
                 }
                 if (added > 0)
                 {
-                    int discard = p.Hand.OrderBy(c => c == CardId.Fusion).ThenBy(c => c == CardId.Fortress
+                    bool keepStatue = p.Normal && p.Battle && p.Enemies > 1 && !p.Statue && !p.StatueSpecial
+                        && !p.Tanker && p.FieldToGrave && p.TownRevive && p.Hand.Count(c => c == CardId.Statue) == 1;
+                    int discard = p.Hand.OrderBy(c => c == CardId.Fusion).ThenBy(c => keepStatue && c == CardId.Statue)
+                        .ThenBy(c => c == CardId.Fortress
                         || c == CardId.Tanker || c == CardId.Advance || c == CardId.Box).ThenByDescending(c => p.Hand.Count(h => h == c)).First();
                     p.Hand.Remove(discard);
                     p.Grave.Add(discard);
@@ -813,7 +816,7 @@ namespace WindBot.Game.AI.Decks
             giantFusion = null;
             giantGolem = null;
             handImpermanence = handNegateTarget = null;
-            finishingTanker = null;
+            finishingSource = null;
             chixiaoUsed = false;
             if (Duel.Turn == 1) searchLockedThrough = 0;
             doubleAttacker = null;
@@ -834,7 +837,7 @@ namespace WindBot.Game.AI.Decks
             giantFusion = null;
             giantGolem = null;
             handImpermanence = handNegateTarget = null;
-            finishingTanker = null;
+            finishingSource = null;
             ballistaTarget = null;
         }
 
@@ -892,7 +895,7 @@ namespace WindBot.Game.AI.Decks
             base.OnChaining(player, card);
             RetireMenu();
             if (player != 0 || card != handImpermanence) handImpermanence = handNegateTarget = null;
-            if (player != 0 || card != finishingTanker) finishingTanker = null;
+            if (player != 0 || card != finishingSource) finishingSource = null;
             // Both Chixiao effects share a use limit, even if the link is negated.
             if (player == 1 && card != null && card.IsCode((int)Enums.Floodgate.SwordsoulGrandmaster_Chixiao))
                 chixiaoUsed = true;
@@ -939,7 +942,7 @@ namespace WindBot.Game.AI.Decks
             giantFusion = null;
             giantGolem = null;
             handImpermanence = handNegateTarget = null;
-            finishingTanker = null;
+            finishingSource = null;
             fusionTarget = fusionSource = 0;
         }
 
@@ -1077,11 +1080,11 @@ namespace WindBot.Game.AI.Decks
         public override IList<ClientCard> OnSelectCard(IList<ClientCard> cards, int min, int max, int hint, bool cancelable)
         {
             // Targets can be requested before the first link is appended.
-            if (finishingTanker != null && hint == HintMsg.Destroy && min == 1 && max == 1
+            if (finishingSource != null && hint == HintMsg.Destroy && min == 1 && max == 1
                 && Duel.GetCurrentSolvingChainInfo() == null
-                && (Duel.CurrentChain.Count == 0 || Duel.GetCurrentChainCard() == finishingTanker))
+                && (Duel.CurrentChain.Count == 0 || Duel.GetCurrentChainCard() == finishingSource))
             {
-                finishingTanker = null;
+                finishingSource = null;
                 var fuel = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.SpellZone && c.IsFaceup()).ToList();
                 var target = Prefer(fuel, min, max, CardId.Advance, CardId.Fortress);
                 if (target != null) return target;
@@ -1424,7 +1427,7 @@ namespace WindBot.Game.AI.Decks
                 if (Field(CardId.Town)) return true;
                 if (TankerBoostCloses(Card))
                 {
-                    finishingTanker = Card;
+                    finishingSource = Card;
                     return true;
                 }
                 // With a remaining normal and no battle a spent Tanker
@@ -1451,10 +1454,47 @@ namespace WindBot.Game.AI.Decks
                 && Enemy.GetFaceupMonsters().Any(ActiveChixiao);
         }
 
+        private bool StatueCanFinish()
+        {
+            // With two defenders, Statue can still special summon after Giant.
+            // Check the direct attacks and any necessary Tanker boost first.
+            if (!LiveBattle() || !_normalUsed || statueSpecial || statueUsed || tankerUsed || !Live(CardId.Tanker)
+                || !Bot.HasInExtra(CardId.Giant) || !Bot.HasInSpellZone(CardId.Fortress, true, true)
+                || Enemy.GetMonsterCount() < 2 || Enemy.GetSpellCount() > 1
+                || Enemy.SpellZone.Any(c => c != null && c.IsFaceup()) || !TownCanRevive()
+                || DefaultCheckWhetherCardIdIsNegated(CardId.Statue) || DefaultCheckWhetherCardIdIsNegated(CardId.Tanker)
+                || DefaultCheckWhetherCardIdIsNegated(CardId.Fusion) || DefaultCheckWhetherCardIdIsNegated(CardId.Dark)
+                || DefaultCheckWhetherCardIdIsNegated(CardId.Fortress) || DefaultCheckWhetherCardIdIsNegated(CardId.Giant)
+                || DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone)
+                || DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck)
+                || Enemy.GetMonsters().Any(c => !c.IsFaceup() || !CanClear(c, true))) return false;
+            int damage = GiantDamage(Attack(CardId.Giant), 0);
+            return damage > 0 && damage < Enemy.LifePoints
+                && damage + Attack(CardId.Tanker) + Attack(CardId.Dark) + (boostUsed ? 0 : 1200) >= Enemy.LifePoints;
+        }
+
+        private bool CatapultBeforeStatue()
+        {
+            MainPhase menu = Duel.MainPhase;
+            return !disconnected.IsCancellationRequested && CurrentTiming == -1 && Duel.CurrentChain.Count == 0
+                && !AI.SelectingEffectYn && menu != null && menu.ActivableCards.Contains(Card)
+                && menu.SpecialSummonableCards.Any(c => c.Id == CardId.Statue && c.Location == CardLocation.Hand)
+                && !catapultUsed && Ready() && !DefaultCheckWhetherSpellActivateWillBeNegated(Card)
+                && Field(CardId.Advance) && !Field(CardId.Town) && Bot.GetMonsterCount() == 0
+                && Bot.HasInDeck(CardId.Dark) && !Hand(CardId.Dark) && Bot.DeckTrackingActive
+                && Gears.Where(id => id != CardId.Tanker).Sum(id => Bot.GetCardCountInDeck(id)) >= 4
+                && (Hand(CardId.Fusion) || !darkUsed && Searchable(CardId.Fusion)) && StatueCanFinish();
+        }
+
         private bool CatapultEffect()
         {
             if (Card.Location == CardLocation.Grave)
                 return Field(CardId.Town) && !Field(CardId.Dark) && (LiveBattle() || !Field(CardId.Giant));
+            if (Card.Location == CardLocation.Hand && CatapultBeforeStatue())
+            {
+                finishingSource = Card;
+                return true;
+            }
             return OfferSpell(Field(CardId.Town) || Field(CardId.Advance) || Field(CardId.Fortress));
         }
 
@@ -1620,7 +1660,10 @@ namespace WindBot.Game.AI.Decks
                 return GolemSearch(cards, min, max);
             if (source == CardId.Dark && hint == HintMsg.Discard)
             {
+                bool keepStatue = Field(CardId.Dark) && Hand(CardId.Fusion)
+                    && Bot.Hand.Count(c => c.Id == CardId.Statue) == 1 && StatueCanFinish();
                 List<ClientCard> spare = cards.Where(c => c.Controller == 0).OrderBy(c => c.IsCode(CardId.Fusion))
+                    .ThenBy(c => keepStatue && c.Id == CardId.Statue)
                     .ThenBy(c => c.IsCode(CardId.Advance, CardId.Fortress, CardId.Tanker, CardId.Box))
                     .ThenByDescending(c => Bot.Hand.Count(h => h.Id == c.Id)).Take(min).ToList();
                 return spare.Count == min ? spare : null;

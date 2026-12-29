@@ -250,6 +250,87 @@ internal static class AncientGearChecks
         FinishChain();
     }
 
+    private static void SpentWyvern()
+    {
+        ClientCard wyvern = LeaveHand(Id.Wyvern, CardLocation.MonsterZone);
+        duel.LastSummonPlayer = 0;
+        duel.SummoningCards.Add(wyvern);
+        ai.OnSummoning();
+        duel.SummoningCards.Clear();
+        bot.MonsterZone[0] = null;
+        duel.AddCard(CardLocation.Grave, wyvern, 0, bot.Graveyard.Count, (int)CardPosition.FaceUpAttack, wyvern.RawId);
+        ai.OnMove(wyvern, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Grave);
+    }
+
+    private static void CatapultAfterDraw(string condition, bool finish)
+    {
+        // The draw from Advance is now known. Wyvern has used the normal summon.
+        Start(2, Id.Wyvern, Id.Advance, Id.Fortress, Id.Statue, Id.Catapult,
+            condition == "Fusion held" ? Id.Fusion : Id.Catapult);
+        ClientCard fortress = LeaveHand(Id.Fortress, condition == "no Fortress" ? CardLocation.Grave : CardLocation.SpellZone);
+        ClientCard advance = condition == "sole Fortress" ? LeaveHand(Id.Advance, CardLocation.Grave)
+            : LeaveHand(Id.Advance, CardLocation.SpellZone, 1);
+        if (condition != "normal available") SpentWyvern();
+        if (condition == "Macro Cosmos")
+            duel.AddCard(CardLocation.SpellZone, 30241314, 1, 0, (int)CardPosition.FaceUpAttack);
+        if (condition == "Giant unavailable")
+        {
+            foreach (ClientCard giant in bot.ExtraDeck.Where(c => c.Id == Id.Giant).ToList()) bot.ExtraDeck.Remove(giant);
+        }
+        if (condition == "already lethal") duel.Fields[1].LifePoints = 3200;
+        if (condition == "insufficient") duel.Fields[1].LifePoints = 8701;
+        if (condition == "unboosted") duel.Fields[1].LifePoints = 7500;
+        if (condition == "boost limit") duel.Fields[1].LifePoints = 8700;
+        Disable(Opponent(69248256, 0));
+        if (condition != "one defender") Opponent(84815190, 1);
+        ClientCard statue = bot.Hand.Single(c => c.Id == Id.Statue);
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        if (condition != "no Statue offer") menu.SpecialSummonableCards.Add(statue);
+        OfferHandEffect(menu, Id.Catapult, Id.Catapult * 16);
+        ClientCard catapult = menu.ActivableCards[0];
+        if (!finish)
+        {
+            // Catapult may still be selected for an unrelated route by the ordinary planner.
+            ai.Executor.SetCard(ExecutorType.Activate, catapult, Id.Catapult * 16);
+            MethodInfo route = ai.Executor.GetType().GetMethod("CatapultBeforeStatue", BindingFlags.Instance | BindingFlags.NonPublic);
+            Check(route != null && !(bool)route.Invoke(ai.Executor, null), "Do not count the Statue finish with " + condition);
+            return;
+        }
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.Activate && move.Index == 0, "Use Catapult before the drawn Statue with " + condition);
+        LeaveHand(Id.Catapult, CardLocation.SpellZone, 2);
+        bool linked = condition == "linked";
+        if (linked) BeginLink(catapult, Id.Catapult * 16);
+        var fuel = linked ? new[] { advance, fortress } : new[] { fortress, advance };
+        Check(ai.OnSelectCard(fuel, 1, 1, HintMsg.Destroy, false).Single() == advance,
+            "Spend Advance while preserving Fortress for Tanker with " + condition);
+        if (!linked) BeginLink(catapult, Id.Catapult * 16);
+        duel.SolvingChainIndex = 1;
+        bot.SpellZone[1] = null;
+        duel.AddCard(CardLocation.Grave, advance, 0, bot.Graveyard.Count, (int)CardPosition.FaceUpAttack, advance.RawId);
+        ai.OnMove(advance, 0, (int)CardLocation.SpellZone, 0, (int)CardLocation.Grave);
+        ClientCard dark = DeckCard(Id.Dark);
+        Check(ai.OnSelectCard(new[] { DeckCard(Id.Tanker), dark }, 1, 1, HintMsg.SpSummon, false).Single() == dark,
+            "Catapult recruits Dark before Giant with " + condition);
+        duel.AddCard(CardLocation.MonsterZone, dark, 0, 0, (int)CardPosition.FaceUpAttack, dark.RawId);
+        ai.OnMove(dark, 0, (int)CardLocation.Deck, 0, (int)CardLocation.MonsterZone);
+        UpdateValue(dark, Query.Alias, Id.Golem);
+        ai.OnChainSolved(1);
+        FinishChain();
+        if (condition == "Fusion held") return;
+        BeginLink(dark, Id.Dark * 16);
+        duel.SolvingChainIndex = 1;
+        ClientCard fusion = DeckCard(Id.Fusion);
+        var additions = ai.OnSelectCard(new[] { DeckCard(Id.Advance), DeckCard(Id.Tanker), fusion },
+            1, 2, HintMsg.AddToHand, false);
+        Check(additions.Contains(fusion), "Dark searches Fusion before using Statue");
+        foreach (ClientCard card in additions)
+            duel.AddCard(CardLocation.Hand, card, 0, bot.Hand.Count, card.Position, card.RawId);
+        ClientCard spare = bot.Hand.Single(c => c.Id == Id.Catapult);
+        Check(ai.OnSelectCard(bot.Hand.ToArray(), 1, 1, HintMsg.Discard, false).Single() == spare,
+            "Discard spent Catapult over the last Statue with " + condition);
+    }
+
     private static void GolemSearch(bool spent)
     {
         Start(2, Id.AshBlossomJoyousSpring, Id.AshBlossomJoyousSpring);
@@ -1859,6 +1940,11 @@ internal static class AncientGearChecks
         StarterChecks();
         CatapultChecks(false);
         CatapultChecks(true);
+        foreach (string condition in new[] { "open", "linked", "Fusion held", "unboosted", "boost limit" })
+            CatapultAfterDraw(condition, true);
+        foreach (string condition in new[] { "one defender", "no Fortress", "sole Fortress", "no Statue offer",
+            "normal available", "Macro Cosmos", "Giant unavailable", "already lethal", "insufficient" })
+            CatapultAfterDraw(condition, false);
         GolemSearch(false);
         GolemSearch(true);
         FusionChecks();
