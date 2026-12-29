@@ -1427,8 +1427,14 @@ namespace WindBot.Game.AI.Decks
         {
             if (boostUsed || !LiveBattle() || !Duel.MainPhase.ActivableCards.Contains(tanker)
                 || DefaultCheckWhetherCardIsNegated(tanker)
-                || !Bot.HasInSpellZone(CardId.Fortress, true, true) || Enemy.GetSpellCount() > 1
+                || !Bot.HasInSpellZone(CardId.Fortress, true, true) || Enemy.GetSpellCount() > 2
                 || Enemy.SpellZone.Any(c => c != null && c.IsFaceup())) return false;
+            // Against two sets, clear them first if possible. Otherwise risk
+            // Fortress only if Giant has a single defender to clear for lethal.
+            if (Enemy.GetSpellCount() == 2 && (Enemy.GetMonsterCount() != 1
+                || Enemy.SpellZone.Count(c => c != null && c.IsFacedown()) != 2
+                || Duel.MainPhase.ActivableCards.Any(c => c.Id == CardId.HarpiesFeatherDuster
+                    && !DefaultSpellWillBeNegated(c) && !DefaultCheckWhetherSpellActivateWillBeNegated(c)))) return false;
             var attackers = Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked && c.Attack > 0
                 && (!machineAttacks || c.HasRace(CardRace.Machine))).ToList();
             var giant = attackers.FirstOrDefault(ActiveGiant);

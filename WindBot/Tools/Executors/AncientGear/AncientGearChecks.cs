@@ -2057,6 +2057,42 @@ internal static class AncientGearChecks
                 "Skip optional Fortress revival only with observed lethal, " + condition);
     }
 
+    private static void TwoSetBoost(string condition, bool boost)
+    {
+        bool duster = condition == "Duster" || condition == "negated Duster";
+        Start(2, Id.Fortress, Id.Tanker, Id.Dark, duster ? Id.HarpiesFeatherDuster : Id.Statue);
+        if (!duster) LeaveHand(Id.Statue, CardLocation.Grave);
+        if (condition == "negated Duster") NegateDuster();
+        ClientCard fortress = LeaveHand(Id.Fortress, CardLocation.SpellZone);
+        ClientCard giant = Body(Id.Giant, 0);
+        ClientCard tanker = LeaveHand(Id.Tanker, CardLocation.MonsterZone, 1);
+        ClientCard dark = LeaveHand(Id.Dark, CardLocation.MonsterZone, 2);
+        UpdateValue(dark, Query.Alias, Id.Golem);
+        if (condition == "disabled Giant") Disable(giant);
+        if (condition == "hidden") duel.AddCard(CardLocation.MonsterZone, 0, 1, 0, (int)CardPosition.FaceDownDefence);
+        else
+        {
+            ClientCard moYe = Opponent(20001443, 0);
+            if (condition == "disabled Mo Ye") Disable(moYe);
+        }
+        for (int i = 0; i < (condition == "three sets" ? 3 : 2); i++)
+            duel.AddCard(CardLocation.SpellZone, 0, 1, i, (int)CardPosition.FaceDownDefence);
+        if (condition == "face-up spell")
+            duel.AddCard(CardLocation.SpellZone, 47355498, 1, 5, (int)CardPosition.FaceUpAttack);
+        // The earlier Impermanence expired. Giant deals 2800 over Mo Ye, then the two direct attacks add 4300 or 5500.
+        duel.Fields[1].LifePoints = condition == "already lethal" ? 7100 : condition == "exact" ? 8300
+            : condition == "one short" ? 8301 : 8000;
+        var menu = Ignition(tanker, 1);
+        if (duster) OfferHandEffect(menu, Id.HarpiesFeatherDuster);
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        ClientCard selected = move.Action == Action.Activate ? menu.ActivableCards[move.Index] : null;
+        Check((selected == tanker) == boost && (condition != "Duster" || selected == bot.Hand.Single()),
+            "Recheck the Tanker boost against Mo Ye and two sets with " + condition);
+        if (boost)
+            Check(ai.OnSelectCard(new[] { tanker, giant, dark, fortress }, 1, 1, HintMsg.Destroy, false).Single() == fortress,
+                "Spend Fortress for the two direct attacks with " + condition);
+    }
+
     private static void FinishChecks()
     {
         foreach (string condition in new[] { "paid", "missing movement", "disabled", "spent", "backrow", "reset" })
@@ -2082,6 +2118,11 @@ internal static class AncientGearChecks
             TankerBoost(condition, false, true);
         TankerBoost("Swordsoul", true, true);
         TankerBoost("reversed", true, true);
+        foreach (string condition in new[] { "already lethal", "one short", "disabled Giant", "hidden", "three sets",
+            "face-up spell", "Duster" })
+            TwoSetBoost(condition, false);
+        foreach (string condition in new[] { "open", "exact", "disabled Mo Ye", "negated Duster" })
+            TwoSetBoost(condition, true);
     }
 
     private static void FortressFallback(string condition)
