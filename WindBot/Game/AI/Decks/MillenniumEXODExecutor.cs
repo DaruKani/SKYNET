@@ -406,17 +406,21 @@ namespace WindBot.Game.AI.Decks
                 && !DefaultSpellWillBeNegated(field) ? field : null;
         }
 
+        private bool CrossCanNegate()
+        {
+            ClientCard cross = ActiveCross();
+            return cross != null && cross != _spentCross
+                && Enemy.GetFaceupMonsters().Any(c => c.HasType(CardType.Xyz) && c.HasSetcode(0x1be) && c.OverlayCount > 0);
+        }
+
         private bool PlaceBeforeCross()
         {
             // Ankh still permits placing a Continuous Spell. Offer Cross one
             // monster effect before Incarnate needs its ATK boost in battle.
             if (_crossPlacementUsed || !ReadyToBattle() || Duel.MainPhase == null || !Duel.MainPhase.CanBattlePhase)
                 return false;
-            ClientCard cross = ActiveCross();
-            return cross != null && cross != _spentCross
-                && Enemy.GetFaceupMonsters().Any(c => c.HasType(CardType.Xyz) && c.HasSetcode(0x1be) && c.OverlayCount > 0)
-                && Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Exodia) && c.IsAttack() && !c.Attacked
-                    && !_boosted.Contains(c) && !DefaultCheckWhetherCardIsNegated(c));
+            return CrossCanNegate() && Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Exodia) && c.IsAttack()
+                && !c.Attacked && !_boosted.Contains(c) && !DefaultCheckWhetherCardIsNegated(c));
         }
 
         private bool Matches(int offset)
@@ -1034,8 +1038,10 @@ namespace WindBot.Game.AI.Decks
         {
             if (defender != null && defender.IsMonsterHasPreventActivationEffectInBattle())
                 return attacker.GetAttackPower();
+            // A placement alone doesn't spend Cross. Until it has paid for
+            // a negate, rely only on ATK Incarnate already has.
             return attacker.GetAttackPower() + (attacker.IsCode(CardId.Exodia) && !_boosted.Contains(attacker)
-                && !DefaultCheckWhetherCardIsNegated(attacker) ? Bot.LifePoints : 0);
+                && !DefaultCheckWhetherCardIsNegated(attacker) && !CrossCanNegate() ? Bot.LifePoints : 0);
         }
 
         public override bool OnPreBattleBetween(ClientCard attacker, ClientCard defender)

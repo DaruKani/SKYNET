@@ -2792,6 +2792,109 @@ internal static class MillenniumEXODChecks
             "Sengenjin and Incarnate preserve the full 8750 direct damage, " + label);
     }
 
+    private static void ObservedAttack(ClientCard card, int value)
+    {
+        using (var stream = new MemoryStream())
+        using (var writer = new BinaryWriter(stream))
+        using (var reader = new BinaryReader(stream))
+        {
+            writer.Write((int)Query.Attack);
+            writer.Write(value);
+            stream.Position = 0;
+            card.Update(reader, duel);
+        }
+    }
+
+    // Cross applies on resolution. A failed or unanswered placement by
+    // itself is not evidence that the once-per-turn negation was spent.
+    private static void CrossBattle(string scenario)
+    {
+        const int crossId = 6798031, duoDrive = 7511613, detonator = 34909328;
+        Start(2, Ankh, Shield);
+        var cross = Make(crossId, CardLocation.SpellZone, 5, 1);
+        var target = Make(scenario == "other Xyz" ? 84013237 : detonator, CardLocation.MonsterZone, 0, 1);
+        if (scenario != "no material") target.RawOverlays.Add(8633261);
+        if (scenario == "disabled Cross") Update(cross, true);
+        if (scenario == "disabled Xyz") Update(target, true);
+        if (scenario == "removed")
+        {
+            duel.RemoveCard(CardLocation.SpellZone, cross, 1, 5);
+            duel.AddCard(CardLocation.Grave, cross, 1, 0, (int)CardPosition.FaceUpAttack, cross.RawId);
+            ai.OnMove(cross, 1, (int)CardLocation.SpellZone, 1, (int)CardLocation.Grave);
+        }
+        var boss = ResolveBattleAnkh();
+        if (scenario == "spent" || scenario == "new turn" || scenario == "negation only" || scenario == "unanswered")
+        {
+            var shield = InHand(Shield);
+            Link(shield, Desc(Shield, 0));
+            duel.SolvingChainIndex = 1;
+            if (scenario == "spent" || scenario == "new turn")
+            {
+                target.RawOverlays.Add(35844557);
+                target.RawOverlays.RemoveAt(0);
+                var detached = Make(8633261, CardLocation.Grave, 0, 1);
+                ai.OnMove(detached, 1, (int)CardLocation.Overlay, 1, (int)CardLocation.Grave);
+            }
+            if (scenario == "unanswered") Move(shield, CardLocation.SpellZone);
+            else duel.NegatedChainIndexList.Add(1);
+            EndChain();
+            if (scenario == "new turn") NextOwnTurn();
+        }
+        if (scenario == "Duo Drive")
+        {
+            var duo = Make(duoDrive, CardLocation.MonsterZone, 1, 1);
+            target.RawOverlays.Clear();
+            duo.RawOverlays.Add(8633261);
+            ObservedAttack(duo, 2600);
+            ObservedAttack(target, 3100);
+        }
+        if (scenario == "natural") ObservedAttack(boss, 3001);
+        if (scenario == "resolved")
+        {
+            bot.LifePoints = 6000;
+            Link(boss, Desc(Incarnate, 0));
+            ObservedAttack(boss, 6000);
+            EndChain();
+        }
+        if (scenario == "false lethal") duel.Fields[1].LifePoints = 4000;
+        if (scenario == "direct")
+        {
+            duel.RemoveCard(CardLocation.MonsterZone, target, 1, 0);
+            boss.CanDirectAttack = true;
+        }
+        duel.Phase = DuelPhase.BattleStep;
+        ai.OnNewPhase();
+        var battle = duel.BattlePhase = new BattlePhase { CanMainPhaseTwo = true, CanEndPhase = true };
+        battle.AttackableCards.Add(boss);
+        if (scenario == "spare")
+        {
+            var spare = Move(bot.ExtraDeck[0], CardLocation.MonsterZone, 1);
+            ObservedAttack(spare, 4000);
+            spare.ActionIndex[(int)BattlePhaseAction.BattleAction.Attack] = 1;
+            battle.AttackableCards.Add(spare);
+        }
+        var command = ai.OnSelectBattleCmd(battle);
+        if (scenario == "direct")
+        {
+            Check(command.Action == BattlePhaseAction.BattleAction.Attack && command.Index == 0,
+                "A lone Cross cannot prevent a direct attack");
+            return;
+        }
+        bool attack = scenario == "spent" || scenario == "disabled Cross" || scenario == "other Xyz"
+            || scenario == "no material" || scenario == "removed" || scenario == "natural"
+            || scenario == "resolved" || scenario == "spare";
+        Check((command.Action == BattlePhaseAction.BattleAction.Attack) == attack,
+            "Do not depend on Incarnate's LP gain while Cross can negate it, " + scenario);
+        if (attack)
+        {
+            Check(command.Index == (scenario == "spare" ? 1 : 0)
+                && ai.OnSelectCard(new[] { target }, 1, 1, HintMsg.AttackTarget, true).Single() == target,
+                "Attack with the enabled body and select its actual target, " + scenario);
+        }
+        else
+            Check(boss.Attack == 0 && !ai.HaveSelectedCards(), "No invented ATK or stale target, " + scenario);
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -3069,6 +3172,10 @@ internal static class MillenniumEXODChecks
             FourthSummonDamage(10750, true, "open", reverse);
             FourthSummonDamage(10751, false, "open", reverse);
         }
+        foreach (string scenario in new[] { "live", "Duo Drive", "disabled Xyz", "disabled Cross", "spent", "new turn",
+            "negation only", "unanswered", "no material", "other Xyz", "removed", "natural", "resolved", "spare",
+            "false lethal", "direct" })
+            CrossBattle(scenario);
         Console.WriteLine("Passed {0} MillenniumEXOD checks.", passed);
         return 0;
     }
