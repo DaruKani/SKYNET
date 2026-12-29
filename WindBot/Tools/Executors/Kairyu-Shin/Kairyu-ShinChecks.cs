@@ -1834,7 +1834,8 @@ internal sealed class KairyuShinChecks
             "banish the targeted Jellyfish so its negate can stop Nibiru");
     }
 
-    private void RepeatedAttack(int attackerId, int life, bool protect, bool current = false, bool disabled = false)
+    private void RepeatedAttack(int attackerId, int life, bool protect, bool current = false, bool disabled = false,
+        int defender = 0)
     {
         _duel.Player = 1;
         _duel.Turn = 4;
@@ -1847,6 +1848,12 @@ internal sealed class KairyuShinChecks
         var kraken = Place(Kraken, CardLocation.MonsterZone);
         var warrior = Place(43797906, CardLocation.MonsterZone, 1);
         typeof(ClientCard).GetProperty("Attack").SetValue(warrior, warrior.Data.Attack + 200);
+        var blocker = defender == 0 ? null : Place(defender, CardLocation.MonsterZone, 2);
+        if (blocker != null)
+        {
+            blocker.Position = (int)(defender == Jelly ? CardPosition.FaceUpDefence : CardPosition.FaceDownDefence);
+            if (blocker.IsFaceup()) typeof(ClientCard).GetProperty("Defense").SetValue(blocker, blocker.Data.Defense + 200);
+        }
         var repeated = Opponent(attackerId, current ? 0 : 1);
         if (disabled) typeof(ClientCard).GetProperty("Disabled").SetValue(repeated, 1);
         _duel.Fields[1].BattlingMonster = current ? repeated : Opponent(89631139, 0);
@@ -1855,12 +1862,14 @@ internal sealed class KairyuShinChecks
         Chain(kraken, Kraken * 16 + 1);
         ThreatenBackrow(4178474, ocean, 0);
         int choice = _ai.OnSelectChain(new[] { trap }, new[] { Stealth * 16 + 1 }, new[] { false }, 0);
-        string label = " against " + repeated.Name + " at " + life + " LP, current " + current + ", disabled " + disabled;
+        string label = " against " + repeated.Name + " at " + life + " LP, current " + current
+            + ", disabled " + disabled + ", retained defender " + defender;
         Check(choice == (protect ? 0 : -1) && !_ai.HaveSelectedCards(),
             "count remaining attacks after Kraken stops the first strike" + label);
         if (!protect) return;
         Chain(trap, Stealth * 16 + 1);
-        Check(Pick(HintMsg.Remove, kraken, warrior) == warrior, "protect Ocean without spending Kraken" + label);
+        var payments = defender == Jelly ? new[] { blocker, kraken, warrior } : new[] { kraken, warrior };
+        Check(Pick(HintMsg.Remove, payments) == warrior, "protect Ocean without spending Kraken" + label);
     }
 
     private void PiercingAttack(int attackerId, int life, int payment, bool disabled = false)
@@ -2106,6 +2115,11 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().PiercingAttack(1546123, 1900, 43797906, disabled: true);
         new KairyuShinChecks().PiercingAttack(55410871, 4200, Jelly);
         new KairyuShinChecks().PiercingAttack(55410871, 4201, 43797906);
+        // Mataza can clear a set Penguin and attack directly. Both hits bounce off 1900 DEF.
+        new KairyuShinChecks().RepeatedAttack(22609617, 1300, false, defender: Penguin);
+        new KairyuShinChecks().RepeatedAttack(22609617, 1301, true, defender: Penguin);
+        new KairyuShinChecks().RepeatedAttack(22609617, 1200, true, defender: Jelly);
+        new KairyuShinChecks().RepeatedAttack(21015833, 1000, true, defender: Jelly);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }

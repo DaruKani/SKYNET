@@ -1344,17 +1344,17 @@ namespace WindBot.Game.AI.Decks
 
         private static int BattleDamageEstimate(IList<ClientCard> attackers, IList<ClientCard> blockers)
         {
-            // Maximize damage over assignments of attacks to distinct blockers.
-            // Each mask records which blockers have absorbed a hit (at most seven).
-            int[] damage = Enumerable.Repeat(-1, 1 << blockers.Count).ToArray();
-            int[] used = new int[damage.Length];
-            damage[0] = 0;
+            // Each mask records which of at most seven blockers can be destroyed.
+            // Track damage both with and without reserving unused attacks for direct hits.
+            int[] withDirect = Enumerable.Repeat(-1, 1 << blockers.Count).ToArray();
+            int[] blocked = new int[withDirect.Length];
+            withDirect[0] = 0;
             foreach (ClientCard attacker in attackers)
             {
                 int pierce = PiercingMultiplier(attacker);
-                for (int mask = damage.Length - 1; mask >= 0; --mask)
+                for (int mask = withDirect.Length - 1; mask >= 0; --mask)
                 {
-                    if (damage[mask] < 0)
+                    if (withDirect[mask] < 0)
                         continue;
                     for (int i = 0; i < blockers.Count; ++i)
                     {
@@ -1363,18 +1363,18 @@ namespace WindBot.Game.AI.Decks
                             continue;
                         ClientCard blocker = blockers[i];
                         int margin = attacker.Attack - Math.Max(0, blocker.GetDefensePower());
-                        int loss = Math.Max(0, margin) * (blocker.IsAttack() ? 1 : pierce);
-                        if (blocker.IsCode(CardId.OjamaToken) && (margin > 0 || (margin == 0 && blocker.IsAttack())))
+                        if (margin < 0 || (margin == 0 && !blocker.IsAttack()))
+                            continue;
+                        int loss = margin * (blocker.IsAttack() ? 1 : pierce);
+                        if (blocker.IsCode(CardId.OjamaToken))
                             loss += 300;
-                        damage[next] = Math.Max(damage[next], damage[mask] + loss);
-                        used[next] = used[mask] + 1;
+                        withDirect[next] = Math.Max(withDirect[next], withDirect[mask] + loss);
+                        blocked[next] = Math.Max(blocked[next], blocked[mask] + loss);
                     }
-                    damage[mask] += attacker.Attack;
+                    withDirect[mask] += attacker.Attack;
                 }
             }
-            // Direct hits are possible only with enough attacks to clear every blocker first.
-            int required = Math.Min(attackers.Count, blockers.Count);
-            return damage.Where((value, mask) => used[mask] == required).Max();
+            return Math.Max(blocked.Max(), withDirect[withDirect.Length - 1]);
         }
 
         private int PendingNibiru()
