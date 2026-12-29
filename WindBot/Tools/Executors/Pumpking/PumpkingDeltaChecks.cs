@@ -1475,6 +1475,77 @@ internal static class PumpkingDeltaChecks
             "preserve Impermanence when the Golden Lord cannot be Special Summoned");
     }
 
+    private static void MirrorTargets(bool sendFirst)
+    {
+        Start();
+        duel.Player = 1;
+        duel.Turn = 4;
+        duel.Phase = DuelPhase.Draw;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        var legion = Put(Legion, M, 0, 1);
+        legion.RawOverlays.Add(Changshi);
+        var mammoth = Put(CardId.GreatMammothOfTheNetherworld, M, 1, 1);
+        var pumpkin = Put(Ghost, M, 2, 1);
+        var field = Put(Forgotten, S, 5);
+        var stare = Put(Snake, G);
+        var call = Put(Call, S);
+        AddLink(call);
+        Move(stare, M);
+        call.AddCardTarget(stare);
+        Solve(1);
+
+        var first = sendFirst ? field : stare;
+        var second = sendFirst ? stare : field;
+        int firstHint = sendFirst ? HintMsg.ToGrave : HintMsg.Disable;
+        int secondHint = sendFirst ? HintMsg.Disable : HintMsg.ToGrave;
+        AddLink(first, 1);
+        var target = Select(firstHint, 1, 1, pumpkin, mammoth, legion).Single();
+        Check(target == legion, first.Name + " targets the opposing Legion");
+        duel.CurrentChainInfo.Last().Targets.Add(target);
+        AddLink(second, 1);
+        Check(Select(secondHint, 1, 1, legion, pumpkin, mammoth).Single() == mammoth,
+            second.Name + " covers Mammoth while the first trigger covers Legion");
+        Check(Select(secondHint, 1, 1, legion).Single() == legion,
+            "retain the sole offered target when the effects must overlap");
+        duel.NegatedChainIndexList.Add(1);
+        Check(Select(secondHint, 1, 1, mammoth, legion).Single() == legion,
+            "a negated first trigger does not reserve Legion");
+        duel.NegatedChainIndexList.Clear();
+        typeof(ClientCard).GetProperty("Disabled").SetValue(first, 1);
+        Check(Select(secondHint, 1, 1, mammoth, legion).Single() == legion,
+            "a disabled source does not reserve Legion");
+        Solve(2, true);
+        Solve(1, true);
+        typeof(ClientCard).GetProperty("Disabled").SetValue(first, 0);
+        duel.Turn++;
+        duel.Player = 0;
+        ai.OnNewTurn();
+        var next = Put(Snake, G);
+        AddLink(Put(Call, S, 1));
+        Move(next, M, 1);
+        Solve(1);
+        AddLink(sendFirst ? next : field, 1);
+        Check(Select(secondHint, 1, 1, mammoth, legion).Single() == legion,
+            "previous chain targets do not survive into a new chain");
+    }
+
+    private static void StareBeforePendingSend()
+    {
+        Start();
+        duel.Player = 1;
+        duel.Turn = 2;
+        ai.OnNewTurn();
+        var pumpkin = Put(Ghost, M, 1, 1);
+        var other = Put(Ghost, M, 3, 1);
+        AddLink(pumpkin, 1);
+        AddLink(Put(Forgotten, S, 5), 1);
+        duel.CurrentChainInfo.Last().Targets.Add(pumpkin);
+        AddLink(Put(Snake, M), 1);
+        Check(Select(HintMsg.Disable, 1, 1, other, pumpkin).Single() == pumpkin,
+            "Stare negates the pending recruit even when Forgotten will send that copy");
+    }
+
     private static void ForgottenTrigger()
     {
         Start();
@@ -2142,6 +2213,9 @@ internal static class PumpkingDeltaChecks
         RecoverEldlich(true, true);
         EmergencyLock();
         ForgottenTrigger();
+        MirrorTargets(false);
+        MirrorTargets(true);
+        StareBeforePendingSend();
         LastBlocker();
         NormalAfterReverie();
         DirectAttackCall(2300, false, false, false);

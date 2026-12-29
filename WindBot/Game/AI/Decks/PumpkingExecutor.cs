@@ -7731,6 +7731,19 @@ namespace WindBot.Game.AI.Decks
             return DefaultCheckWhetherBotCanSearch();
         }
 
+        private bool HasPendingTarget(ClientCard target, int source, CardLocation from)
+        {
+            for (int i = 0; i < Duel.CurrentChainInfo.Count; ++i)
+            {
+                var link = Duel.CurrentChainInfo[i];
+                if (link.ActivatePlayer == 0 && link.IsActivateCode(source) && link.ActivateLocation == from
+                    && link.Targets.Contains(target) && !Duel.NegatedChainIndexList.Contains(i + 1)
+                    && !DefaultCheckWhetherCardIsNegated(link.RelatedCard))
+                    return true;
+            }
+            return false;
+        }
+
         private IList<ClientCard> SelectSnakehairTarget(IList<ClientCard> cards)
         {
             // A revival plan can predate the opponent's summon triggers. Stare can
@@ -7740,6 +7753,7 @@ namespace WindBot.Game.AI.Decks
                 .OrderBy(c => c.IsDisabled() || c.IsShouldNotBeTarget())
                 .ThenByDescending(c => Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 1
                     && link.ActivateLocation == Monster && link.RelatedCard == c))
+                .ThenBy(c => HasPendingTarget(c, Forgotten, Spell))
                 .ThenByDescending(c => c.HasType(CardType.Effect) && !enemyMonstersActivatedThisTurn.Contains(c))
                 .ThenByDescending(c => c == pendingSnakehairDisableTarget)
                 .FirstOrDefault();
@@ -9800,7 +9814,16 @@ namespace WindBot.Game.AI.Decks
                 return calls.Count >= Math.Max(1, min) ? calls : null;
             }
             if (source == CardId.CallOfTheForgotten && hint == HintMsg.ToGrave)
+            {
+                // Stare still needs its target on the field when it resolves.
+                if (min == 1 && max == 1)
+                {
+                    var other = GetEnemyFieldPriority(cards).FirstOrDefault(c => !HasPendingTarget(c, Stare, Monster));
+                    if (other != null)
+                        return new[] { other };
+                }
                 return SelectEnemyField(cards, min, max);
+            }
             if (source == CardId.UniZombie && hint == HintMsg.Faceup)
                 return SelectByIdPriority(cards, min, max, CardId.UniZombie);
             if (source == CardId.UniZombie && hint == HintMsg.ToGrave)
