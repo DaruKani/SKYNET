@@ -991,6 +991,11 @@ internal static class CyberDragonFusionChecks
         menu.ActivableDescs.Add(Id.Core * 16 + 1);
         Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate && !ai.HaveSelectedCards(),
             "Activate graveyard Core on an empty field without committing a summon target");
+        return BanishCore(core);
+    }
+
+    private static ClientCard BanishCore(ClientCard core)
+    {
         duel.RemoveCard(CardLocation.Grave, core, 0, core.Sequence);
         duel.AddCard(CardLocation.Removed, core, 0, 0, core.Position, core.RawId);
         ai.OnMove(core, 0, (int)CardLocation.Grave, 0, (int)CardLocation.Removed);
@@ -999,7 +1004,11 @@ internal static class CyberDragonFusionChecks
 
     private static ClientCard ResolveCore(int expected, string message, params int[] offered)
     {
-        ClientCard core = PayCore();
+        return ResolvePaidCore(PayCore(), expected, message, offered);
+    }
+
+    private static ClientCard ResolvePaidCore(ClientCard core, int expected, string message, params int[] offered)
+    {
         BeginLink(core, Id.Core * 16 + 1);
         duel.SolvingChainIndex = 1;
         var cards = offered.Select(id => Make(id == Id.Luminous ? 66664204 : id, CardLocation.Deck)).ToArray();
@@ -1725,6 +1734,121 @@ internal static class CyberDragonFusionChecks
         FinishChain();
     }
 
+    private enum DragonChoice
+    {
+        Recovery, Reversed, NoWurm, NoCore, Disabled, NoLuminous, SpentDisable, NoFusion
+    }
+
+    private static void CoreBeforeDragon(DragonChoice test)
+    {
+        // Turn eight, end-two 03. The second Dragon is still in hand. Its
+        // inherent summon would both consume Winda's allowance and shut off Core.
+        var cards = new[] { Id.Dragon, Id.Core, Id.Realm, Id.Night, Id.Chimera, Id.Wurm,
+            Id.Bond, Id.Bond, Id.EffectVeiler, Id.Dragon }.ToList();
+        if (test == DragonChoice.NoLuminous) cards.AddRange(new[] { Id.Luminous, Id.Luminous });
+        if (test == DragonChoice.SpentDisable) cards.Add(Id.Luminous);
+        Start(8, cards.ToArray());
+        bot.LifePoints = 2000;
+        LeaveHand(Id.Dragon, CardLocation.Grave);
+        ClientCard core = LeaveHand(Id.Core, test == DragonChoice.NoCore ? CardLocation.Removed : CardLocation.Grave);
+        LeaveHand(Id.Realm, CardLocation.Grave);
+        ClientCard night = LeaveHand(Id.Night, CardLocation.Grave);
+        LeaveHand(Id.Chimera, CardLocation.Grave);
+        ClientCard wurm = LeaveHand(Id.Wurm, test == DragonChoice.NoWurm ? CardLocation.Removed : CardLocation.Grave);
+        ClientCard dragon = bot.Hand.Single(c => c.Id == Id.Dragon);
+        if (test == DragonChoice.NoLuminous)
+        {
+            LeaveHand(Id.Luminous, CardLocation.Removed);
+            LeaveHand(Id.Luminous, CardLocation.Removed);
+        }
+        if (test == DragonChoice.SpentDisable)
+        {
+            ClientCard earlier = LeaveHand(Id.Luminous, CardLocation.MonsterZone);
+            BeginLink(earlier, Id.Luminous * 16);
+            duel.SolvingChainIndex = 1;
+            ai.OnChainSolved(1);
+            FinishChain();
+            duel.RemoveCard(CardLocation.MonsterZone, earlier, 0, earlier.Sequence);
+            duel.AddCard(CardLocation.Grave, earlier, 0, -1, earlier.Position, earlier.RawId);
+            ai.OnMove(earlier, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Grave);
+        }
+        if (test == DragonChoice.NoFusion)
+            foreach (ClientCard card in bot.ExtraDeck.Where(c => c.IsCode(Id.Dawn, Id.Rampage)).ToArray())
+                bot.ExtraDeck.Remove(card);
+        duel.AddCard(CardLocation.MonsterZone, 20366274, 1, 1, (int)CardPosition.FaceUpAttack);
+        duel.AddCard(CardLocation.MonsterZone, 94977269, 1, 2, (int)CardPosition.FaceUpAttack);
+        ClientCard construct = duel.Fields[1].MonsterZone[1];
+        ClientCard winda = duel.Fields[1].MonsterZone[2];
+        UpdateStats(construct);
+        UpdateStats(winda);
+        if (test == DragonChoice.Disabled) Disable(winda);
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        menu.SpecialSummonableCards.Add(dragon);
+        var activations = test == DragonChoice.Reversed ? new[] { wurm, night, core } : new[] { core, night, wurm };
+        foreach (ClientCard card in activations.Where(c => c.Location == CardLocation.Grave))
+        {
+            menu.ActivableIndexes.Add(menu.ActivableCards.Count);
+            menu.ActivableDescs.Add(card == night ? 0 : card.Id * 16 + 1);
+            menu.ActivableCards.Add(card);
+        }
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        if (test != DragonChoice.Recovery && test != DragonChoice.Reversed && test != DragonChoice.NoWurm)
+        {
+            Check(move.Action == Action.SpSummon && menu.SpecialSummonableCards[move.Index] == dragon
+                && !ai.HaveSelectedCards(), "Keep Dragon's self-summon with " + test);
+            if (test == DragonChoice.SpentDisable)
+            {
+                duel.Turn += 2;
+                ai.OnNewTurn();
+                ai.OnNewPhase();
+                move = ai.OnSelectIdleCmd(menu);
+                Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == core,
+                    "Restore the Core route when the second Luminous can disable Winda next turn");
+            }
+            return;
+        }
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == core && !ai.HaveSelectedCards(),
+            "Activate graveyard Core before Dragon's self-summon with " + test);
+        ClientCard luminous = ResolvePaidCore(BanishCore(core), Id.Luminous, "Use Core's summon for Luminous and retain Dragon",
+            Id.Nachster, Id.Herz, Id.Core, Id.Luminous);
+        int disable = Id.Luminous * 16;
+        Check(ai.OnSelectEffectYn(luminous, disable), "Use Luminous's trigger while Dragon is still in hand");
+        BeginLink(luminous, disable);
+        Check(ai.OnSelectCard(new[] { construct, winda }, 1, 1, HintMsg.Disable, false).Single() == winda
+            && bot.Hand.Contains(dragon) && !ai.HaveSelectedCards(), "Lift Winda's limit and keep the Dragon partner");
+        duel.SolvingChainIndex = 1;
+        Disable(winda);
+        ai.OnChainSolved(1);
+        FinishChain();
+        menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        foreach (ClientCard card in new[] { luminous, bot.Hand.First(c => c.Id == Id.Bond), wurm }
+            .Where(c => c.Location != CardLocation.Removed))
+        {
+            menu.ActivableIndexes.Add(menu.ActivableCards.Count);
+            menu.ActivableCards.Add(card);
+            menu.ActivableDescs.Add(card.Id == Id.Bond ? 0 : card.Id * 16 + 1);
+        }
+        move = ai.OnSelectIdleCmd(menu);
+        if (test != DragonChoice.NoWurm)
+        {
+            Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == wurm,
+                "After disabling Winda extend with Wurm before committing to a Fusion");
+            return;
+        }
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == luminous,
+            "Fuse with the saved Dragon without risking Power Bond at 2000 LP");
+        BeginLink(luminous, Id.Luminous * 16 + 1);
+        duel.SolvingChainIndex = 1;
+        ClientCard dawn = bot.ExtraDeck.Single(c => c.Id == Id.Dawn);
+        ClientCard rampage = bot.ExtraDeck.First(c => c.Id == Id.Rampage);
+        Check(ai.OnSelectCard(new[] { rampage, dawn }, 1, 1, HintMsg.SpSummon, false).Single() == dawn
+            && ai.OnSelectCard(new[] { luminous }, 1, 1, HintMsg.FusionMaterial, false).Single() == luminous
+            && ai.OnSelectCard(new[] { dragon }, 1, 1, HintMsg.FusionMaterial, false).Single() == dragon,
+            "Make Dawn with Luminous and the offered hand Dragon after disabling Winda");
+        ai.OnChainSolved(1);
+        FinishChain();
+    }
+
     private static void BudgetChecks()
     {
         Start(1, Id.Future, Id.Core);
@@ -1847,6 +1971,8 @@ internal static class CyberDragonFusionChecks
         WindaBeforeWurm(false, true);
         WindaBeforeWurm(false, false);
         WindaBeforeWurm(true, false);
+        foreach (DragonChoice test in Enum.GetValues(typeof(DragonChoice)))
+            CoreBeforeDragon(test);
         BudgetChecks();
         Console.WriteLine("Passed {0} CyberDragonFusion checks.", checks);
         return 0;

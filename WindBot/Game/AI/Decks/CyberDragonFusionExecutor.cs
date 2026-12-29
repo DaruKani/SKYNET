@@ -101,7 +101,7 @@ namespace WindBot.Game.AI.Decks
         private Plan choice;
         private Step expected;
         private int emergencyTarget, repairTarget, strikeSource;
-        private bool futureRail, earlyRampage, usedLuminousFusion, usedNachsterRevival;
+        private bool futureRail, earlyRampage, usedLuminousDisable, usedLuminousFusion, usedNachsterRevival;
 
         private void CheckList()
         {
@@ -300,6 +300,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Eternity, () => ActivateDescription == Util.GetStringId(CardId.Eternity, 0)
                 || Card.Location == CardLocation.Grave && LiveBattle() && Monster(CardId.Rampage));
             AddExecutor(ExecutorType.Activate, CardId.Emergency, EmergencyEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Core, CoreBeforeDragon);
             AddExecutor(ExecutorType.SpSummon, CardId.Dragon, () => Planned(true));
             AddExecutor(ExecutorType.SpSummon, CardId.Luminous, () => Planned(true));
             AddExecutor(ExecutorType.Summon, CardId.Core, () => Planned(true));
@@ -996,7 +997,7 @@ namespace WindBot.Game.AI.Decks
             expected = null;
             futureMaterials.Clear();
             emergencyTarget = repairTarget = strikeSource = 0;
-            futureRail = earlyRampage = usedLuminousFusion = usedNachsterRevival = false;
+            futureRail = earlyRampage = usedLuminousDisable = usedLuminousFusion = usedNachsterRevival = false;
             machineOnly = extraMachineOnly = noDamage = futureLock = false;
             usedCore = usedHerz = usedChimera = normalSpent = false;
             bondDamagePending = false;
@@ -1051,6 +1052,8 @@ namespace WindBot.Game.AI.Decks
             if (link == null || link.ActivatePlayer != 0) return;
             if (link.IsActivateCode(CardId.Traveler) && link.ActivateDescription == Util.GetStringId(CardId.Traveler, 1))
                 usedTraveler = true;
+            if (link.IsActivateCode(CardId.Luminous) && link.ActivateDescription == Util.GetStringId(CardId.Luminous, 0))
+                usedLuminousDisable = true;
             if (link.IsActivateCode(CardId.Luminous) && link.ActivateDescription == Util.GetStringId(CardId.Luminous, 1))
                 usedLuminousFusion = true;
             if (link.IsActivateCode(CardId.Nachster) && link.ActivateDescription == Util.GetStringId(CardId.Nachster, 1))
@@ -1647,6 +1650,24 @@ namespace WindBot.Game.AI.Decks
         private bool ActiveWinda(ClientCard card)
         {
             return card.IsCode((int)Enums.Floodgate.ElShaddollWinda) && !DefaultCheckWhetherCardIsNegated(card);
+        }
+
+        private bool CoreBeforeDragon()
+        {
+            // Dragon would spend Winda's one summon. Core can bring out Luminous
+            // to disable her and keep the offered Dragon in hand for Fusion.
+            MainPhase menu = Duel.MainPhase;
+            if (Duel.Player != 0 || menu == null || Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2
+                || CurrentTiming != -1 || AI.SelectingEffectYn || Duel.CurrentChain.Count != 0
+                || Card.Controller != 0 || Card.Location != CardLocation.Grave || usedCore || !Ready()
+                || ActivateDescription != Util.GetStringId(CardId.Core, 1) || Bot.GetMonsterCount() != 0) return false;
+            return menu.SpecialSummonableCards.Any(c => c.Id == CardId.Dragon && Bot.Hand.Contains(c))
+                && !menu.SpecialSummonableCards.Any(c => c.Id == CardId.Luminous && Bot.Hand.Contains(c))
+                && !usedLuminousDisable && !usedLuminousFusion && Bot.HasInDeck(CardId.Luminous)
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Luminous)
+                && !Enemy.HasInSpellZone(_CardId.SkillDrain, true, true)
+                && Bot.HasInExtra(new[] { CardId.Dawn, CardId.Rampage })
+                && Enemy.GetFaceupMonsters().Count(ActiveWinda) == 1;
         }
 
         private bool LuminousPartner()
