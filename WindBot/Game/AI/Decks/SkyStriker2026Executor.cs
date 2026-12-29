@@ -3439,10 +3439,10 @@ namespace WindBot.Game.AI.Decks
         {
             if (card != null)
             {
-                if (previousLocation != currentLocation && FieldZone((CardLocation)previousLocation))
+                if (previousLocation != currentLocation && (FieldZone((CardLocation)previousLocation)
+                    || previousLocation == (int)CardLocation.Grave))
                 {
-                    // The same client object can leave and re-enter the
-                    // field. Earlier targets do not follow the new instance.
+                    // A client object can return to the same zone as a new target.
                     foreach (var link in Duel.CurrentChainInfo)
                         if (link.Targets.Contains(card))
                             departedTargets.Add(Tuple.Create(link, card));
@@ -12154,7 +12154,8 @@ namespace WindBot.Game.AI.Decks
                         subject.HasLocation(CardLocation.MonsterZone) &&
                         StillTargeted(response, subject.RelatedCard) && IsFieldNegate(response) ||
                         response.IsActivateCode(_CardId.CalledByTheGrave) &&
-                        response.Targets.Any(t => t.OriginalCodeRule == subject.ActivateOriginalCodeRule) ||
+                        response.Targets.Any(t => t.Location == CardLocation.Grave && StillTargeted(response, t)
+                            && t.OriginalCodeRule == subject.ActivateOriginalCodeRule) ||
                         response.IsActivateCode(CardId.CrossoutDesignator) &&
                         response.HasAnnounce(subject.ActivateOriginalCodeRule))
                     {

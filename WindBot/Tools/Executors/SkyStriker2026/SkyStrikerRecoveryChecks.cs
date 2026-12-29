@@ -110,6 +110,24 @@ internal static class SkyStrikerRecoveryChecks
     }
     private static void Run()
     {
+        Check("Called by loses a departed target", "Droll at CL1, Called by at CL2, Snow banishes Droll as cost", "True/False/False", () =>
+        {
+            var f = new Fixture(2, 0);
+            var droll = f.Add(94145021, 1, CardLocation.Grave);
+            f.Chain(droll, 0);
+            f.Chain(f.Add(24224830, 0, CardLocation.SpellZone), 0, droll);
+            object live = Call(f.Bot, "LinkSuppressed", 0);
+            f.Duel.Fields[1].Graveyard.Remove(droll);
+            droll.Location = CardLocation.Removed;
+            f.Bot.OnMove(droll, 1, (int)CardLocation.Grave, 1, (int)CardLocation.Removed);
+            f.Chain(f.Add(55623480, 1, CardLocation.Grave), 1);
+            object gone = Call(f.Bot, "LinkSuppressed", 0);
+            // Returning the same client object must not restore the old target.
+            droll.Location = CardLocation.Grave;
+            f.Duel.Fields[1].Graveyard.Add(droll);
+            f.Bot.OnMove(droll, 1, (int)CardLocation.Removed, 1, (int)CardLocation.Grave);
+            return live + "/" + gone + "/" + Call(f.Bot, "LinkSuppressed", 0);
+        });
         Check("Duster: salvage Shark by banishing public Snow", "232745 turn 5; offers reconstructed; Snow public in GY", "0", () =>
         {
             var f = new Fixture(5);
