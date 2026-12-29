@@ -1407,7 +1407,8 @@ namespace WindBot.Game.AI.Decks
 
         private bool UseReef()
         {
-            if (!Ready())
+            // Wait for the tribute or its negate to resolve before deploying new bodies.
+            if (!Ready() || PendingNibiru() >= 0)
                 return false;
             if (DefaultCheckWhetherBotWillBeBanished(CardType.Spell, CardLocation.SpellZone))
                 return false;

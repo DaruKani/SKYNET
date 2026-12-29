@@ -1732,6 +1732,108 @@ internal sealed class KairyuShinChecks
             "the saved card stays outside Nibiru's release group");
     }
 
+    private void DelayReefForNibiru(bool keepJelly, bool imperm = false, bool ash = false)
+    {
+        var sea = Place(SeaII, CardLocation.SpellZone, 1);
+        var reef = Place(Reef, CardLocation.SpellZone, 2);
+        reef.Position = (int)CardPosition.FaceDownDefence;
+        FifthSummon(keepJelly, keepJelly ? Whale : Dragon);
+        var ocean = Bot.SpellZone[5];
+        var rock = Card(27204311, CardLocation.Hand, 1);
+        Chain(rock, rock.Id * 16);
+        if (keepJelly)
+        {
+            var jelly = Bot.MonsterZone[1];
+            Check(_ai.OnSelectChain(new[] { reef, jelly }, new[] { 0, Jelly * 16 + 1 }, new[] { false, false }, 0) == 1,
+                "use Jellyfish before committing Reef to the Nibiru chain");
+            Chain(jelly, Jelly * 16 + 1);
+            if (imperm)
+            {
+                var negate = Card(Imperm, CardLocation.SpellZone, 1);
+                _duel.Fields[1].SpellZone[0] = negate;
+                Chain(negate);
+                _duel.CurrentChainInfo[2].Targets.Add(jelly);
+                _duel.ChainTargets.Add(jelly);
+            }
+        }
+        string label = " with Jellyfish " + keepJelly + ", Imperm " + imperm + ", Ash " + ash;
+        Check(_ai.OnSelectChain(new[] { reef }, new[] { 0 }, new[] { false }, 0) == -1
+            && !_ai.HaveSelectedCards(), "hold Reef until Nibiru resolves" + label);
+        if (imperm)
+        {
+            _duel.SolvingChainIndex = 3;
+            typeof(ClientCard).GetProperty("Disabled").SetValue(Bot.MonsterZone[1], 1);
+            _duel.NegatedChainIndexList.Add(2);
+            _ai.OnChainSolved(3);
+        }
+        bool stopped = keepJelly && !imperm;
+        if (keepJelly)
+        {
+            _duel.SolvingChainIndex = 2;
+            if (stopped) _duel.NegatedChainIndexList.Add(1);
+            _ai.OnChainSolved(2);
+        }
+        if (!stopped)
+        {
+            _duel.SolvingChainIndex = 1;
+            var released = Bot.GetFaceupMonsters().ToArray();
+            foreach (var other in released) Move(other, CardLocation.Grave);
+            rock.Location = CardLocation.MonsterZone;
+            _duel.Fields[1].MonsterZone[0] = rock;
+            var token = Card(27204312, CardLocation.MonsterZone);
+            typeof(ClientCard).GetProperty("Attack").SetValue(token, released.Sum(c => c.Data.Attack));
+            typeof(ClientCard).GetProperty("Defense").SetValue(token, released.Sum(c => c.Data.Defense));
+            Bot.MonsterZone[0] = token;
+        }
+        End();
+        _duel.ChainTargets.Clear();
+        Check(_ai.OnSelectChain(new[] { reef }, new[] { 0 }, new[] { false }, 0) == 0,
+            "accept the fresh Reef offer after the chain" + label);
+        reef.Position = (int)CardPosition.FaceUpAttack;
+        Chain(reef);
+        Check(Pick(HintMsg.ToGrave, ocean, sea) == sea, "pay Sea Stealth II and keep Ocean" + label);
+        Move(sea, CardLocation.Grave);
+        if (ash)
+        {
+            NegateFirstLink(Card(Ash, CardLocation.Grave, 1));
+            Check(Bot.Graveyard.Contains(sea) && Bot.GetMonsterCount() == 1 && !_ai.HaveSelectedCards(),
+                "Ash stops delayed Reef after payment, leaving only the token");
+            return;
+        }
+        _duel.SolvingChainIndex = 1;
+        var dragon = Card(Dragon);
+        var replacement = Card(Jelly);
+        Check(Pick(HintMsg.SpSummon, replacement, dragon) == dragon, "restore Dragon in the first open slot" + label);
+        if (!stopped)
+        {
+            var offers = keepJelly ? new[] { replacement } : new[] { Card(Whale), replacement };
+            Check(_ai.OnSelectCard(offers, 0, 1, HintMsg.SpSummon, true).Single() == replacement,
+                "add Jellyfish on the second Reef prompt" + label);
+        }
+    }
+
+    private void ProtectNibiruNegate()
+    {
+        var trap = Place(Stealth, CardLocation.SpellZone, 1);
+        var reef = Place(Reef, CardLocation.SpellZone, 2);
+        reef.Position = (int)CardPosition.FaceDownDefence;
+        Place(SeaII, CardLocation.SpellZone, 3);
+        FifthSummon(true, Dragon);
+        var jelly = Bot.MonsterZone[1];
+        Chain(Card(27204311, CardLocation.Hand, 1), 27204311 * 16);
+        Chain(jelly, Jelly * 16 + 1);
+        var imperm = Card(Imperm, CardLocation.SpellZone, 1);
+        _duel.Fields[1].SpellZone[0] = imperm;
+        Chain(imperm);
+        _duel.CurrentChainInfo[2].Targets.Add(jelly);
+        _duel.ChainTargets.Add(jelly);
+        Check(_ai.OnSelectChain(new[] { reef, trap }, new[] { 0, Stealth * 16 + 1 }, new[] { false, false }, 0) == 1,
+            "chain Stealth to Imperm targeting the pending Jellyfish negate");
+        Chain(trap, Stealth * 16 + 1);
+        Check(Pick(HintMsg.Remove, Bot.MonsterZone[2], Bot.MonsterZone[3], jelly, Bot.MonsterZone[4]) == jelly,
+            "banish the targeted Jellyfish so its negate can stop Nibiru");
+    }
+
     public static void Main(string[] args)
     {
         NamedCardsManager.Init(Path.GetFullPath(args[0]));
@@ -1882,6 +1984,11 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().NibiruResponse(false, false);
         new KairyuShinChecks().NibiruResponse(false, true);
         new KairyuShinChecks().NibiruResponse(false, true, Whale);
+        new KairyuShinChecks().ProtectNibiruNegate();
+        new KairyuShinChecks().DelayReefForNibiru(false);
+        new KairyuShinChecks().DelayReefForNibiru(true);
+        new KairyuShinChecks().DelayReefForNibiru(true, imperm: true);
+        new KairyuShinChecks().DelayReefForNibiru(false, ash: true);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }
