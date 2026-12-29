@@ -895,7 +895,18 @@ namespace WindBot.Game.AI.Decks
         {
             if (Duel.Player != 0 || Duel.MainPhase == null || Bot.GetMonsterCount() != 0
                 || Duel.MainPhase.SummonableCards.Any(c => Starters.Contains(c.Id))
-                || !Bot.Hand.Contains(Card) || !Bot.Hand.Any(c => c != Card && c.Id == Card.Id)) return false;
+                || !Bot.Hand.Contains(Card)) return false;
+            if (!Bot.Hand.Any(c => c != Card && c.Id == Card.Id))
+            {
+                // A set Called by the Grave can cover an opposing revival.
+                // Keep Crow for DARK reveals when our engine can still use it.
+                if (Card.Id != CardId.Crow || Bot.HasInHandOrInSpellZone(CardId.Snow)
+                    || Hand(CardId.Stake) || Bot.Hand.Any(c => Fighters.Contains(c.Id))
+                    || Bot.HasInHandOrInSpellZone(CardId.Continue) && Bot.Graveyard.Any(c => Fighters.Contains(c.Id)))
+                    return false;
+                return Bot.SpellZone.Take(5).Any(c => c != null && c.Id == CardId.CalledByTheGrave
+                    && c.IsFacedown() && CalledByEnabled(c));
+            }
             // After setting Ash and summoning Jiaolong, two other FIRE
             // monsters must still be in hand for Jiaolong's search.
             return Card.Id != CardId.AshBlossomJoyousSpring || !Hand(CardId.Jiao)

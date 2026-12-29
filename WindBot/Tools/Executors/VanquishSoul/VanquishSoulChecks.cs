@@ -773,6 +773,52 @@ internal static class VanquishSoulChecks
         Check(DefenseMenu(f, reverse, Id.Stake).Action == Action.Activate, "Use a live Stake before setting a hand trap");
     }
 
+    private static void CrowDefense(bool keepAsh, bool reverse)
+    {
+        var f = new Fixture(keepAsh ? Id.AshBlossomJoyousSpring : Id.Raigeki, Id.Crow,
+            Id.InfiniteImpermanence, Id.CalledByTheGrave, Id.HarpiesFeatherDuster);
+        f.Duel.Turn = 1;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        foreach (int id in new[] { Id.InfiniteImpermanence, Id.CalledByTheGrave })
+        {
+            ClientCard spell = f.InHand(id);
+            f.Duel.RemoveCard(CardLocation.Hand, spell, 0, spell.Sequence);
+            f.Duel.AddCard(CardLocation.SpellZone, spell, 0, id == Id.CalledByTheGrave ? 2 : 1,
+                (int)CardPosition.FaceDownDefence, id);
+            f.AI.OnMove(spell, 0, (int)CardLocation.Hand, 0, (int)CardLocation.SpellZone);
+        }
+        MainPhaseAction play = DefenseMenu(f, reverse);
+        Check(play.Action == Action.SetMonster && f.Duel.MainPhase.MonsterSetableCards[play.Index] == f.InHand(Id.Crow),
+            "Set Crow when Called by the Grave can cover a revival and no other defender is available");
+        Check(!f.AI.HaveSelectedCards(), "A monster set uses the offered action index without a queued selection");
+    }
+
+    private static void CrowReserve()
+    {
+        var f = new Fixture(Id.Crow, Id.AshBlossomJoyousSpring);
+        Check(DefenseMenu(f, true).Action == Action.ToEndPhase, "Retain two distinct hand traps without revival coverage");
+        f = new Fixture(Id.Crow);
+        Check(DefenseMenu(f, false).Action == Action.ToEndPhase, "Keep a lone Crow without a live substitute");
+        foreach (int guard in new[] { Id.Snow, Id.Sue, Id.InfiniteImpermanence, Id.CalledByTheGrave, Id.Rock })
+        {
+            f = new Fixture(Id.Crow, Id.AshBlossomJoyousSpring);
+            ClientCard spell = SetCalledBy(f);
+            if (guard == Id.Snow)
+                f.Put(Id.Snow, CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+            else if (guard == Id.Sue)
+                f.Put(Id.Sue, CardLocation.Hand);
+            else if (guard == Id.InfiniteImpermanence)
+                NegateMiddleColumn(f);
+            else if (guard == Id.CalledByTheGrave)
+                typeof(ClientCard).GetProperty("Disabled").SetValue(spell, 1);
+            else
+                f.Put(Id.Rock, CardLocation.MonsterZone, 5);
+            Check(DefenseMenu(f, false).Action == Action.ToEndPhase && !f.AI.HaveSelectedCards(),
+                "Keep Crow when DARK is needed, the backup is negated or a defender exists: " + guard);
+        }
+    }
+
     private static void HoldDefense()
     {
         var f = new Fixture(Id.Crow, Id.AshBlossomJoyousSpring, Id.MaxxC, Id.Raigeki, Id.HarpiesFeatherDuster);
@@ -1668,6 +1714,12 @@ internal static class VanquishSoulChecks
         StakeWithoutPlan();
         NormalChoice();
         HoldDefense();
+        CrowReserve();
+        foreach (bool reverse in new[] { false, true })
+        {
+            CrowDefense(false, reverse);
+            CrowDefense(true, reverse);
+        }
         SpareDefense(false);
         SpareDefense(true);
         foreach (bool reverse in new[] { false, true })
