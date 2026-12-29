@@ -1603,6 +1603,131 @@ internal static class GemKnightChecks
         }
     }
 
+    private static Fixture AfterPhantom(int fusion)
+    {
+        // Route 02 after Droll. Lycoris dealt 200 on the draw and 200 on
+        // the search. Phantom recycled both Gems, leaving no deck Fusion.
+        var f = new Fixture();
+        f.GoSecond(35199656);
+        foreach (int id in new[] { C.AshBlossomJoyousSpring, C.EffectVeiler, C.InfiniteImpermanence,
+            C.InfiniteImpermanence, C.Dispersion }) f.Hand(id);
+        f.Duel.LastSummonPlayer = 0;
+        f.AI.OnSummoning();
+        f.Link(Card(94145021, CardLocation.Hand, 1), 94145021 * 16, true);
+        f.End(false);
+        var phantom = f.Add(C.Phantom, CardLocation.MonsterZone, 5);
+        f.Bot.LifePoints = 6600;
+        f.Link(phantom, C.Phantom * 16 + 1, true);
+        var body = f.Add(fusion, CardLocation.MonsterZone, 2);
+        f.AI.OnMove(body, 0, (int)CardLocation.Extra, 0, (int)CardLocation.MonsterZone);
+        f.End(false);
+        return f;
+    }
+
+    private static void HoldDispersion(DuelPhase phase)
+    {
+        foreach (int fusion in new[] { C.Rose, C.Zirconia })
+        {
+            var f = AfterPhantom(fusion);
+            var held = f.Bot.Hand.Single(c => c.Id == C.Dispersion);
+            if (phase == DuelPhase.Main2)
+            {
+                f.Enemy.MonsterZone[0] = null;
+                f.Bot.MonsterZone[2].Attacked = f.Bot.MonsterZone[5].Attacked = true;
+                f.Enemy.LifePoints -= f.Bot.MonsterZone[2].Attack - 1600 + 1450;
+                f.Duel.Phase = phase;
+                f.AI.OnNewPhase();
+            }
+            var menu = Activate(held, C.Dispersion * 16);
+            menu.CanBattlePhase = phase == DuelPhase.Main1;
+            Check(f.Select(menu) == null && !f.AI.HaveSelectedCards(),
+                "Keep " + f.Bot.MonsterZone[2].Name + " and Veiler instead of trading down under Droll in " + phase);
+            f.Duel.Turn += 2;
+            f.Duel.Phase = DuelPhase.Main1;
+            f.AI.OnNewTurn();
+            f.AI.OnNewPhase();
+            Check(f.Select(Activate(held, C.Dispersion * 16)) == held &&
+                f.AI.OnSelectOption(new[] { C.Dispersion * 16 + 1, C.Dispersion * 16 + 2 }) == 1,
+                "Search with the saved Dispersion after the turn reset");
+        }
+    }
+
+    private static void HoldBeforeBattle() { HoldDispersion(DuelPhase.Main1); }
+    private static void HoldAfterBattle() { HoldDispersion(DuelPhase.Main2); }
+
+    private static void LiveDispersion()
+    {
+        foreach (bool deckFusion in new[] { false, true })
+        {
+            var f = AfterPhantom(C.Rose);
+            var held = f.Bot.Hand.Single(c => c.Id == C.Dispersion);
+            var resource = deckFusion ? f.Add(C.Fusion, CardLocation.Grave) : f.Add(C.Armadillo, CardLocation.Removed);
+            var menu = Activate(held, C.Dispersion * 16);
+            menu.CanBattlePhase = true;
+            Check(f.Select(menu) == held, "Use Dispersion under Droll with " + resource.Name + " in " + resource.Location);
+            if (!deckFusion)
+                Check(f.AI.OnSelectOption(new[] { C.Dispersion * 16 + 1, C.Dispersion * 16 + 2 }) == 1,
+                    "Droll allows retrieving a face-up banished Gem");
+            f.Pay(held, CardLocation.SpellZone);
+            f.Bot.SpellZone[held.Sequence = 1] = held;
+            f.Link(held, C.Dispersion * 16, true);
+            if (!deckFusion)
+            {
+                Check(f.AI.OnSelectCard(new[] { resource }, 1, 1, HintMsg.AddToHand, false).Single() == resource,
+                    "Take the offered banished Armadillo");
+                continue;
+            }
+            var offers = new[] { f.Extra(C.Zirconia), f.Extra(C.Master), f.Extra(C.Seraphinite) };
+            Check(f.AI.OnSelectCard(offers, 1, 1, HintMsg.SpSummon, false).Single() == offers[2],
+                "Add Seraphinite when deck materials preserve the existing board");
+            var pool = new[] { f.Bot.MonsterZone[2], f.Bot.MonsterZone[5], Card(C.Quartz, CardLocation.Deck, 0),
+                Card(C.Nepyrim, CardLocation.Deck, 0), Card(C.Hollow, CardLocation.Deck, 0) };
+            var pair = f.AI.OnSelectCard(pool, 2, 2, HintMsg.FusionMaterial, false);
+            Check(pair.Count == 2 && pair.Contains(pool[3]) && pair.All(c => c.Location == CardLocation.Deck),
+                "Use two non-Rock Knights from the deck without losing Lady or Phantom");
+        }
+    }
+
+    private static void DispersionFinish()
+    {
+        foreach (string state in new[] { "lethal", "reverse", "2800 ATK" })
+        {
+            var f = AfterPhantom(C.Rose);
+            var held = f.Bot.Hand.Single(c => c.Id == C.Dispersion);
+            var veiler = f.Bot.Hand.Single(c => c.Id == C.EffectVeiler);
+            var lady = f.Bot.MonsterZone[2];
+            var phantom = f.Bot.MonsterZone[5];
+            bool wall = state == "2800 ATK";
+            if (wall) f.Threat(65957473);
+            else
+            {
+                f.Enemy.MonsterZone[0] = null;
+                f.Enemy.LifePoints = 3400;
+            }
+            var menu = Activate(held, C.Dispersion * 16);
+            menu.CanBattlePhase = true;
+            Check(f.Select(menu) == held, "Spend Dispersion when the battle improves, " + state);
+            f.Pay(held, CardLocation.SpellZone);
+            f.Bot.SpellZone[held.Sequence = 1] = held;
+            f.Link(held, C.Dispersion * 16, true);
+            var offers = new[] { f.Extra(C.Seraphinite), f.Extra(C.Zirconia) };
+            Check(f.AI.OnSelectCard(offers, 1, 1, HintMsg.SpSummon, false).Single() == offers[wall ? 1 : 0],
+                "Choose a Fusion that can make the required attack, " + state);
+            var knights = state == "reverse" ? new[] { lady, phantom } : new[] { phantom, lady };
+            if (wall)
+            {
+                var pair = f.AI.OnSelectCard(knights, 2, 2, HintMsg.FusionMaterial, false);
+                Check(pair.Count == 2 && pair.Contains(phantom) && pair.Contains(lady), "Use Phantom as Zirconia's Rock");
+            }
+            else
+            {
+                Check(f.AI.OnSelectCard(knights, 1, 1, HintMsg.FusionMaterial, false).Single() == lady &&
+                    f.AI.OnSelectCard(new[] { veiler }, 1, 1, HintMsg.FusionMaterial, false).Single() == veiler,
+                    "Keep Phantom for 1450 plus Seraphinite's 2300 direct damage");
+            }
+        }
+    }
+
     public static void Main(string[] args)
     {
         Config.Load(new string[0]);
@@ -1613,6 +1738,7 @@ internal static class GemKnightChecks
         {
             LazuliAfterSearch, TwoNepyrim, PreservePhantomPair, DrollBattleNormal, DrollBattlePair,
             ArmadilloThroughDroll, ZirconiaNormal, ZirconiaLink, ZirconiaFusion, StrandedPhantom, TestCrystal,
+            HoldBeforeBattle, HoldAfterBattle, LiveDispersion, DispersionFinish,
             PhantomCost, DrollLock, PaidHollow, DispersionMode, BrilliantFirst, HollowNegate,
             SprindBounce, LittleKnight, RoseStart, QuartzResolution, PhantomResolution,
             TractWithLurrie, EngraverWithLurrie, ZoneAnnouncements, SeraphiniteNormal,

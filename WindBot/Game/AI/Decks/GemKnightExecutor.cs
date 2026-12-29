@@ -150,7 +150,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Summon, CardId.Quartz, () => Field(CardId.Nepyrim) && Field(CardId.Phantom) && Field(CardId.Seraphinite));
             AddExecutor(ExecutorType.SpSummon, CardId.Phantom, MakePhantom);
             AddExecutor(ExecutorType.Activate, CardId.Phantom, PhantomEffect);
-            AddExecutor(ExecutorType.Activate, CardId.Dispersion, Ready);
+            AddExecutor(ExecutorType.Activate, CardId.Dispersion, DispersionEffect);
             AddExecutor(ExecutorType.Activate, CardId.Brilliant, () => Ready() && (Card.IsFacedown() || Card.Location == CardLocation.Hand
                 || (Hand(CardId.Fusion) && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 && !Field(CardId.Shadow))));
             AddExecutor(ExecutorType.SpSummon, Moon, () => Field(CardId.Phantom) && Live(Crimson) && !Field(Moon) && !Field(CardId.Sprind)
@@ -1867,6 +1867,42 @@ namespace WindBot.Game.AI.Decks
             return Bot.LifePoints > 1000 && !(Hand(CardId.Dispersion) && Grave(CardId.Fusion));
         }
 
+        // With the search locked and no deck materials, the fallback can
+        // otherwise trade Lady and Veiler for an unused extra normal.
+        private bool PreservePhantomPair()
+        {
+            return Duel.Player == 0 && !DefaultCheckWhetherBotCanSearch() && !Grave(CardId.Fusion) &&
+                Bot.GetMonsterCount() == 2 && Field(CardId.Phantom) && (Field(CardId.Rose) || Field(CardId.Zirconia)) &&
+                !Bot.Hand.Any(c => GemMonster(c.Id) || c.IsCode(CardId.Crystal, CardId.Lurrie, Crimson, Engraver)) &&
+                (_dispersionSearch || !Bot.Banished.Any(c => c.IsFaceup() && GemMonster(c.CurrentCode) && !c.IsExtraCard()));
+        }
+
+        private int DispersionFinisher()
+        {
+            if (Duel.Turn <= 1 || Duel.Phase != DuelPhase.Main1 || Duel.MainPhase == null ||
+                !Duel.MainPhase.CanBattlePhase) return 0;
+            if (Enemy.GetMonsterCount() != 0)
+            {
+                int wall = BattleWall();
+                return wall > 0 && Field(CardId.Rose) && Bot.GetFaceupMonsters().All(c => c.GetAttackPower() <= wall) &&
+                    PhantomBattleFusion(wall) == CardId.Zirconia ? CardId.Zirconia : 0;
+            }
+            if (_allNoDirect || Enemy.LifePoints <= 0) return 0;
+            // A new Fusion made with Dispersion can attack directly. Keep
+            // Phantom for the second attack when Veiler supplies the LIGHT.
+            int damage = Bot.GetFaceupMonsters().Where(c => c.Id == CardId.Phantom && c.IsAttack() &&
+                !c.Attacked && DirectAllowed(c)).Sum(c => Math.Max(0, c.GetAttackPower()));
+            if (Hand(CardId.EffectVeiler) && Bot.ExtraDeck.Any(c => c.Id == CardId.Seraphinite &&
+                c.Data != null && damage + c.Data.Attack >= Enemy.LifePoints)) return CardId.Seraphinite;
+            return Bot.ExtraDeck.Any(c => c.Id == CardId.Zirconia && c.Data != null && c.Data.Attack >= Enemy.LifePoints)
+                ? CardId.Zirconia : 0;
+        }
+
+        private bool DispersionEffect()
+        {
+            return Ready() && (!PreservePhantomPair() || DispersionFinisher() != 0);
+        }
+
         private bool PreserveAttackBoard()
         {
             if (Duel.Turn <= 1 || Duel.Phase != DuelPhase.Main1 || Duel.MainPhase == null ||
@@ -1965,6 +2001,14 @@ namespace WindBot.Game.AI.Decks
             {
                 if (hint == HintMsg.SpSummon) _mode = 1;
                 if (hint == HintMsg.AddToHand) _mode = 2;
+                if ((hint == HintMsg.SpSummon || hint == HintMsg.FusionMaterial) && PreservePhantomPair())
+                {
+                    int body = DispersionFinisher();
+                    if (body != 0 && hint == HintMsg.SpSummon) return Prefer(cards, min, max, body);
+                    if (body == CardId.Seraphinite)
+                        return Prefer(cards, min, max, CardId.EffectVeiler, CardId.Rose, CardId.Zirconia);
+                    if (body == CardId.Zirconia) return Prefer(cards, min, max, CardId.Rose, CardId.Phantom);
+                }
             }
             if (source == CardId.Phantom || source == CardId.Nepyrim)
             {
