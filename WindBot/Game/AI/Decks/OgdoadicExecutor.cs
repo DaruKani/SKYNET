@@ -337,6 +337,8 @@ namespace WindBot.Game.AI.Decks
         private readonly HashSet<ClientCard> _cannotAttack = new HashSet<ClientCard>();
         private readonly HashSet<ClientCard> _immobile = new HashSet<ClientCard>();
         private readonly HashSet<ClientCard> _spentKings = new HashSet<ClientCard>();
+        private readonly HashSet<ClientCard> _masquerenaLinks = new HashSet<ClientCard>();
+        private ClientCard _firstWipeTarget;
         private int _ritualOption, _tokenCount;
         private readonly HashSet<ClientCard> _banishOnLeave = new HashSet<ClientCard>();
         private static readonly SemaphoreSlim SearchSlots = new SemaphoreSlim(2, 2);
@@ -2039,6 +2041,7 @@ namespace WindBot.Game.AI.Decks
         {
             RetireMenu();
             _offered = _offeredDesc = _ritualOption = _tokenCount = 0;
+            _firstWipeTarget = null;
             _pending = null;
             _link = 0;
         }
@@ -2102,6 +2105,7 @@ namespace WindBot.Game.AI.Decks
             if (player != 0)
             {
                 _offered = 0;
+                _firstWipeTarget = null;
                 _expected = null;
                 if (_pending != null && _pending.First.Kind == ExecutorType.Activate)
                     _pending.Predicted = null;
@@ -2211,6 +2215,8 @@ namespace WindBot.Game.AI.Decks
             _cannotAttack.Remove(card);
             _immobile.Remove(card);
             _spentKings.Remove(card);
+            if (currentLocation != (int)CardLocation.MonsterZone)
+                _masquerenaLinks.Remove(card);
             if (currentControler != 0 || previousControler != 0)
                 return;
             if (_pending != null && card.Id == _pending.First.Pay && (CardLocation)previousLocation == _pending.First.PayFrom
@@ -2222,6 +2228,12 @@ namespace WindBot.Game.AI.Decks
             ChainInfo link = RouteLink();
             if (link == null || Duel.SolvingChainIndex == 0 || currentLocation != (int)CardLocation.MonsterZone)
                 return;
+            // I:P is a required material for the Link Summon it performs.
+            // Only the observed Link keeps protection until it leaves play.
+            if (previousLocation == (int)CardLocation.Extra && card.HasType(CardType.Link)
+                && link.IsActivateCode(Masquerena) && link.ActivateLocation == CardLocation.MonsterZone
+                && !Duel.IsCurrentSolvingChainNegated())
+                _masquerenaLinks.Add(card);
             if (previousLocation == (int)CardLocation.Grave)
             {
                 if (link.IsActivateCode(Nunu) && card.IsCode(Nunu))
@@ -2255,6 +2267,7 @@ namespace WindBot.Game.AI.Decks
                 _banishOnLeave.Clear();
                 _cannotAttack.Clear();
                 _immobile.Clear();
+                _masquerenaLinks.Clear();
             }
             _used = _habakiriUsed ? Use.Reveal : Use.None;
             base.OnNewTurn();
@@ -2565,7 +2578,7 @@ namespace WindBot.Game.AI.Decks
                 && (Enemy.GetSpellCount() > 0 || Enemy.Graveyard.Count > 0);
         }
 
-        private ClientCard WipeAttacker(ChainInfo wipe, IList<ClientCard> cards)
+        private ClientCard WipeAttacker(ChainInfo wipe, IList<ClientCard> cards, ClientCard second)
         {
             if (SymmetricWipe(wipe) || Duel.Player != 1 || Duel.Turn <= 1
                 || Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.BattleStart && Duel.Phase != DuelPhase.BattleStep)
@@ -2575,8 +2588,14 @@ namespace WindBot.Game.AI.Decks
             // from the second target list can still contribute to lethal.
             var attackers = Enemy.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked).ToList();
             ClientCard raviel = wipe.IsActivateCode(Raviel) ? wipe.RelatedCard : null;
-            int exposed = Math.Max(0, Bot.GetMonsterCount() - 2);
-            int damage = attackers.Sum(c => Math.Max(0, c.Attack) + (c == raviel ? 1000 * exposed : 0));
+            // Daybreak tokens are destroyed. A Link left under I:P's
+            // protection gives Raviel no ATK and still blocks an attack.
+            var blockers = Bot.GetFaceupMonsters().Where(c => c != _firstWipeTarget && c != second && _masquerenaLinks.Contains(c))
+                .Select(c => Math.Max(0, c.Attack)).OrderBy(attack => attack).ToList();
+            int exposed = Math.Max(0, Bot.GetMonsterCount() - 2 - blockers.Count);
+            int damage = attackers.Select(c => Math.Max(0, c.Attack) + (c == raviel ? 1000 * exposed : 0))
+                .OrderByDescending(attack => attack)
+                .Select((attack, i) => Math.Max(0, attack - blockers.ElementAtOrDefault(i))).Sum();
             if (damage < Bot.LifePoints)
                 return null;
 
@@ -2613,15 +2632,21 @@ namespace WindBot.Game.AI.Decks
                     }
                     return null;
                 }
-                ClientCard attacker = WipeAttacker(wipe, cards);
-                if (attacker != null) return attacker;
                 // The second list excludes the first target. Keep a Mikoto
                 // for its next tribute or destruction replacement if possible.
                 bool attackOnly = wipe.IsActivateCode(_CardId.LightningStorm);
-                return cards.Where(CanReturnAtEnd).OrderByDescending(c => !attackOnly || c.IsAttack())
+                bool tribute = wipe.IsActivateCode(_CardId.NibiruThePrimalBeing);
+                ClientCard ally = cards.Where(CanReturnAtEnd).OrderByDescending(c => !attackOnly || c.IsAttack())
+                    .ThenByDescending(c => tribute || !_masquerenaLinks.Contains(c))
                     .ThenByDescending(c => c.IsCode(Murakumo)).ThenByDescending(c => c.IsCode(Futsu))
                     .ThenByDescending(c => c.IsCode(Bao, Aron)).ThenByDescending(c => c.IsCode(Mikoto))
                     .ThenByDescending(c => c.IsCode(Knight)).ThenByDescending(c => c.Attack).FirstOrDefault();
+                if (_firstWipeTarget == null && cards.All(c => c.Controller == 0))
+                {
+                    _firstWipeTarget = ally;
+                    return ally;
+                }
+                return WipeAttacker(wipe, cards, ally) ?? ally;
             }
             return null;
         }

@@ -2072,6 +2072,73 @@ internal class OgdoadicChecks
             "stop lethal or save a second ally against Raviel" + label);
     }
 
+    private static void ProtectedKnightDamage(int life, bool reverse, bool returned, int expected)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Player = 1;
+        f.duel.Turn = 2;
+        f.Bot.LifePoints = life + 1000;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        var ip = f.Bot.ExtraDeck.First(c => c.Id == Masquerena);
+        var lizard = f.Bot.ExtraDeck.First(c => c.Id == Lizardose);
+        var sp = f.Bot.ExtraDeck.First(c => c.Id == Knight);
+        f.Move(ip, L.MonsterZone, 5);
+        f.Move(lizard, L.MonsterZone, 1);
+        var boss = f.Add(Murakumo, L.MonsterZone);
+        var futsu = f.Add(Futsu, L.MonsterZone);
+        var token = f.Add(Token, L.MonsterZone);
+        var hamon = f.Add(Hamon, L.MonsterZone, 1);
+        string label = " at " + life + " LP, reversed " + reverse + ", returned " + returned;
+
+        // Observe an actual Link Summon during I:P's resolution. A copy
+        // of I:P in the graveyard alone would not prove protection.
+        Assert(f.Accept(ip), "use I:P with Hamon on the field" + label);
+        f.Chain(ip);
+        f.duel.SolvingChainIndex = 1;
+        Assert(f.Pick(HintMsg.SpSummon, sp) == Knight, "choose S:P for I:P" + label);
+        f.ai.OnSelectCard(new[] { ip, lizard }, 2, 2, HintMsg.LinkMaterial, false);
+        lizard.LastLocation = ip.LastLocation = L.MonsterZone;
+        f.Move(lizard, L.Grave);
+        f.Move(ip, L.Grave);
+        sp.LastLocation = L.Extra;
+        f.Move(sp, L.MonsterZone, 5);
+        f.ai.CleanSelectMaterials();
+        f.duel.SummoningCards.Add(sp);
+        f.duel.LastSummonPlayer = 0;
+        f.ai.OnSpSummoning();
+        sp.IsSpecialSummoned = true;
+        f.duel.LastSummonedCards.Add(sp);
+        f.ai.OnSpSummoned();
+        f.duel.SummoningCards.Clear();
+        f.Solve(1);
+        // Hamon's once-per-turn damage has already triggered on the materials.
+        f.Chain(hamon, 1);
+        f.Bot.LifePoints -= 1000;
+        f.Solve(1);
+        if (returned)
+        {
+            f.Move(sp, L.Removed);
+            f.Move(sp, L.MonsterZone, 1);
+        }
+
+        var raviel = f.Add(Raviel, L.MonsterZone, 1);
+        f.Chain(raviel, 1);
+        Assert(f.Accept(sp, 1), "respond to Raviel after I:P resolved" + label);
+        if (reverse) f.Chain(sp, 1);
+        var first = new[] { sp, token, futsu, boss };
+        var second = new[] { hamon, sp, token, futsu };
+        if (reverse)
+        {
+            Array.Reverse(first);
+            Array.Reverse(second);
+        }
+        Assert(f.Pick(HintMsg.Remove, first) == Murakumo, "save Murakumo before Raviel" + label);
+        // Saving both rituals leaves one destroyed token and a protected
+        // 1600 ATK S:P. Raviel is absent from the offer but still attacks.
+        Assert(f.Pick(HintMsg.Remove, second) == expected, "account for S:P and the Daybreak token" + label);
+    }
+
     private static void SplitAttack(int life)
     {
         var f = new OgdoadicChecks();
@@ -2229,6 +2296,11 @@ internal class OgdoadicChecks
             MasquerenaTiming(true, true);
             MasquerenaTiming(false, false);
             MasquerenaTiming(false, true);
+            ProtectedKnightDamage(8000, false, false, Futsu);
+            ProtectedKnightDamage(8001, true, false, Futsu);
+            ProtectedKnightDamage(7400, false, false, Hamon);
+            ProtectedKnightDamage(7401, true, false, Futsu);
+            ProtectedKnightDamage(8001, true, true, Hamon);
             Console.WriteLine("Passed " + checkedCount + " synthetic checks.");
             return 0;
         }
