@@ -1939,6 +1939,12 @@ namespace WindBot.Game.AI.Decks
             if (Card.Location == CardLocation.Grave || Duel.Player == 0 || Duel.ChainTargets.Contains(Card)
                 || Duel.Phase == DuelPhase.End)
                 return true;
+            // Queen can be above a non-targeting back-row wipe. Woes must
+            // resolve before that earlier link even if Silvera is on its way.
+            if (_pure && (DefaultOnBecomeTarget(Card) || Duel.CurrentChainInfo.Where((link, index) =>
+                link.ActivatePlayer == 1 && link.IsActivateCode(_CardId.HeavyStorm)
+                && !Duel.NegatedChainIndexList.Contains(index + 1)).Any()))
+                return true;
             if (!CanFlip() || AlreadyAnswered())
                 return false;
             // Do not spend Woes above our pending flip. Let Queen recruit

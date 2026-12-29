@@ -1538,6 +1538,43 @@ internal static class WhiteForestChecks
         ai.OnMove(card, 0, (int)from, 0, (int)CardLocation.Grave);
     }
 
+    private static void WoesUnderRemoval()
+    {
+        const int Duster = 18144506, HeavyStorm = 19613556, Typhoon = 5318639, Emergency = 60600126;
+        foreach (int spell in new[] { Duster, HeavyStorm, Typhoon, Emergency })
+        {
+            Start(Diabell);
+            DrawHand(Tales, Woes);
+            duel.Turn = 4;
+            duel.Player = 1;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == Diabell));
+            var queen = bot.MonsterZone[0];
+            var tales = bot.Hand[0];
+            var woes = bot.SpellZone[2] = bot.Hand[1];
+            bot.Hand.Remove(woes);
+            woes.Location = CardLocation.SpellZone;
+            woes.Position = (int)CardPosition.FaceDownDefence;
+            woes.Sequence = 2;
+            duel.Fields[1].MonsterZone[0] = Card(69247929, CardLocation.MonsterZone, 1);
+            var activation = duel.Fields[1].SpellZone[0] = Card(spell, CardLocation.SpellZone, 1);
+            Chain(activation, -spell * 16);
+            if (spell == Typhoon)
+                Target(woes);
+            Check(ai.OnSelectChain(new[] { woes, queen }, new[] { 0, Diabell * 16 + 1 }, new[] { false, false }) == 1,
+                "respond with Queen first");
+            Chain(queen, 1);
+            Check(Select(HintMsg.ToGrave, 1, 1, tales, woes).Single() == tales, "pay Tales before the pending spell resolves");
+            bot.Hand.Remove(tales);
+            tales.Location = CardLocation.Grave;
+            bot.Graveyard.Add(tales);
+            ai.OnMove(tales, 0, (int)CardLocation.Hand, 0, (int)CardLocation.Grave);
+            Check(Accept(woes, -Woes * 16) == (spell != Emergency),
+                "save Woes above Queen only if the earlier spell leaves it safe, " + spell);
+        }
+    }
+
     private static void WaitForFirstSilvera()
     {
         Start(Diabell, Baronne);
@@ -1939,6 +1976,7 @@ internal static class WhiteForestChecks
             RecheckWoesAfterRecruitment();
             WoesFollowUp();
             WaitForFirstSilvera();
+            WoesUnderRemoval();
             SecondSilveraFromWoes();
             CapacityAfterCommit();
             SimultaneousTriggers();
