@@ -1222,12 +1222,8 @@ internal static class WhiteForestChecks
         ai.OnNewPhase();
         if (scenario == "earlier Silvera" || scenario == "second Silvera")
         {
-            var previous = bot.ExtraDeck.First(c => c.Id == Silvera);
-            bot.ExtraDeck.Remove(previous);
-            previous.Location = CardLocation.MonsterZone;
-            previous.Position = (int)CardPosition.FaceUpAttack;
-            previous.Sequence = 4;
-            bot.MonsterZone[4] = previous;
+            bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == Silvera));
+            var previous = WoesSummon(Silvera, 4, CardLocation.Extra);
             var firstTarget = duel.Fields[1].MonsterZone[0] = Card(46986414, CardLocation.MonsterZone, 1);
             Chain(previous, 0);
             firstTarget.Position = (int)CardPosition.FaceDownDefence;
@@ -1362,15 +1358,17 @@ internal static class WhiteForestChecks
             }
             if (boss.Id == Silvera && scenario != "removed")
             {
-                var triggers = new[] { fresh, boss };
+                var triggers = scenario == "second Silvera" ? new[] { boss, fresh } : new[] { fresh, boss };
                 int first = ai.OnSelectChain(triggers, triggers.Select(c => c.Id * 16).ToArray(),
                     new[] { false, false });
                 Check(first == 0 || first == 1, "accept a simultaneous Silvera or fresh Silvy trigger");
+                Check(triggers[first] == (scenario == "missed move" ? boss : fresh),
+                    "put the surviving Silvy search below Silvera, " + scenario);
                 Chain(triggers[first], 0);
                 Check(Accept(triggers[1 - first], 0), "accept the other simultaneous trigger");
                 Chain(triggers[1 - first], 0);
                 duel.SolvingChainIndex = 2;
-                if (first == 0)
+                if (triggers[first] == fresh)
                 {
                     ai.OnChainSolved(2);
                     duel.SolvingChainIndex = 1;

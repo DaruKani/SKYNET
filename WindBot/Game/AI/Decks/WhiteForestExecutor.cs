@@ -1599,6 +1599,11 @@ namespace WindBot.Game.AI.Decks
         {
             RegisterAction(ExecutorType.Activate, CardId.Baronne, BaronneEffect);
             RegisterAction(ExecutorType.Activate, CardId.Vengeance, VengeanceEffect);
+            // After Woes, put the surviving recruit's search below Silvera's
+            // flip so Ash cannot chain directly to Silvy.
+            if (_pure)
+                RegisterAction(ExecutorType.Activate, CardId.Silvy, () => Card == _talesSilvy && Duel.CurrentChain.Count == 0
+                    && ActivateDescription == Util.GetStringId(CardId.Silvy, 0) && LiveSummon(Card) && CanTakeTales());
             RegisterAction(ExecutorType.Activate, CardId.Silvera, () => Ready() && CanFlip());
             if (_pure)
                 RegisterAction(ExecutorType.Activate, CardId.AzaminaElzette, () => !AI.SelectingEffectYn
