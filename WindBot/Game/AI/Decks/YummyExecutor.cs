@@ -108,7 +108,8 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Fuwalos, DefaultMaxxC);
             AddExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, ClearSummonThreat);
             AddExecutor(ExecutorType.Activate, CardId.Nibiru, () => Ready() && Duel.Player == 1
-                && Enemy.GetFaceupMonsters().Count >= Bot.GetFaceupMonsters().Count + 2 && !Field(CardId.Herald));
+                && Enemy.GetFaceupMonsters().Count >= Bot.GetFaceupMonsters().Count + 2 && !Field(CardId.Herald)
+                && !PendingFieldNegation());
             AddExecutor(ExecutorType.Activate, CardId.Herald, () => Card.Location == CardLocation.MonsterZone
                 && Respond() && !DefaultCheckWhetherCardIdIsNegated(CardId.Herald));
             AddExecutor(ExecutorType.Activate, CardId.LittleKnight, LittleKnightEffect);
@@ -278,6 +279,31 @@ namespace WindBot.Game.AI.Decks
             if (currentControler == 0 && currentLocation == (int)CardLocation.MonsterZone
                 && link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Surprise))
                 _noDirectAttack = card;
+        }
+
+        private bool PendingFieldNegation()
+        {
+            // Nibiru would tribute the target before our disable resolves,
+            // leaving an earlier effect such as Cupsy's search free to resolve.
+            var links = Duel.CurrentChainInfo;
+            if (links.Count < 2 || Duel.SolvingChainIndex != 0 || Duel.LastChainPlayer != 0)
+                return false;
+            ChainInfo disable = links[links.Count - 1];
+            if (disable.ActivatePlayer != 0 || !disable.IsActivateCode(CardId.EffectVeiler, CardId.InfiniteImpermanence)
+                || Duel.NegatedChainIndexList.Contains(links.Count) || DefaultCheckWhetherCardIsNegated(disable.RelatedCard)
+                || (disable.IsActivateCode(CardId.InfiniteImpermanence) && DefaultCheckWhetherSpellActivateWillBeNegated(disable.RelatedCard)))
+                return false;
+            for (int i = links.Count - 2; i >= 0; --i)
+            {
+                ChainInfo effect = links[i];
+                ClientCard target = effect.RelatedCard;
+                if (effect.ActivatePlayer == 1 && effect.ActivateLocation == CardLocation.MonsterZone
+                    && !Duel.NegatedChainIndexList.Contains(i + 1) && target != null && disable.Targets.Contains(target)
+                    && target.Controller == 1 && target.Location == CardLocation.MonsterZone && target.IsFaceup()
+                    && target.IsMonster() && Enemy.MonsterZone.Contains(target) && !DefaultCheckWhetherCardIsNegated(target))
+                    return true;
+            }
+            return false;
         }
 
         private bool EnemyWayReturn(ChainInfo link)

@@ -999,6 +999,100 @@ internal static class YummyChecks
         }
     }
 
+    private static void NibiruAfterDisable()
+    {
+        const int Veiler = 97268402, Imperm = 10045474, Called = 24224830, Nibiru = 27204311, Aluber = 62962630;
+        foreach (int negate in new[] { Veiler, Imperm })
+        {
+            foreach (string state in new[] { "mirror", "Aluber", "other copy", "no trigger", "gone",
+                "disabled", "negated search", "negated answer", "Called" })
+            {
+                if (state == "Called" && negate != Veiler)
+                    continue;
+                Start();
+                duel.Player = 1;
+                ai.OnNewTurn();
+                ai.OnNewPhase();
+                // In timing 17, Cupsy is summon five after Cooky, Snatchy,
+                // Mignon reviving Cooky and the Synchro Summon of Cupsy Way.
+                DrawHand(Cupsy, Imperm, negate, Called, Nibiru);
+                var spent = bot.Hand.First(c => c.Id == Imperm);
+                bot.Hand.Remove(spent);
+                duel.AddCard(CardLocation.Grave, spent, 0, 0, (int)CardPosition.FaceUpAttack, Imperm);
+                var enemy = duel.Fields[1];
+                enemy.SpellZone[5] = Card(Mignon, CardLocation.SpellZone, 1);
+                enemy.Graveyard.Add(RevivableExtraMonster(Snatchy));
+                enemy.Graveyard.Add(Card(Cooky, CardLocation.Grave, 1));
+                enemy.Graveyard.Add(Card(Veiler, CardLocation.Grave, 1));
+                int id = state == "Aluber" ? Aluber : Cupsy;
+                var source = Card(id, CardLocation.MonsterZone, 1);
+                duel.AddCard(CardLocation.MonsterZone, source, 1, 0, (int)CardPosition.FaceUpAttack, id);
+                var way = Card(CupsyWay, CardLocation.MonsterZone, 1);
+                duel.AddCard(CardLocation.MonsterZone, way, 1, 1, (int)CardPosition.FaceUpAttack, CupsyWay);
+                if (state != "no trigger")
+                    Chain(source, id == Cupsy ? 1 : 0);
+                var answer = bot.Hand.Single(c => c.Id == negate);
+                var nibiru = bot.Hand.Single(c => c.Id == Nibiru);
+                int desc = negate == Veiler ? Veiler * 16 : 0;
+                bool replay = state == "mirror" || state == "Aluber";
+                if (replay)
+                    Check(ai.OnSelectChain(new[] { nibiru, answer }, new[] { Nibiru * 16, desc }, new bool[2]) == 1,
+                        "disable the search before tributing its source with Nibiru");
+                ChainWithDescription(answer, desc);
+                bot.Hand.Remove(answer);
+                var destination = negate == Veiler ? CardLocation.Grave : CardLocation.SpellZone;
+                duel.AddCard(destination, answer, 0, negate == Veiler ? 1 : 0, (int)CardPosition.FaceUpAttack, negate);
+                ai.OnMove(answer, 0, (int)CardLocation.Hand, 0, (int)destination);
+                var target = replay ? Select(HintMsg.Disable, 1, 1, way, source).Single() : source;
+                Check(target == source, "negate the exact search source " + id);
+                if (state == "other copy")
+                    target = enemy.MonsterZone[2] = Card(id, CardLocation.MonsterZone, 1);
+                duel.CurrentChainInfo.Last().Targets.Add(target);
+                duel.LastChainTargets.Add(target);
+                duel.ChainTargets.Add(target);
+                if (state == "gone")
+                {
+                    enemy.MonsterZone[0] = Card(id, CardLocation.MonsterZone, 1);
+                    duel.AddCard(CardLocation.Grave, source, 1, 3, (int)CardPosition.FaceUpAttack, id);
+                }
+                if (state == "disabled")
+                    DisableMonster(source);
+                if (state == "negated search" || state == "negated answer")
+                    duel.NegatedChainIndexList.Add(state == "negated search" ? 1 : 2);
+                if (state == "Called")
+                {
+                    ChainWithDescription(enemy.SpellZone[0] = Card(Called, CardLocation.SpellZone, 1), 0);
+                    duel.CurrentChainInfo.Last().Targets.Add(answer);
+                    duel.LastChainTargets.Clear();
+                    duel.LastChainTargets.Add(answer);
+                }
+                Check(Accept(nibiru, 0) == !replay && !ai.HaveSelectedCards(),
+                    "Nibiru timing behind " + negate + " in " + state);
+                if (!replay)
+                    continue;
+                DisableMonster(source);
+                duel.SolvingChainIndex = 2;
+                ai.OnChainSolved(2);
+                Finish(true);
+                duel.ChainTargets.Clear();
+                duel.LastChainTargets.Clear();
+                Check(Accept(nibiru, 0), "take the next Nibiru offer after the search was stopped by " + negate);
+            }
+        }
+    }
+
+    private static void DisableMonster(ClientCard card)
+    {
+        using (var stream = new MemoryStream())
+        {
+            var writer = new BinaryWriter(stream);
+            writer.Write((int)Query.Status);
+            writer.Write(1);
+            stream.Position = 0;
+            card.Update(new BinaryReader(stream), duel);
+        }
+    }
+
     private static ClientCard RevivableExtraMonster(int id)
     {
         var card = Card(id, CardLocation.Grave, 1);
@@ -2987,6 +3081,7 @@ internal static class YummyChecks
             SpentWay();
             RescueAshOnCupsy();
             SecondVeilerBeforeCalled();
+            NibiruAfterDisable();
             CupsyWayReturnWindow();
             OtherWayReturnWindows();
             CalledAfterHandCost();
