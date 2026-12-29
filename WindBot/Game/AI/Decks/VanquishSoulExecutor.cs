@@ -848,7 +848,8 @@ namespace WindBot.Game.AI.Decks
             // Otherwise a targeted summon trigger can be negated before we save it.
             AddExecutor(ExecutorType.Activate, CardId.Caesar, () => Card.Location == CardLocation.Hand && Respond() && TagOut(true));
             AddExecutor(ExecutorType.Activate, CardId.Borger, () => Card.Location == CardLocation.Hand && Respond() && TagOut(false));
-            AddExecutor(ExecutorType.Activate, CardId.Crow, CrowEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Crow, BanishGraveThreat);
+            AddExecutor(ExecutorType.Activate, CardId.CalledByTheGrave, BanishGraveThreat);
             AddExecutor(ExecutorType.Activate, CardId.Razen, RazenEffect);
             AddExecutor(ExecutorType.Activate, CardId.Mad, MadStopAttack);
             AddExecutor(ExecutorType.Activate, CardId.Mad, MadEffect);
@@ -935,9 +936,27 @@ namespace WindBot.Game.AI.Decks
                 CardId.GlowUpBulb, CardId.Chandraglier);
         }
 
-        private bool CrowEffect()
+        private bool SpellEnabled(ClientCard spell)
+        {
+            return !DefaultCheckWhetherCardIsNegated(spell) && !DefaultCheckWhetherSpellActivateWillBeNegated(spell)
+                && !Enemy.HasInSpellZone(_CardId.ImperialOrder, true, true)
+                && !Bot.HasInSpellZone(_CardId.ImperialOrder, true, true)
+                && !Enemy.HasInMonstersZone(new[] { (int)Enums.Floodgate.SpellCanceller, _CardId.SwordsmanLV7 },
+                    notDisabled: true, faceUp: true);
+        }
+
+        private bool CalledByEnabled(ClientCard spell)
+        {
+            return SpellEnabled(spell) && !ValleyActive()
+                && !Enemy.HasInSpellZone(_CardId.ImperialIronWall, true, true)
+                && !Bot.HasInSpellZone(_CardId.ImperialIronWall, true, true);
+        }
+
+        private bool BanishGraveThreat()
         {
             if (!Respond() || !Ready()) return false;
+            bool called = Card.Id == CardId.CalledByTheGrave;
+            if (called && !CalledByEnabled(Card)) return false;
             ChainInfo link = Duel.CurrentChainInfo.LastOrDefault();
             if (link == null || link.ActivatePlayer != 1 || link.RelatedCard != Duel.GetCurrentChainCard())
                 return false;
@@ -946,7 +965,7 @@ namespace WindBot.Game.AI.Decks
             // discarded for cost also appears in the GY, but banishing it cannot
             // stop that hand effect. Keep Crow as a DARK reveal in either case.
             ClientCard target = link.Targets.FirstOrDefault(c => c.Controller == 1
-                && c.Location == CardLocation.Grave && Enemy.Graveyard.Contains(c));
+                && c.Location == CardLocation.Grave && (!called || c.IsMonster()) && Enemy.Graveyard.Contains(c));
             if (target == null && link.ActivateLocation == CardLocation.Grave && NeedsGraveSource(link)
                 && (Duel.LastChainLocation == 0 || Duel.LastChainLocation == CardLocation.Grave)
                 && link.RelatedCard.Controller == 1 && link.RelatedCard.Location == CardLocation.Grave

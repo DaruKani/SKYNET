@@ -246,6 +246,78 @@ internal static class VanquishSoulChecks
         Check(f.Offer(f.InHand(Id.Crow), 0) < 0 && !f.AI.HaveSelectedCards(), "A prior discard does not identify a later Jet effect");
     }
 
+    private static ClientCard SetCalledBy(Fixture f)
+    {
+        ClientCard spell = f.Put(Id.CalledByTheGrave, CardLocation.SpellZone, 2);
+        spell.Position = (int)CardPosition.FaceDownDefence;
+        return spell;
+    }
+
+    private static void NegateMiddleColumn(Fixture f)
+    {
+        ClientCard trap = f.Put(Id.InfiniteImpermanence, CardLocation.SpellZone, 2, 1);
+        ClientCard target = f.Put(Id.Razen, CardLocation.MonsterZone);
+        f.OpponentLink(trap, target);
+        f.Duel.SolvingChainIndex = 1;
+        f.AI.OnHintZone(1, 0x400);
+        f.AI.OnChainSolved(1);
+        f.End();
+        f.Duel.RemoveCard(CardLocation.SpellZone, trap, 1, 2);
+        f.Duel.AddCard(CardLocation.Grave, trap, 1, 0, (int)CardPosition.FaceUpAttack, trap.Id);
+        f.Duel.RemoveCard(CardLocation.MonsterZone, target, 0, 0);
+        f.Duel.AddCard(CardLocation.Grave, target, 0, 0, (int)CardPosition.FaceUpAttack, target.Id);
+    }
+
+    private static void CalledRevival(bool self, bool reverse)
+    {
+        var f = new Fixture();
+        f.Duel.Turn++;
+        f.Duel.Player = 1;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        ClientCard spell = SetCalledBy(f);
+        ClientCard decoy = f.Put(self ? Plaguespreader : 89631139, CardLocation.Grave, player: 1);
+        ClientCard target = f.Put(self ? Plaguespreader : 89631139, CardLocation.Grave, player: 1);
+        ClientCard source = self ? target : f.Put(MonsterReborn, CardLocation.SpellZone, 0, 1);
+        f.Duel.LastChainLocation = source.Location;
+        f.OpponentLink(source, self ? null : target);
+        Check(f.Offer(spell, 0) == 0, "Use set Called by the Grave to interrupt " + source.Name);
+        var choices = reverse ? new[] { target, decoy } : new[] { decoy, target };
+        Check(f.AI.OnSelectCard(choices, 1, 1, HintMsg.Remove, false).Single() == target && !f.AI.HaveSelectedCards(),
+            "Banish the correct copy from the opponent's graveyard");
+    }
+
+    private static void CalledControls()
+    {
+        var f = new Fixture(Id.Crow);
+        f.Duel.Turn++;
+        f.Duel.Player = 1;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        ClientCard spell = SetCalledBy(f);
+        ClientCard monster = f.Put(Plaguespreader, CardLocation.Grave, player: 1);
+        ClientCard raigeki = f.Put(Id.Raigeki, CardLocation.Grave, player: 1);
+        f.OpponentLink(f.Put(31560081, CardLocation.MonsterZone, 0, 1), raigeki); // Magician of Faith
+        Check(f.Offer(spell, 0) < 0 && !f.AI.HaveSelectedCards(), "Called by the Grave cannot banish a targeted Spell");
+        Check(f.Offer(f.InHand(Id.Crow), 0) == 0 && f.AI.OnSelectCard(new[] { monster, raigeki },
+            1, 1, HintMsg.Remove, false).Single() == raigeki, "Crow still answers the targeted Spell");
+        foreach (bool column in new[] { false, true })
+        {
+            f = new Fixture();
+            f.Duel.Turn++;
+            f.Duel.Player = 1;
+            f.AI.OnNewTurn();
+            f.AI.OnNewPhase();
+            spell = SetCalledBy(f);
+            if (column) NegateMiddleColumn(f);
+            else typeof(ClientCard).GetProperty("Disabled").SetValue(spell, 1);
+            f.Duel.LastChainLocation = CardLocation.Grave;
+            f.OpponentLink(f.Put(Plaguespreader, CardLocation.Grave, player: 1));
+            Check(f.Offer(spell, 0) < 0 && !f.AI.HaveSelectedCards(),
+                "Keep a negated Called by the Grave and its target uncommitted");
+        }
+    }
+
     private static void Dodge(int id, bool reverse, bool offered)
     {
         var f = new Fixture();
@@ -1561,7 +1633,10 @@ internal static class VanquishSoulChecks
         {
             CrowRevival(false, reverse);
             CrowRevival(true, reverse);
+            CalledRevival(false, reverse);
+            CalledRevival(true, reverse);
         }
+        CalledControls();
         foreach (int id in new[] { Id.Borger, Id.Caesar })
         {
             Dodge(id, false, true);
