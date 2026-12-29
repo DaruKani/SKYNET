@@ -1306,6 +1306,8 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.SpringKitt, SpringKittEffect);
             AddExecutor(ExecutorType.SpSummon, CardId.Broadbull, () => Field(CardId.GungHo) && !Field(CardId.Merrymaker)
                 && !Field(CardId.Bearbrumm) && Pair(4, CardId.SpringKitt, CardId.Rockey));
+            AddExecutor(ExecutorType.SpSummon, CardId.Broadbull, () => Duel.Phase == DuelPhase.Main2
+                && EquippedMerryFollowup() && (UseBodies(CardId.Rockey, CardId.SpringKitt) || UseBodies(CardId.Rockey, CardId.Brothers)));
             AddExecutor(ExecutorType.SpSummon, CardId.Twins, TwinsSummon);
             AddExecutor(ExecutorType.Activate, CardId.Twins, TwinsEffect);
 
@@ -1327,6 +1329,9 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpSummon, CardId.Merrymaker, Promote);
             AddExecutor(ExecutorType.SpSummon, CardId.Elf, ElfSummon);
 
+            // After Kitt used its hand effect, Normal Summon it before Brothers.
+            // Its detach from Broadbull supplies the fourth card for Hammer.
+            AddExecutor(ExecutorType.Summon, CardId.SpringKitt, () => spent.Contains(CardId.SpringKitt) && EquippedMerryFollowup());
             AddExecutor(ExecutorType.Summon, CardId.Rockey, () => Planned(NormalSpringans()));
             AddExecutor(ExecutorType.Summon, CardId.Brothers, () => Planned(NormalSpringans()));
             AddExecutor(ExecutorType.Summon, CardId.SpringKitt, () => Planned(NormalSpringans()));
@@ -1412,7 +1417,7 @@ namespace WindBot.Game.AI.Decks
             {
                 if (pair.Any(c => c.IsMonsterNotBeXyzMaterial())
                     || Util.GetBotAvailZonesFromExtraDeck(pair, CardType.Xyz) == 0) return false;
-                if (Card.Id == CardId.GungHo && !pair.All(LevelFourMaterial)) return false;
+                if (Card.IsCode(CardId.GungHo, CardId.Broadbull) && !pair.All(LevelFourMaterial)) return false;
                 if (Card.Id == CardId.Twins && pair.Any(c => !LevelFourMaterial(c)
                     && !(c.HasType(CardType.Xyz) && c.Rank == 4))) return false;
                 if (Card.Id == CardId.Zexal && (!pair.All(c => c.HasType(CardType.Xyz))
@@ -1421,6 +1426,27 @@ namespace WindBot.Game.AI.Decks
             else if (Card.HasType(CardType.Link) && Util.GetBotAvailZonesFromExtraDeck(pair, CardType.Link) == 0) return false;
             AI.SelectMaterials(pair);
             return true;
+        }
+
+        private bool EquippedMerryFollowup()
+        {
+            // Regulus can equip the first Merrymaker before the normal
+            // summon. It cannot be used for Twins there. Keep the attackers
+            // through battle, then use Broadbull for the second Rank 4.
+            if (Duel.Player != 0 || Duel.Turn <= 1 || Duel.MainPhase == null || Duel.CurrentChain.Count != 0
+                || bearLock || hammerLock || disconnected.IsCancellationRequested
+                || !spent.Contains(CardId.Tally) || !spent.Contains(CardId.GungHo)
+                || !Bot.HasInExtra(CardId.Broadbull) || !Bot.HasInExtra(CardId.Zexal)
+                || Body(CardId.Merrymaker) != null || Body(CardId.Bearbrumm) != null || Body(CardId.Champion) == null
+                || enemyResolvedEffectIdList.Contains(_CardId.MaxxC)
+                || enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos)) return false;
+            ClientCard regulus = Body(CardId.Regulus);
+            ClientCard rockey = Body(CardId.Rockey);
+            ClientCard gung = Body(CardId.GungHo);
+            return rockey != null && LevelFourMaterial(rockey) && gung != null && gung.Rank == 4
+                && gung.OverlayCount == 0 && !gung.IsMonsterNotBeXyzMaterial() && regulus != null
+                && regulus.EquipCards.Any(c => c.Controller == 0 && c.Location == CardLocation.SpellZone
+                    && c.IsFaceup() && c.IsCode(CardId.Merrymaker));
         }
 
         private bool GungHoSummon()

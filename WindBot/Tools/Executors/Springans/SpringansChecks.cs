@@ -1966,6 +1966,165 @@ internal static class SpringansChecks
             "Use the first Merrymaker from the grave for Regulus");
     }
 
+    private static void EquippedMerrymaker(string scenario)
+    {
+        // After Spirit Dragon negated Rockey's attach and left for Azure-Eyes,
+        // Gung-Ho supplied Regulus. Kitt revived Rockey and returned to hand.
+        Start(2, Id.Hammer, Id.Regulus, Id.Rockey, Id.SpringKitt, Id.Brothers, Id.Tally);
+        ClientCard azure = Opponent(40908371, 0, true);
+        ClientCard champion = Body(Id.Champion, 3);
+        ClientCard gung = Body(Id.GungHo, 1);
+        duel.AddCard(CardLocation.SpellZone, Id.Golgonda, 0, 5, (int)CardPosition.FaceUpAttack);
+        typeof(ClientCard).GetProperty("Attack").SetValue(gung, gung.Attack + 1000, null);
+        ClientCard rockey = LeaveHand(Id.Rockey, CardLocation.MonsterZone, 4);
+        rockey.Position = (int)CardPosition.FaceUpDefence;
+        ClientCard regulus = LeaveHand(Id.Regulus, CardLocation.MonsterZone, 2);
+        ClientCard merry = bot.ExtraDeck.First(c => c.Id == Id.Merrymaker);
+        bot.ExtraDeck.Remove(merry);
+        duel.AddCard(CardLocation.SpellZone, merry, 0, 2, (int)CardPosition.FaceUpAttack, merry.Id);
+        merry.SetEquipTarget(regulus);
+        bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == Id.Champion));
+        bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == Id.GungHo));
+        duel.LastSummonPlayer = 0;
+        duel.LastSummonedCards.Add(champion);
+        ai.OnSpSummoned();
+        duel.LastSummonedCards.Clear();
+        duel.LastSummonedCards.Add(gung);
+        ai.OnSpSummoned();
+        duel.LastSummonedCards.Clear();
+        ClientCard tally = LeaveHand(Id.Tally, CardLocation.SpellZone);
+        ResolveSetup(tally, 0);
+        duel.RemoveCard(CardLocation.SpellZone, tally, 0, 0);
+        duel.AddCard(CardLocation.Grave, tally, 0, bot.Graveyard.Count, tally.Position, tally.Id);
+        ClientCard kitt = bot.Hand.Single(c => c.Id == Id.SpringKitt);
+        if (scenario != "unspent") ResolveSetup(kitt, 0);
+        ResolveSetup(gung, 1);
+        ResolveSetup(Make(Id.SpringKitt, CardLocation.Grave), 1);
+        if (scenario == "only Kitt") LeaveHand(Id.Brothers, CardLocation.Removed);
+        if (scenario == "only Brothers") LeaveHand(Id.SpringKitt, CardLocation.Removed);
+        if (scenario == "no Zexal") ExtraGrave(Id.Zexal);
+        if (scenario == "lost Gung-Ho") bot.MonsterZone[1] = null;
+        if (scenario == "live Merry") Body(Id.Merrymaker, 5);
+        if (scenario == "Bear lock") ResolveSetup(ExtraGrave(Id.Bearbrumm), 1);
+        if (scenario == "Hammer lock") ResolveSetup(Make(Id.Hammer, CardLocation.SpellZone), 0);
+        if (scenario == "Maxx C" || scenario == "Fuwalos")
+        {
+            ClientCard tax = Make(scenario == "Maxx C" ? 23434538 : 42141493, CardLocation.Grave);
+            tax.Controller = 1;
+            duel.Fields[1].Graveyard.Add(tax);
+            ResolveSetup(tax, 0);
+        }
+        bool recover = scenario == "only Kitt" || scenario == "only Brothers" || scenario == "both";
+        MainPhase menu = Menu();
+        if (bot.HasInHand(Id.Brothers)) Normal(menu, Id.Brothers);
+        if (bot.HasInHand(Id.SpringKitt)) Normal(menu, Id.SpringKitt);
+        if (scenario == "unspent") OfferHandEffect(menu, Id.SpringKitt, Id.SpringKitt * 16);
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        if (scenario == "unspent")
+        {
+            Check(move.Action == Action.Activate, "Keep Kitt's unused hand summon ahead of either normal summon");
+            return;
+        }
+        int normal = recover && scenario != "only Brothers" ? Id.SpringKitt : Id.Brothers;
+        Check(move.Action == Action.Summon && menu.SummonableCards[move.Index].Id == normal,
+            "Choose the normal summon with Merrymaker equipped, " + scenario);
+        if (!recover && scenario != "no Zexal" && scenario != "Fuwalos" && scenario != "Maxx C") return;
+        ClientCard body = LeaveHand(normal, CardLocation.MonsterZone, 0);
+        ai.OnSummoning();
+        ClientCard hammer = LeaveHand(Id.Hammer, CardLocation.SpellZone, 1);
+        hammer.Position = (int)CardPosition.FaceDownDefence;
+        ClientCard bull = bot.ExtraDeck.Single(c => c.Id == Id.Broadbull);
+        menu = Menu();
+        OfferExtra(menu, bull);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.ToBattlePhase && !ai.HaveSelectedCards(),
+            "Keep the normal summon available to attack before Broadbull, " + scenario);
+        duel.Phase = DuelPhase.BattleStep;
+        ai.OnNewPhase();
+        duel.BattlePhase.CanMainPhaseTwo = true;
+        foreach (ClientCard attacker in new[] { body, champion, gung, regulus })
+        {
+            attacker.ActionIndex[(int)BattlePhaseAction.BattleAction.Attack] = duel.BattlePhase.AttackableCards.Count;
+            duel.BattlePhase.AttackableCards.Add(attacker);
+        }
+        BattlePhaseAction attack = ai.OnSelectBattleCmd(duel.BattlePhase);
+        Check(attack.Action == BattlePhaseAction.BattleAction.Attack && duel.BattlePhase.AttackableCards[attack.Index] == gung
+            && ai.OnSelectCard(new[] { azure }, 1, 1, HintMsg.AttackTarget, true).Single() == azure,
+            "Use Golgonda's boosted Gung-Ho to clear Azure-Eyes, " + scenario);
+        // Replay the remaining direct attacks before offering the same Xyz in Main 2.
+        duel.RemoveCard(CardLocation.MonsterZone, azure, 1, 0);
+        body.Attacked = gung.Attacked = regulus.Attacked = champion.Attacked = true;
+        duel.Fields[1].LifePoints = 8000 - body.Attack - regulus.Attack - champion.Attack;
+        duel.Phase = DuelPhase.Main2;
+        ai.OnNewPhase();
+        menu = Menu();
+        if (scenario != "only Brothers") OfferExtra(menu, bot.ExtraDeck.Single(c => c.Id == Id.Twins));
+        OfferExtra(menu, bull);
+        move = ai.OnSelectIdleCmd(menu);
+        Check((move.Action == Action.SpSummon && move.Index == bull.ActionIndex[(int)Action.SpSummon]) == recover,
+            "Recheck the equipped Merrymaker line in Main 2, " + scenario);
+        if (!recover) return;
+        var pair = ai.OnSelectCard(new[] { body, rockey }, 2, 2, HintMsg.XyzMaterial, false);
+        Check(pair.Count == 2 && pair.Contains(body) && pair.Contains(rockey), "Use both Level 4 bodies for Broadbull");
+        ai.CleanSelectMaterials();
+        foreach (ClientCard card in pair)
+        {
+            bot.MonsterZone[card.Sequence] = null;
+            card.Location = CardLocation.Overlay;
+            bull.RawOverlays.Add(card.Id);
+        }
+        bot.ExtraDeck.Remove(bull);
+        duel.AddCard(CardLocation.MonsterZone, bull, 0, 0, (int)CardPosition.FaceUpAttack, bull.Id);
+        ClientCard zexal = bot.ExtraDeck.Single(c => c.Id == Id.Zexal);
+        menu = Menu();
+        OfferExtra(menu, zexal);
+        OfferEffect(menu, bull, Id.Broadbull * 16 + 1);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Take Broadbull's search before Future Zexal");
+        BeginLink(bull, Id.Broadbull * 16 + 1);
+        ClientCard paid = ai.OnSelectCard(new[] { rockey, body }, 1, 1, HintMsg.RemoveXyz, false).Single();
+        Check((normal != Id.SpringKitt || paid == kitt) && bull.RawOverlays.Remove(paid.Id),
+            "Detach Springans Kitt for Hammer when available, " + scenario);
+        duel.AddCard(CardLocation.Grave, paid, 0, bot.Graveyard.Count, paid.Position, paid.Id);
+        duel.SolvingChainIndex = 1;
+        ClientCard fraktall = DeckCard(Id.Fraktall);
+        Check(ai.OnSelectCard(new[] { DeckCard(Id.Ratpier), fraktall }, 1, 1, HintMsg.AddToHand, false).Single() == fraktall,
+            "Find Fraktall to load the remaining Hammer cost");
+        duel.AddCard(CardLocation.Hand, fraktall, 0, bot.Hand.Count, fraktall.Position, fraktall.Id);
+        ai.OnChainSolved(1);
+        FinishChain();
+        menu = Menu();
+        OfferExtra(menu, zexal);
+        OfferHandEffect(menu, Id.Fraktall, Id.Fraktall * 16);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Send Fraktall while Broadbull is still available");
+        BeginLink(fraktall, Id.Fraktall * 16);
+        LeaveHand(Id.Fraktall, CardLocation.Grave);
+        foreach (int id in new[] { Id.Kitt, Id.Nervall })
+        {
+            duel.SolvingChainIndex = 1;
+            ClientCard sent = DeckCard(id);
+            Check(ai.OnSelectCard(new[] { DeckCard(Id.Kerass), sent }, 1, 1, HintMsg.ToGrave, false).Single() == sent,
+                "Send " + sent.Name + " for Hammer");
+            duel.AddCard(CardLocation.Grave, sent, 0, bot.Graveyard.Count, sent.Position, sent.Id);
+            ai.OnChainSolved(1);
+            FinishChain();
+            if (id == Id.Kitt) BeginLink(sent, Id.Kitt * 16 + 1);
+        }
+        menu = Menu();
+        OfferExtra(menu, zexal);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.SpSummon, "Use both spent Rank 4 monsters in Main 2");
+        pair = ai.OnSelectCard(new[] { bull, gung }, 2, 2, HintMsg.XyzMaterial, false);
+        Check(pair.Contains(bull) && pair.Contains(gung) && merry.EquipTarget == regulus,
+            "Leave Champion and Regulus with its equip outside the Zexal stack");
+        ai.CleanSelectMaterials();
+        bot.MonsterZone[0] = bot.MonsterZone[1] = null;
+        bot.ExtraDeck.Remove(zexal);
+        Body(Id.Zexal, 0).RawOverlays.AddRange(new[] { Id.Broadbull, Id.GungHo });
+        duel.Turn = 3;
+        OpposingMain();
+        Opponent(Id.Fraktall, 0);
+        Check(ChainOffer(hammer, 0) == (normal == Id.SpringKitt),
+            "Only a detached Kitt supplies the fourth Tri-Brigade for Hammer, " + scenario);
+    }
+
     private static void SpareMerrymaker()
     {
         foreach (string condition in new[] { "full", "Regulus first", "equipped", "deployed",
@@ -2036,6 +2195,9 @@ internal static class SpringansChecks
         foreach (string scenario in new[] { "negated attach", "Captain", "two Rockeys", "spent Kitt", "one zone",
             "other monster", "revive Rockey", "Crow", "Necrovalley" })
             RegulusFollowUp(scenario);
+        foreach (string scenario in new[] { "Maxx C", "Fuwalos", "lost Gung-Ho", "live Merry", "no Zexal",
+            "Bear lock", "Hammer lock", "unspent", "only Kitt", "both", "only Brothers" })
+            EquippedMerrymaker(scenario);
         Console.WriteLine("Passed {0} Springans checks.", checks);
         return 0;
     }
