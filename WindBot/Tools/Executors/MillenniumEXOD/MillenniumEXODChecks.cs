@@ -1509,6 +1509,73 @@ internal static class MillenniumEXODChecks
             "Recheck the board after Ankh resolves or is negated, Set=" + set + ", " + scenario);
     }
 
+    // Heart must send a monster related to its trigger to the GY before
+    // it can revive. Removing Alternative first loses the once-per-duel use.
+    private static void HeartBeforeFires(string scenario)
+    {
+        StartWithGrave(2, new[] { Heart }, Fires);
+        duel.Player = 1;
+        Move(bot.ExtraDeck[0], CardLocation.MonsterZone);
+        var fires = Move(InHand(Fires), CardLocation.SpellZone);
+        fires.Position = (int)CardPosition.FaceDownDefence;
+        var dragon = Make(38517737, CardLocation.MonsterZone, 0, 1);
+        var heart = bot.Graveyard.Single();
+        if (scenario == "no trigger")
+        {
+            Check(ChainFires(fires), "Without a pending Heart, wipe the opposing 3000 ATK Alternative");
+            return;
+        }
+        Check(ai.OnSelectEffectYn(heart, Desc(Heart, 1)), "Accept the offered Heart revival, " + scenario);
+        Link(heart, Desc(Heart, 1));
+        Target(dragon);
+        if (scenario == "threatened")
+        {
+            Link(Make(8267140, CardLocation.SpellZone, 0, 1));
+            duel.Fields[1].LifePoints -= 1000;
+            Target(fires);
+            Check(ChainFires(fires), "Use Fires when Cosmic Cyclone threatens it during the revival");
+            return;
+        }
+        if (scenario == "chained") Link(Make(23434538, CardLocation.Grave, 0, 1));
+        Check(!ChainFires(fires) && !ai.HaveSelectedCards(), "Preserve Alternative for the pending revival, " + scenario);
+        if (scenario == "chained")
+        {
+            duel.SolvingChainIndex = 2;
+            ai.OnChainSolved(2);
+        }
+        duel.SolvingChainIndex = 1;
+        duel.RemoveCard(CardLocation.MonsterZone, dragon, 1, 0);
+        duel.AddCard(CardLocation.Grave, dragon, 1, 0, (int)CardPosition.FaceUpAttack, dragon.RawId);
+        ai.OnMove(dragon, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Grave);
+        Move(heart, CardLocation.MonsterZone, 1);
+        EndChain();
+        Make(BlueEyes, CardLocation.MonsterZone, 0, 1);
+        Check(ChainFires(fires), "Answer a new 3000 ATK monster after Heart has resolved");
+    }
+
+    private static void OtherHeartLinks(bool enemy, bool costFirst)
+    {
+        Start(3, Fires, enemy ? Sengenjin : Heart);
+        Move(bot.ExtraDeck[0], CardLocation.MonsterZone);
+        var fires = Move(InHand(Fires), CardLocation.SpellZone);
+        fires.Position = (int)CardPosition.FaceDownDefence;
+        Make(BlueEyes, CardLocation.MonsterZone, 0, 1);
+        if (enemy)
+        {
+            var monster = Move(InHand(Sengenjin), CardLocation.MonsterZone, 1);
+            Link(Make(Heart, CardLocation.Grave, 0, 1), Desc(Heart, 1));
+            Target(monster);
+        }
+        else
+        {
+            var heart = InHand(Heart);
+            if (costFirst) Move(heart, CardLocation.Grave);
+            Link(heart, Desc(Heart, 0));
+            if (!costFirst) Move(heart, CardLocation.Grave);
+        }
+        Check(ChainFires(fires), "Only our revival conflicts with Fires, enemy=" + enemy + ", cost first=" + costFirst);
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -1661,6 +1728,13 @@ internal static class MillenniumEXODChecks
             BlazeDuringAnkh(set, "unrelated");
         }
         BlazeDuringAnkh(true, "targeted");
+        HeartBeforeFires("revive");
+        HeartBeforeFires("chained");
+        HeartBeforeFires("threatened");
+        HeartBeforeFires("no trigger");
+        OtherHeartLinks(true, false);
+        OtherHeartLinks(false, true);
+        OtherHeartLinks(false, false);
         Console.WriteLine("Passed {0} MillenniumEXOD checks.", passed);
         return 0;
     }

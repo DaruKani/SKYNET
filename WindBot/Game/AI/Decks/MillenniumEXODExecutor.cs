@@ -459,9 +459,12 @@ namespace WindBot.Game.AI.Decks
             if (DefaultCheckWhetherSpellActivateWillBeNegated(Card)) return false;
             if (Enemy.IsFieldEmpty()) return false;
             if (Util.IsChainTarget(Card)) return true;
-            // Destroying Impermanence's target first can let the monster's
-            // effect resolve. Wait for the negate and reassess the next offer.
-            if (Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Imperm)))
+            // Impermanence needs its target to remain. Heart's once-per-duel
+            // revival also needs to send a summoned monster to the GY itself.
+            if (Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0
+                && (link.IsActivateCode(CardId.Imperm) || link.IsActivateCode(CardId.Heart)
+                    && link.ActivateLocation == CardLocation.Grave
+                    && link.ActivateDescription == Util.GetStringId(CardId.Heart, 1))))
                 return false;
             if (Duel.Player == 0 || Duel.Phase >= DuelPhase.BattleStart) return true;
             List<ClientCard> monsters = Enemy.GetMonsters();
