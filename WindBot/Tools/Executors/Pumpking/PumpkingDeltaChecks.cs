@@ -1684,9 +1684,9 @@ internal static class PumpkingDeltaChecks
 
     // S_271366984 prompts 313-315. Fonix must remain related to its
     // graveyard trigger to return, even after Mandate and MST chain above it.
-    private static void LegionAgainstFonix(LegionWindow window)
+    private static void LegionAgainstRevival(LegionWindow window, int reviver)
     {
-        const int fonix = 85315450, krosea = 16922142, mst = 5318639;
+        const int krosea = 16922142, mst = 5318639;
         Start();
         duel.Player = 1;
         duel.Turn = 4;
@@ -1703,8 +1703,8 @@ internal static class PumpkingDeltaChecks
         var mandate = Put(53813120, S, 2, 1);
         var typhoon = Put(mst, G, 0, 1);
         var grave = Put(krosea, G, 0, 1);
-        var source = Put(fonix, G, 0, 1);
-        var copy = window == LegionWindow.Mandate ? Put(fonix, G, 0, 1) : null;
+        var source = Put(reviver, G, 0, 1);
+        var copy = window == LegionWindow.Mandate ? Put(reviver, G, 0, 1) : null;
         if (window == LegionWindow.Valley)
             Put(Necrovalley, S, 5, 1);
         if (window == LegionWindow.Draw)
@@ -1743,7 +1743,7 @@ internal static class PumpkingDeltaChecks
             Check(answer == -1, "preserve Legion when attaching cannot stop the graveyard effect: " + window);
             return;
         }
-        Check(answer == 0, "activate Legion to intercept the pending revival: " + window);
+        Check(answer == 0, "activate Legion to intercept " + source.Name + " in " + window);
         AddLink(legion, 1);
         var cost = Select(HintMsg.RemoveXyz, 2, 2, C(Great, CardLocation.Overlay), C(Army, CardLocation.Overlay));
         legion.RawOverlays.Clear();
@@ -1755,7 +1755,33 @@ internal static class PumpkingDeltaChecks
             Array.Reverse(options);
         var target = Select(HintMsg.XyzMaterial, 1, 1, options).Single();
         Check(target == (window == LegionWindow.Announced ? grave : source),
-            "attach the announced graveyard target or the exact reviving Fonix: " + window);
+            "attach the announced graveyard target or the exact reviving " + source.Name + " in " + window);
+    }
+
+    private static void LegionAgainstFieldEffect(bool marine)
+    {
+        Start();
+        duel.Player = 1;
+        duel.Turn = 2;
+        ai.OnNewTurn();
+        var legion = Put(Legion, M);
+        legion.RawOverlays.Add(Great);
+        Put(53927851, G, 0, 1);
+        Put(Typhoon, G, 0, 1);
+        if (marine)
+        {
+            // Marine Eidolon's offset 2 places a Trap from the Deck or GY.
+            AddLink(Put(39341885, M, 5, 1), 2);
+        }
+        else
+        {
+            AddLink(Put(CardId.MaxxC, G));
+            var other = Put(53927851, M, 2, 1);
+            other.Position = (int)CardPosition.FaceUpDefence;
+            AddLink(other, 1);
+        }
+        Check(ai.OnSelectChain(new[] { legion }, new[] { Legion * 16 + 1 }, new[] { false }, 0) == -1,
+            "do not attach an idle Varuroon in the graveyard for another monster's field effect");
     }
 
     private enum LegionBattle
@@ -2796,8 +2822,13 @@ internal static class PumpkingDeltaChecks
         MirrorTargets(false);
         MirrorTargets(true);
         StareBeforePendingSend();
-        foreach (LegionWindow window in Enum.GetValues(typeof(LegionWindow)))
-            LegionAgainstFonix(window);
+        // The Varuroon cases replay its public GY trigger in an opposing
+        // Main Phase with Legion available, as a counterfactual to the trace.
+        foreach (int reviver in new[] { 85315450, 53927851 })
+            foreach (LegionWindow window in Enum.GetValues(typeof(LegionWindow)))
+                LegionAgainstRevival(window, reviver);
+        LegionAgainstFieldEffect(false);
+        LegionAgainstFieldEffect(true);
         foreach (LegionBattle state in Enum.GetValues(typeof(LegionBattle)))
             LegionBeforeBattle(state);
         foreach (ChangshiTribute state in Enum.GetValues(typeof(ChangshiTribute)))

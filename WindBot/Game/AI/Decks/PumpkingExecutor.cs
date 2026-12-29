@@ -6637,9 +6637,9 @@ namespace WindBot.Game.AI.Decks
 
         private ClientCard GetUndyingSelfRevivalTarget()
         {
-            // Fonix must remain related to its GY effect to summon itself.
-            // The same copy is still vulnerable beneath later chain links.
-            const int fonix = 85315450;
+            // Both GY revivals require the activating copy to remain related
+            // to its effect, even beneath later chain links.
+            const int fonix = 85315450, varuroon = 53927851;
             if (Duel.SolvingChainIndex != 0 || Bot.HasInSpellZone((int)Floodgate.Necrovalley, true, true)
                 || Enemy.HasInSpellZone((int)Floodgate.Necrovalley, true, true))
                 return null;
@@ -6648,8 +6648,8 @@ namespace WindBot.Game.AI.Decks
             {
                 var link = links[i];
                 var source = link.RelatedCard;
-                if (link.ActivatePlayer != 1 || link.ActivateLocation != Grave || !link.IsActivateCode(fonix)
-                    || link.ActivateDescription != Util.GetStringId(fonix, 2) || Duel.NegatedChainIndexList.Contains(i + 1)
+                if (link.ActivatePlayer != 1 || link.ActivateLocation != Grave || !link.IsActivateCode(fonix, varuroon)
+                    || link.ActivateDescription != Util.GetStringId(link.ActivateId, 2) || Duel.NegatedChainIndexList.Contains(i + 1)
                     || !IsOpponentChainWorthNegating(source) || source.Location != Grave
                     || !Enemy.Graveyard.Contains(source) || DefaultCheckWhetherCardIsNegated(source))
                     continue;
