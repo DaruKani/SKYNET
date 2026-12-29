@@ -2816,7 +2816,7 @@ namespace WindBot.Game.AI.Decks
                     if (hint == HintMsg.SpSummon) return Prefer(cards, min, max, CardId.Knight, CardId.Unicorn);
                     if (hint == HintMsg.LinkMaterial)
                         return Prefer(cards, min, max, CardId.Masquerena, CardId.King, CardId.Zohah, CardId.Saji, CardId.Aramasa, CardId.NightSword,
-                            CardId.Nunu, CardId.Nauya, CardId.Keurse, CardId.Aron, CardId.Futsu, CardId.Murakumo, CardId.Bao);
+                            CardId.Nunu, CardId.Nauya, CardId.Keurse, CardId.Lizardose, CardId.Aron, CardId.Futsu, CardId.Murakumo, CardId.Bao);
                     break;
                 case CardId.Knight:
                     if (hint == HintMsg.Remove)

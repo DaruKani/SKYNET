@@ -2072,6 +2072,37 @@ internal class OgdoadicChecks
             "stop lethal or save a second ally against Raviel" + label);
     }
 
+    private static void MasquerenaPartner(bool restricted, bool reverse)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Player = 1;
+        f.duel.Turn = 2;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        var ip = f.Bot.ExtraDeck.First(c => c.Id == Masquerena);
+        f.Move(ip, L.MonsterZone, 5);
+        var offers = new List<ClientCard> { f.Add(Futsu, L.MonsterZone), ip, f.Add(Murakumo, L.MonsterZone) };
+        if (!restricted)
+        {
+            var lizard = f.Bot.ExtraDeck.First(c => c.Id == Lizardose);
+            f.Move(lizard, L.MonsterZone, 3);
+            offers.Add(lizard);
+        }
+        if (reverse) offers.Reverse();
+        f.Chain(f.Add(Raviel, L.MonsterZone, 1), 1);
+        string label = ", restricted " + restricted + ", reversed " + reverse;
+        Assert(f.Accept(ip), "link before Raviel destroys the field" + label);
+        f.Chain(ip);
+        f.duel.SolvingChainIndex = 2;
+        Assert(f.Pick(HintMsg.SpSummon, f.Bot.ExtraDeck.First(c => c.Id == Knight)) == Knight,
+            "select S:P before choosing its materials" + label);
+        // SelectUnselect offers one material at a time during the Link Summon.
+        Assert(f.Pick(HintMsg.LinkMaterial, offers.ToArray()) == Masquerena, "use the mandatory I:P first" + label);
+        offers.Remove(ip);
+        Assert(f.Pick(HintMsg.LinkMaterial, offers.ToArray()) == (restricted ? Futsu : Lizardose),
+            "spend Lizardose before a ritual for S:P" + label);
+    }
+
     private static void ProtectedKnightDamage(int life, bool reverse, bool returned, int expected)
     {
         var f = new OgdoadicChecks();
@@ -2301,6 +2332,9 @@ internal class OgdoadicChecks
             ProtectedKnightDamage(7400, false, false, Hamon);
             ProtectedKnightDamage(7401, true, false, Futsu);
             ProtectedKnightDamage(8001, true, true, Hamon);
+            MasquerenaPartner(true, false);
+            MasquerenaPartner(false, false);
+            MasquerenaPartner(false, true);
             Console.WriteLine("Passed " + checkedCount + " synthetic checks.");
             return 0;
         }
