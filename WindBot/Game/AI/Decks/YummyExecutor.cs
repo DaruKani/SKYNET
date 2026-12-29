@@ -60,6 +60,9 @@ namespace WindBot.Game.AI.Decks
             public const int Kristya = 59509952; // Archlord Kristya
             public const int VanityFiend = 47084486; // Vanity's Fiend
             public const int Necrovalley = 47355498; // Necrovalley
+            public const int Merrli = 74078255; // Tearlaments Merrli
+            public const int Havnis = 37961969; // Tearlaments Havnis
+            public const int Scheiren = 572850; // Tearlaments Scheiren
             public const int Token = 52340445; // Sky Striker Ace Token
         }
 
@@ -100,6 +103,7 @@ namespace WindBot.Game.AI.Decks
             Executors.Insert(disable + 1, new CardExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, CoverStarterBeforeCalled));
             int called = Executors.IndexOf(Executors.First(e => e.CardId == CardId.CalledByTheGrave));
             Executors[called] = new CardExecutor(ExecutorType.Activate, CardId.CalledByTheGrave, CalledByTheGrave);
+            Executors.Insert(called + 1, new CardExecutor(ExecutorType.Activate, CardId.CalledByTheGrave, StopTearlamentsFusion));
             AddExecutor(ExecutorType.Activate, CardId.Fuwalos, DefaultMaxxC);
             AddExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, ClearSummonThreat);
             AddExecutor(ExecutorType.Activate, CardId.Nibiru, () => Ready() && Duel.Player == 1
@@ -335,6 +339,38 @@ namespace WindBot.Game.AI.Decks
                 return false;
             AI.SelectCard(CardId.Herald);
             return true;
+        }
+
+        private bool StopTearlamentsFusion()
+        {
+            return Respond() && Ready() && UniqueFaceupSpell() && !DefaultCheckWhetherSpellActivateWillBeNegated(Card)
+                && !resolvedEffectIdList.Contains(_CardId.ArtifactLancea)
+                && !Duel.Fields.Any(f => f.HasInSpellZone(CardId.Necrovalley, true, true)
+                    || f.HasInSpellZone(_CardId.ImperialIronWall, true, true))
+                && !Duel.CurrentChainInfo.Any(c => c.ActivatePlayer == 0 && c.IsActivateCode(CardId.CalledByTheGrave))
+                && PendingTearlamentsFusions().Any();
+        }
+
+        private IEnumerable<ClientCard> PendingTearlamentsFusions()
+        {
+            // Each Fusion needs its own handler in the GY. A later trigger
+            // can cover it in the chain, so check in resolution order.
+            var links = Duel.CurrentChainInfo;
+            for (int i = links.Count - 1; i >= 0; --i)
+            {
+                ChainInfo link = links[i];
+                if (link.ActivatePlayer != 1 || link.ActivateLocation != CardLocation.Grave
+                    || !link.IsActivateCode(CardId.Merrli, CardId.Havnis, CardId.Scheiren)
+                    || link.ActivateDescription != Util.GetStringId(link.ActivateId, 1)
+                    || Duel.NegatedChainIndexList.Contains(i + 1))
+                    continue;
+                ClientCard source = link.RelatedCard;
+                if (source != null && source.Controller == 1 && source.Location == CardLocation.Grave
+                    && source.IsCode(link.ActivateId) && source.IsMonster() && Enemy.Graveyard.Contains(source)
+                    && !DefaultCheckWhetherCardIsNegated(source) && !source.IsShouldNotBeTarget()
+                    && !source.IsShouldNotBeSpellTrapTarget())
+                    yield return source;
+            }
         }
 
         private bool CoverStarterBeforeCalled()
@@ -2328,6 +2364,14 @@ namespace WindBot.Game.AI.Decks
                 return planned;
             switch (source)
             {
+                case CardId.CalledByTheGrave:
+                    if (hint == HintMsg.Remove && min == 1 && max == 1)
+                    {
+                        ClientCard target = PendingTearlamentsFusions().FirstOrDefault(cards.Contains);
+                        if (target != null)
+                            return new[] { target };
+                    }
+                    break;
                 case CardId.InfiniteImpermanence:
                     if (hint == HintMsg.Disable && min == 1 && max == 1 && cards.Any(BlocksStarter))
                         return cards.Where(BlocksStarter)

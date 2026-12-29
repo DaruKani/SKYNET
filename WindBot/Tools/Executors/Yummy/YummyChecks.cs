@@ -1250,6 +1250,167 @@ internal static class YummyChecks
         }
     }
 
+    private static ClientCard EnemyGrave(int id)
+    {
+        var card = Card(id, CardLocation.Grave, 1);
+        duel.AddCard(CardLocation.Grave, card, 1, 0, (int)CardPosition.FaceUpAttack, id);
+        return card;
+    }
+
+    private static void CalledOnFusionChain()
+    {
+        const int Called = 24224830, Lollipo = 4215180, Kaleido = 28226490, Merrli = 74078255, Havnis = 37961969;
+        const int Reinoheart = 73956664, Sulliek = 74920585, Imperm = 10045474;
+        foreach (string state in new[] { "five links", "reversed", "duplicate", "omitted", "gone", "suppressed", "negated",
+            "dead column", "adjacent column", "no fusion", "own response" })
+        {
+            Start();
+            duel.Turn = 3;
+            duel.Player = 1;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            DrawHand(Cooky, Lollipo, Lollipo, Called);
+            var called = bot.Hand.Last();
+            bot.Hand.Remove(called);
+            duel.AddCard(CardLocation.SpellZone, called, 0, 2, (int)CardPosition.FaceDownDefence, Called);
+            var enemy = duel.Fields[1];
+            if (state == "dead column" || state == "adjacent column")
+            {
+                ChainWithDescription(Card(Imperm, CardLocation.SpellZone, 1), 0);
+                duel.SolvingChainIndex = 1;
+                ai.OnHintZone(1, state == "dead column" ? 0x400 : 0x200);
+                Finish();
+            }
+            if (state == "suppressed")
+            {
+                ChainWithDescription(Card(Called, CardLocation.SpellZone), 0);
+                duel.SolvingChainIndex = 1;
+                var previous = EnemyGrave(Havnis);
+                enemy.Graveyard.Remove(previous);
+                duel.AddCard(CardLocation.Removed, previous, 1, 0, (int)CardPosition.FaceUpAttack, Havnis);
+                ai.OnMove(previous, 1, (int)CardLocation.Grave, 1, (int)CardLocation.Removed);
+                Finish();
+            }
+            // Sequence 60. The two Fusion effects sit below Reinoheart's revival
+            // and Sulliek's search. Only the set Called is on our field.
+            var kaleido = enemy.MonsterZone[0] = Card(Kaleido, CardLocation.MonsterZone, 1);
+            Chain(kaleido, 0);
+            duel.CurrentChainInfo.Last().Targets.Add(called);
+            duel.ChainTargets.Add(called);
+            if (state == "duplicate" || state == "gone" || state == "omitted")
+                EnemyGrave(Havnis);
+            var merrli = EnemyGrave(Merrli);
+            var havnis = EnemyGrave(Havnis);
+            if (state != "no fusion")
+            {
+                Chain(merrli, 1);
+                Chain(havnis, 1);
+            }
+            Chain(EnemyGrave(Reinoheart), 1);
+            ChainWithDescription(EnemyGrave(Sulliek), 0);
+            if (state == "negated")
+                duel.NegatedChainIndexList.Add(3);
+            if (state == "gone")
+            {
+                enemy.Graveyard.Remove(havnis);
+                duel.AddCard(CardLocation.Removed, havnis, 1, 0, (int)CardPosition.FaceUpAttack, Havnis);
+                ai.OnMove(havnis, 1, (int)CardLocation.Grave, 1, (int)CardLocation.Removed);
+            }
+            if (state == "own response")
+                ChainWithDescription(Card(14558127, CardLocation.Hand), 0);
+            int choice = ai.OnSelectChain(new[] { called }, new[] { 0 }, new bool[1]);
+            if (state == "dead column" || state == "no fusion" || state == "own response")
+            {
+                Check(choice < 0 && !ai.HaveSelectedCards(), "hold Called in " + state);
+                continue;
+            }
+            Check(choice == 0, "chain set Called above Sulliek in " + state);
+            called.Position = (int)CardPosition.FaceUpAttack;
+            ChainWithDescription(called, 0);
+            var offers = enemy.Graveyard.Where(c => c.IsMonster() && (state != "omitted" || c != havnis)).ToList();
+            if (state == "reversed")
+                offers.Reverse();
+            var expected = state == "gone" || state == "omitted" || state == "suppressed" || state == "negated"
+                ? merrli : havnis;
+            Check(Select(HintMsg.Remove, 1, 1, offers.ToArray()).Single() == expected && !ai.HaveSelectedCards(),
+                "Called selects the latest offered live Fusion source in " + state);
+        }
+    }
+
+    private static void CalledFusionGuards()
+    {
+        const int Called = 24224830, Merrli = 74078255, Havnis = 37961969, Scheiren = 572850;
+        const int MaxxC = 23434538, Ash = 14558127, Necrovalley = 47355498, IronWall = 30459350, Lancea = 34267821;
+        foreach (int id in new[] { Merrli, Havnis, Scheiren })
+        {
+            foreach (string state in new[] { "live", "other effect", "removed", "reset", "Necrovalley", "Iron Wall",
+                "Lancea", "spent Called", "Ash" })
+            {
+                Start();
+                duel.Turn = 3;
+                duel.Player = state == "Lancea" ? 0 : 1;
+                ai.OnNewTurn();
+                ai.OnNewPhase();
+                var called = bot.SpellZone[2] = new ClientCard(Called, CardLocation.SpellZone, 2,
+                    (int)CardPosition.FaceDownDefence) { Controller = 0 };
+                var enemy = duel.Fields[1];
+                if (state == "Necrovalley")
+                    enemy.SpellZone[5] = Card(Necrovalley, CardLocation.SpellZone, 1);
+                if (state == "Iron Wall")
+                    enemy.SpellZone[0] = Card(IronWall, CardLocation.SpellZone, 1);
+                if (state == "Lancea")
+                {
+                    Chain(Card(Lancea, CardLocation.Hand, 1), 1);
+                    Finish();
+                }
+                var other = EnemyGrave(id);
+                var live = EnemyGrave(id);
+                if (state == "other effect")
+                    Chain(Card(id, id == Merrli ? CardLocation.MonsterZone : CardLocation.Hand, 1), 0);
+                else
+                    Chain(live, 1);
+                if (state == "removed")
+                {
+                    enemy.Graveyard.Remove(live);
+                    duel.AddCard(CardLocation.Removed, live, 1, 0, (int)CardPosition.FaceUpAttack, id);
+                    ai.OnMove(live, 1, (int)CardLocation.Grave, 1, (int)CardLocation.Removed);
+                }
+                if (state == "reset")
+                {
+                    Finish(true);
+                    ChainWithDescription(EnemyGrave(74920585), 0);
+                }
+                if (state == "spent Called")
+                {
+                    ChainWithDescription(bot.SpellZone[0] = Card(Called, CardLocation.SpellZone), 0);
+                    duel.CurrentChainInfo.Last().Targets.Add(live);
+                    ChainWithDescription(EnemyGrave(73642296), 0);
+                }
+                var expected = live;
+                if (state == "Ash")
+                {
+                    Chain(Card(MaxxC, CardLocation.Hand), 0);
+                    expected = EnemyGrave(Ash);
+                    ChainWithDescription(expected, 0);
+                }
+                // Banish locks exercise the predicate defensively. A real prompt
+                // is required for activation, and the host can omit it entirely.
+                int choice = ai.OnSelectChain(new[] { called }, new[] { 0 }, new bool[1]);
+                if (state != "live" && state != "Ash")
+                {
+                    Check(choice < 0 && !ai.HaveSelectedCards(), "do not target " + id + " in " + state);
+                    continue;
+                }
+                Check(choice == 0, "activate Called for " + id + " in " + state);
+                called.Position = (int)CardPosition.FaceUpAttack;
+                ChainWithDescription(called, 0);
+                var offers = state == "Ash" ? new[] { other, live, expected } : new[] { other, live };
+                Check(Select(HintMsg.Remove, 1, 1, offers).Single() == expected && !ai.HaveSelectedCards(),
+                    "keep the correct Called target for " + id + " in " + state);
+            }
+        }
+    }
+
     private static void CalledOnPaidHerald()
     {
         const int Called = 24224830, MacroCosmos = 30241314, Necrovalley = 47355498, Acroquey = 93360904;
@@ -2712,6 +2873,8 @@ internal static class YummyChecks
             OtherWayReturnWindows();
             CalledAfterHandCost();
             CalledOnPaidHerald();
+            CalledOnFusionChain();
+            CalledFusionGuards();
             ImpermBeforeHerald();
             SpareMignonBeforeHerald();
             HeraldAfterCalled();
