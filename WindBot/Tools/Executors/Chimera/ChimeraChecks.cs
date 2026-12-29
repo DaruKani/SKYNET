@@ -918,7 +918,7 @@ internal static class ChimeraChecks
             else Fresh(Imperm, id, Wing, Called);
             _duel.Turn = 2;
             var target = _duel.Fields[1].MonsterZone[0] = Card(state == "Rai-Oh" ? 71564252 : colossus, CardLocation.MonsterZone, 1);
-            var decoy = _duel.Fields[1].MonsterZone[1] = Card(state == "two" ? colossus : 89631139, CardLocation.MonsterZone, 1);
+            var decoy = _duel.Fields[1].MonsterZone[1] = Card(state == "two" ? colossus : Imp, CardLocation.MonsterZone, 1);
             decoy.Sequence = 1;
             if (state == "disabled")
                 typeof(ClientCard).GetProperty("Disabled").SetValue(target, 1, null);
@@ -962,6 +962,129 @@ internal static class ChimeraChecks
         }
     }
 
+    private static MainPhase StarterMenu(bool reverse)
+    {
+        var menu = ProbeMenu();
+        menu.CanBattlePhase = true;
+        foreach (var card in reverse ? _bot.Hand.Reverse() : _bot.Hand)
+        {
+            if (card.Id == Imperm)
+            {
+                Offer(menu, card, 0);
+                menu.SpellSetableCards.Add(card);
+            }
+            else
+            {
+                card.ActionIndex[(int)MainPhaseAction.MainAction.Summon] = menu.SummonableCards.Count;
+                menu.SummonableCards.Add(card);
+            }
+        }
+        return menu;
+    }
+
+    private static void SecondLock()
+    {
+        const int colossus = 15291624;
+        foreach (int id in new[] { ChimeraExecutor.CardId.Dyna, ChimeraExecutor.CardId.Kristya,
+            ChimeraExecutor.CardId.VanityFiend, ChimeraExecutor.CardId.VanityTrap })
+        foreach (bool reverse in new[] { false, true })
+        foreach (string state in new[] { "Gazelle", "disabled", "Mirror" })
+        {
+            Fresh(Imperm, Ash, state == "Gazelle" ? Gazelle : Mirror);
+            _duel.Turn = 2;
+            var enemy = _duel.Fields[1];
+            var search = enemy.MonsterZone[0] = Card(colossus, CardLocation.MonsterZone, 1);
+            var second = id == ChimeraExecutor.CardId.VanityTrap
+                ? (enemy.SpellZone[1] = Card(id, CardLocation.SpellZone, 1))
+                : (enemy.MonsterZone[1] = Card(id, CardLocation.MonsterZone, 1));
+            second.Sequence = 1;
+            if (state == "disabled")
+                typeof(ClientCard).GetProperty("Disabled").SetValue(second, 1, null);
+            var menu = StarterMenu(reverse);
+            var action = _ai.OnSelectIdleCmd(menu);
+            bool clear = state != "Mirror";
+            Check((action.Action == MainPhaseAction.MainAction.Activate) == clear,
+                "Only spend Impermanence if the search survives " + second.Name + " with " + state);
+            if (!clear) continue;
+            var targets = enemy.GetFaceupMonsters().Where(c => !c.IsDisabled()).ToList();
+            if (reverse) targets.Reverse();
+            Check(Pick(HintMsg.Disable, targets.ToArray()) == search, "Clear Colossus for the available search");
+        }
+    }
+
+    private static void UnlockMirror()
+    {
+        foreach (int id in new[] { ChimeraExecutor.CardId.Dyna, ChimeraExecutor.CardId.Kristya, ChimeraExecutor.CardId.VanityFiend })
+        foreach (bool reverse in new[] { false, true })
+        foreach (bool negated in new[] { false, true })
+        {
+            if (negated) Fresh(Imperm, Ash, Mirror, Imperm);
+            else Fresh(Imperm, Ash, Mirror);
+            _duel.Turn = 2;
+            var target = _duel.Fields[1].MonsterZone[0] = Card(id, CardLocation.MonsterZone, 1);
+            var decoy = _duel.Fields[1].MonsterZone[1] = Card(Imp, CardLocation.MonsterZone, 1);
+            decoy.Sequence = 1;
+            var menu = StarterMenu(reverse);
+            var action = _ai.OnSelectIdleCmd(menu);
+            Check(action.Action == MainPhaseAction.MainAction.Activate && menu.ActivableCards[action.Index].Id == Imperm,
+                "Clear " + target.Name + " before the only Mirror starter occupies the field");
+            var trap = menu.ActivableCards[action.Index];
+            _bot.Hand.Remove(trap);
+            trap.Location = CardLocation.SpellZone;
+            trap.Position = (int)CardPosition.FaceUpAttack;
+            _bot.SpellZone[0] = trap;
+            _ai.OnMove(trap, 0, (int)CardLocation.Hand, 0, (int)CardLocation.SpellZone);
+            Check(Pick(HintMsg.Disable, reverse ? new[] { target, decoy } : new[] { decoy, target }) == target,
+                "Target the Special Summon lock instead of another legal effect monster");
+            Chain(trap);
+            Resolve(negated);
+            Send(trap);
+            if (negated)
+            {
+                menu = StarterMenu(!reverse);
+                action = _ai.OnSelectIdleCmd(menu);
+                Check(action.Action == MainPhaseAction.MainAction.Activate && menu.ActivableCards[action.Index] != trap
+                    && _bot.Graveyard.Contains(trap) && Pick(HintMsg.Disable, decoy, target) == target,
+                    "A negated trap leaves the lock active and the other copy available");
+                continue;
+            }
+            typeof(ClientCard).GetProperty("Disabled").SetValue(target, 1, null);
+            menu = StarterMenu(reverse);
+            action = _ai.OnSelectIdleCmd(menu);
+            Check(action.Action == MainPhaseAction.MainAction.Summon && menu.SummonableCards[action.Index].Id == Mirror,
+                "Normal Summon Mirror after the Special Summon lock clears");
+            var mirror = Deploy(Mirror, 0, true);
+            Check(Accept(mirror), "Tribute Mirror when the lock is disabled");
+            Send(mirror);
+            Chain(mirror);
+            _duel.SolvingChainIndex = 1;
+            var wing = Card(Wing);
+            Check(Pick(HintMsg.SpSummon, reverse ? new[] { wing, Card(Gazelle) } : new[] { Card(Gazelle), wing }) == wing,
+                "Take Big-Winged Berfomet from the offered Deck monsters");
+            Resolve(false);
+        }
+    }
+
+    private static void MirrorReset()
+    {
+        Fresh(Imperm, Mirror, Mirror);
+        _duel.Turn = 2;
+        var first = Deploy(Mirror, 0, true);
+        Check(Accept(first), "Start the uninterrupted Mirror tribute before any opposing lock");
+        Send(first);
+        Chain(first);
+        Resolve(true);
+        Check(_bot.Graveyard.Contains(first) && _bot.GetMonsterCount() == 0,
+            "A negated Mirror tribute stays paid without a Deck summon");
+        _duel.Turn += 2;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        var target = _duel.Fields[1].MonsterZone[0] = Card(ChimeraExecutor.CardId.Dyna, CardLocation.MonsterZone, 1);
+        var menu = StarterMenu(false);
+        Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.Activate &&
+            Pick(HintMsg.Disable, target) == target, "A fresh turn restores the other Mirror's starter window");
+    }
+
     private static void Extensions()
     {
         int failures = 0;
@@ -969,7 +1092,8 @@ internal static class ChimeraChecks
         {
             ResolutionLocks, LarsAfterStoppedWing, ApprenticeCost, MirrorDodge, CoatlMove,
             DrawPressure, GuardianOne, GuardianTwo, IllusionAttacks, NegatedReduction,
-            DuplicateIllusions, PatchworkBeforeApprentice, ChainRecovery, StrandedDefense, ClearSingleLock
+            DuplicateIllusions, PatchworkBeforeApprentice, ChainRecovery, StrandedDefense, ClearSingleLock,
+            SecondLock, UnlockMirror, MirrorReset
         })
         {
             try { test(); }

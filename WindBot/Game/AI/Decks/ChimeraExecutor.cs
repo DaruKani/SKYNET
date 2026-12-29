@@ -400,8 +400,7 @@ namespace WindBot.Game.AI.Decks
                 Fuwalos = enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos),
                 DarkOnly = Enemy.HasInMonstersZone(CardId.Abyss, true, false, true),
                 DeckLock = Enemy.HasInSpellZone(_CardId.DeckLockdown, true, true),
-                GuardianBlocked = Enemy.GetFaceupMonsters().Any(c => !c.IsDisabled() &&
-                    c.IsCode(CardId.Kristya, CardId.Dyna, CardId.VanityFiend)) ||
+                GuardianBlocked = Enemy.GetFaceupMonsters().Any(BlocksSpecialSummons) ||
                     Enemy.GetSpells().Concat(Bot.GetSpells()).Any(c => c.IsFaceup() && !c.IsDisabled() &&
                         c.IsCode(CardId.VanityTrap, _CardId.ImperialOrder)) ||
                     DefaultSpellMustSetFirst() && !Bot.HasInSpellZone(CardId.Poly),
@@ -1132,6 +1131,11 @@ namespace WindBot.Game.AI.Decks
 
         private int _arrestThrough = -1;
 
+        private static bool BlocksSpecialSummons(ClientCard card)
+        {
+            return !card.IsDisabled() && card.IsCode(CardId.Kristya, CardId.Dyna, CardId.VanityFiend);
+        }
+
         private bool UnlockSearch()
         {
             MainPhase menu = Duel.MainPhase;
@@ -1144,23 +1148,31 @@ namespace WindBot.Game.AI.Decks
                 || Enemy.HasInSpellZone(_CardId.Mistake, true, true) || Enemy.HasInSpellZone(_CardId.DeckLockdown, true, true)
                 || Enemy.HasInSpellZone(_CardId.DoomZDestruction, true, true)) return false;
 
-            var locks = Enemy.GetFaceupMonsters().Where(c => !c.IsDisabled()
+            var faceup = Enemy.GetFaceupMonsters();
+            var locks = faceup.Where(c => !c.IsDisabled()
                 && c.IsCode(_CardId.ThunderDragonColossus, _CardId.ThunderKingRaiOh)).ToList();
-            if (locks.Count != 1 || locks[0].IsShouldNotBeTarget() || locks[0].IsShouldNotBeSpellTrapTarget()) return false;
-
-            // Clear one lock before committing the Normal Summon or paying Apprentice.
-            // Replan from the next offer even when the trap is negated.
             bool gazelle = !_uses.Contains(CardId.Gazelle * 16) && Bot.HasInDeck(CardId.Wing, CardId.Fusion);
-            bool wing = !_uses.Contains(CardId.Wing * 16) && Bot.HasInDeck(CardId.Gazelle, CardId.Fusion);
-            bool normal = menu.SummonableCards.Any(c => c.Location == CardLocation.Hand && c.Controller == 0 &&
-                (c.Id == CardId.Gazelle && gazelle || c.Id == CardId.Mirror && !UnderMaxxC()
-                && !_uses.Contains(CardId.Mirror * 16) && (wing && Bot.HasInDeck(CardId.Wing) || gazelle && Bot.HasInDeck(CardId.Gazelle))));
-            if (!normal && (_procedure || UnderMaxxC() || _uses.Contains(CardId.Apprentice * 16)
-                || !Bot.HasInDeck(CardId.Mirror, CardId.Coatl, CardId.Tao)
-                || !menu.SpecialSummonableCards.Any(c => c.Id == CardId.Apprentice && c.Controller == 0
-                    && c.Location == CardLocation.Hand && Bot.Hand.Any(d => d != c && d != Card && DiscardRank(d) < 100))))
-                return false;
+            bool direct = gazelle && menu.SummonableCards.Any(c => c.Controller == 0 &&
+                c.Location == CardLocation.Hand && c.Id == CardId.Gazelle);
+            // Gazelle can search on Normal Summon. Mirror needs a legal Special
+            // Summon from the Deck before it can even pay its tribute.
+            if (!direct || locks.Count == 0)
+            {
+                if (UnderMaxxC() || Enemy.HasInSpellZone(CardId.VanityTrap, true, true)) return false;
+                bool wing = !_uses.Contains(CardId.Wing * 16) && Bot.HasInDeck(CardId.Gazelle, CardId.Fusion);
+                bool mirror = !_uses.Contains(CardId.Mirror * 16) && menu.SummonableCards.Any(c =>
+                    c.Controller == 0 && c.Location == CardLocation.Hand && c.Id == CardId.Mirror) &&
+                    (wing && Bot.HasInDeck(CardId.Wing) || gazelle && Bot.HasInDeck(CardId.Gazelle) &&
+                        !Enemy.HasInMonstersZone(CardId.Abyss, true, false, true));
+                if (!mirror && (locks.Count == 0 || _procedure || _uses.Contains(CardId.Apprentice * 16)
+                    || !Bot.HasInDeck(CardId.Mirror, CardId.Coatl, CardId.Tao)
+                    || !menu.SpecialSummonableCards.Any(c => c.Id == CardId.Apprentice && c.Controller == 0
+                        && c.Location == CardLocation.Hand && Bot.Hand.Any(d => d != c && d != Card && DiscardRank(d) < 100))))
+                    return false;
+                locks.AddRange(faceup.Where(BlocksSpecialSummons));
+            }
 
+            if (locks.Count != 1 || locks[0].IsShouldNotBeTarget() || locks[0].IsShouldNotBeSpellTrapTarget()) return false;
             _negateTarget = locks[0];
             return true;
         }
