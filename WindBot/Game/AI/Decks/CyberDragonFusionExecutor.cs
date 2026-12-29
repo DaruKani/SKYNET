@@ -1787,7 +1787,11 @@ namespace WindBot.Game.AI.Decks
                     || link.ActivateDescription != Util.GetStringId(CardId.Core, 1)
                     && !(link.ActivateDescription == -1 && link.ActivateLocation == CardLocation.Grave)) return null;
                 var offered = cards.Where(c => c.Location == CardLocation.Deck).ToList();
-                return CanSummonAndReviveWithNachster()
+                // Core's summon consumes Winda's allowance. Luminous can disable
+                // her on summon, while Nachster cannot follow with a revival.
+                bool limited = Enemy.GetFaceupMonsters().Any(c => c.IsCode((int)Enums.Floodgate.ElShaddollWinda)
+                    && !DefaultCheckWhetherCardIsNegated(c));
+                return !limited && CanSummonAndReviveWithNachster()
                     ? Prefer(offered, min, max, CardId.Nachster, CardId.Luminous, CardId.Dragon)
                     : Prefer(offered, min, max, CardId.Luminous, CardId.Dragon, CardId.Nachster);
             }

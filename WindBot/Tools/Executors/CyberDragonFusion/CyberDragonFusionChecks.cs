@@ -980,10 +980,11 @@ internal static class CyberDragonFusionChecks
     private static ClientCard PayCore()
     {
         ClientCard core = LeaveHand(Id.Core, CardLocation.Grave);
-        ClientCard warwolf = Make(69247929, CardLocation.MonsterZone); // Gene-Warped Warwolf
-        warwolf.Controller = 1;
-        UpdateStats(warwolf);
-        duel.Fields[1].MonsterZone[0] = warwolf;
+        if (duel.Fields[1].GetMonsterCount() == 0)
+        {
+            duel.AddCard(CardLocation.MonsterZone, 69247929, 1, 0, (int)CardPosition.FaceUpAttack); // Gene-Warped Warwolf
+            UpdateStats(duel.Fields[1].MonsterZone[0]);
+        }
         var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
         menu.ActivableIndexes.Add(0);
         menu.ActivableCards.Add(core);
@@ -1581,6 +1582,43 @@ internal static class CyberDragonFusionChecks
         FinishChain();
     }
 
+    private static void CoreUnderWinda(bool present, bool disabled)
+    {
+        Start(4, Id.Core, Id.Dragon, Id.InfiniteImpermanence, Id.EffectVeiler);
+        ClientCard dragon = LeaveHand(Id.Dragon, CardLocation.Grave);
+        ClientCard winda = null;
+        if (present)
+        {
+            duel.AddCard(CardLocation.MonsterZone, 94977269, 1, 1, (int)CardPosition.FaceUpAttack); // El Shaddoll Winda
+            winda = duel.Fields[1].MonsterZone[1];
+            UpdateStats(winda);
+            if (disabled) Disable(winda);
+        }
+        bool limited = present && !disabled;
+        ClientCard summoned = ResolveCore(limited ? Id.Luminous : Id.Nachster,
+            limited ? "Use Core's one allowed summon for Luminous against Winda"
+                : present ? "A disabled Winda leaves Nachster's revival live" : "Choose Nachster without a summon limit",
+            Id.Herz, Id.Nachster, Id.Luminous, Id.Dragon, Id.Core);
+        Check(bot.Graveyard.Contains(dragon) && bot.Banished.Single().Id == Id.Core,
+            "Core's cost leaves the 2100 ATK Dragon in the graveyard");
+        if (!limited)
+        {
+            Check(ai.OnSelectEffectYn(summoned, Id.Nachster * 16 + 1)
+                && ai.OnSelectCard(new[] { dragon }, 1, 1, HintMsg.SpSummon, false).Single() == dragon
+                && !ai.HaveSelectedCards(), "Target Dragon for the unrestricted follow-up summon");
+            return;
+        }
+        int disable = Id.Luminous * 16;
+        Check(ai.OnSelectEffectYn(summoned, disable), "Use Luminous's disable trigger after Core consumes the summon allowance");
+        BeginLink(summoned, disable);
+        Check(ai.OnSelectCard(new[] { winda }, 1, 1, HintMsg.Disable, false).Single() == winda
+            && !ai.HaveSelectedCards(), "Target the sole active Winda without requiring another Special Summon");
+        duel.SolvingChainIndex = 1;
+        Disable(winda);
+        ai.OnChainSolved(1);
+        FinishChain();
+    }
+
     private static void BudgetChecks()
     {
         Start(1, Id.Future, Id.Core);
@@ -1693,6 +1731,9 @@ internal static class CyberDragonFusionChecks
         BondRampageMaterials(false, 0);
         BondRampageMaterials(true, 0);
         BondRampageMaterials(false, 3);
+        CoreUnderWinda(false, false);
+        CoreUnderWinda(true, true);
+        CoreUnderWinda(true, false);
         BudgetChecks();
         Console.WriteLine("Passed {0} CyberDragonFusion checks.", checks);
         return 0;
