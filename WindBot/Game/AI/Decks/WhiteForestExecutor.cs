@@ -1911,8 +1911,22 @@ namespace WindBot.Game.AI.Decks
 
         private bool WoesEffect()
         {
-            return Ready() && (Card.Location == CardLocation.Grave || Duel.Player == 0 ||
-                CanFlip() && !AlreadyAnswered() || Duel.ChainTargets.Contains(Card) || Duel.Phase == DuelPhase.End);
+            if (!Ready())
+                return false;
+            if (Card.Location == CardLocation.Grave || Duel.Player == 0 || Duel.ChainTargets.Contains(Card)
+                || Duel.Phase == DuelPhase.End)
+                return true;
+            if (!CanFlip() || AlreadyAnswered())
+                return false;
+            // Do not spend Woes above our pending flip. Let Queen recruit
+            // Silvera and let Astellar revive from the payment first.
+            if (_pure && Duel.LastChainPlayer == 0 && SilveraEnabled()
+                && Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 && link.ActivateLocation == CardLocation.MonsterZone
+                    && !DefaultCheckWhetherCardIsNegated(link.RelatedCard)
+                    && (link.IsActivateCode(CardId.Silvera) || link.IsActivateCode(CardId.Diabell)
+                        && link.ActivateDescription == Util.GetStringId(CardId.Diabell, 1) && Bot.HasInExtra(CardId.Silvera))))
+                return false;
+            return true;
         }
 
         private bool AstellarEffect()

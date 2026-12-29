@@ -1479,6 +1479,46 @@ internal static class WhiteForestChecks
         ai.OnMove(card, 0, (int)from, 0, (int)CardLocation.Grave);
     }
 
+    private static void WaitForFirstSilvera()
+    {
+        Start(Diabell, Baronne);
+        duel.Turn = 2;
+        duel.Player = 1;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        var queen = bot.MonsterZone[0];
+        var woes = bot.SpellZone[0] = Card(Woes, CardLocation.SpellZone);
+        woes.Position = (int)CardPosition.FaceDownDefence;
+        var tales = Card(Tales, CardLocation.Hand);
+        bot.Hand.Add(tales);
+        var astellar = Card(Astellar, CardLocation.Grave);
+        bot.Graveyard.Add(astellar);
+        var enemy = duel.Fields[1].MonsterZone[0] = Card(59138498, CardLocation.MonsterZone, 1);
+        Chain(enemy, 0);
+        Check(Accept(queen, 1), "Queen responds to the first monster");
+        Chain(queen, 1);
+        Check(Select(HintMsg.ToGrave, 1, 1, tales, woes).Single() == tales, "pay Tales and preserve Woes");
+        bot.Hand.Remove(tales);
+        tales.Location = CardLocation.Grave;
+        bot.Graveyard.Add(tales);
+        Check(!Accept(woes, -Woes * 16), "wait for Queen before using Woes");
+        duel.SolvingChainIndex = 2;
+        var tuner = Select(HintMsg.SpSummon, 1, 1, bot.ExtraDeck.Where(c => c.IsCode(Silvera, Rciela)).ToArray()).Single();
+        Check(tuner.Id == Silvera, "recruit the first Silvera with Queen");
+        bot.ExtraDeck.Remove(tuner);
+        var first = WoesSummon(Silvera, 2, CardLocation.Extra);
+        ai.OnChainSolved(2);
+        Finish();
+        Chain(first, 0);
+        Chain(astellar, 1);
+        Chain(tales, 1);
+        Check(!Accept(woes, -Woes * 16), "wait through the simultaneous first flip and recovery triggers");
+        var removal = duel.Fields[1].SpellZone[0] = Card(5318639, CardLocation.SpellZone, 1);
+        Chain(removal, -removal.Id * 16);
+        Target(woes);
+        Check(Accept(woes, -Woes * 16), "chain threatened Woes to removal even during a pending flip");
+    }
+
     private static void SecondSilveraFromWoes()
     {
         foreach (string scenario in new[] { "live", "reverse", "Silvy only", "no tuner", "no Astellar", "no flip", "no Silvera" })
@@ -1838,6 +1878,7 @@ internal static class WhiteForestChecks
             ChainedDrawPressure();
             RecheckWoesAfterRecruitment();
             WoesFollowUp();
+            WaitForFirstSilvera();
             SecondSilveraFromWoes();
             CapacityAfterCommit();
             SimultaneousTriggers();
