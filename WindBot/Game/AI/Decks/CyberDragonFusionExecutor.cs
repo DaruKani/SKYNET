@@ -1665,22 +1665,42 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool BlocksNovaRevival(ClientCard card)
+        {
+            if (card == null || !card.IsFaceup() || DefaultCheckWhetherCardIsNegated(card)) return false;
+            if (card.Location == CardLocation.SpellZone)
+            {
+                const int DragonBusterDestructionSword = 76218313;
+                const int RoyalPrison = 26586849, ZefraPath = 5255013, TheMonarchsErupt = 48716527;
+                // Nova and its revival need two remaining summons.
+                return card.IsCode((int)Enums.Floodgate.SummonLimit) && summonCount > 0
+                    || card.IsCode(DragonBusterDestructionSword) && card.EquipTarget != null
+                        && card.EquipTarget.Location == CardLocation.MonsterZone && card.EquipTarget.IsFaceup()
+                    || card.IsCode(_CardId.SkillDrain, (int)Enums.Floodgate.Necrovalley,
+                        (int)Enums.Floodgate.VanitysEmptiness, RoyalPrison, ZefraPath, TheMonarchsErupt,
+                        (int)Enums.Floodgate.HollowGiants, (int)Enums.Floodgate.Lose1Turn);
+            }
+
+            const int JowgenTheSpiritualist = 41855169, AmorphageSloth = 32687071, AllyOfJusticeQuarantine = 72845813;
+            // Ophion allows the Rank 5 Xyz but stops the Level 5 revival.
+            if (card.IsCode((int)Enums.Floodgate.EvilswarmOphion)) return card.HasXyzMaterial();
+            if (card.IsCode(_CardId.Number41BagooskatheTerriblyTiredTapir)) return card.IsDefense();
+            // Both Nova and the Dragon it revives are LIGHT, so Heavens permits both.
+            return card.IsCode((int)Enums.Floodgate.ElShaddollWinda, (int)Enums.Floodgate.FossilDynaPachycephalo,
+                (int)Enums.Floodgate.VanitysFiend, (int)Enums.Floodgate.ArchlordKristya, (int)Enums.Floodgate.VanitysRuler,
+                JowgenTheSpiritualist, (int)Enums.Floodgate.TheLastWarriorfromAnotherPlanet, (int)Enums.Floodgate.KoakiMeiruDrago,
+                (int)Enums.Floodgate.BarrierStatueoftheTorrent, (int)Enums.Floodgate.BarrierStatueoftheDrought,
+                (int)Enums.Floodgate.BarrierStatueoftheInferno, (int)Enums.Floodgate.BarrierStatueoftheStormwinds,
+                (int)Enums.Floodgate.BarrierStatueoftheAbyss, AllyOfJusticeQuarantine, AmorphageSloth,
+                _CardId.AmorphageGoliath, (int)Enums.Floodgate.NekrozofUnicore, (int)Enums.Floodgate.UrsarcticSeptentrion);
+        }
+
         private bool ReserveDragonForNova()
         {
-            const int JowgenTheSpiritualist = 41855169;
-            // Both Nova and the Dragon it revives are LIGHT, so Heavens permits both.
             if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2
                 || Bot.GetMonsterCount() != 2 || !Monster(CardId.Wurm) || !Monster(CardId.Luminous)
                 || !Bot.HasInExtra(CardId.Nova) || DefaultCheckWhetherCardIdIsNegated(CardId.Nova)
-                || Enemy.GetFaceupMonsters().Any(c => c.IsCode((int)Enums.Floodgate.ElShaddollWinda,
-                    (int)Enums.Floodgate.FossilDynaPachycephalo, (int)Enums.Floodgate.VanitysFiend,
-                    (int)Enums.Floodgate.ArchlordKristya, (int)Enums.Floodgate.VanitysRuler, JowgenTheSpiritualist,
-                    (int)Enums.Floodgate.TheLastWarriorfromAnotherPlanet, (int)Enums.Floodgate.KoakiMeiruDrago,
-                    (int)Enums.Floodgate.BarrierStatueoftheTorrent, (int)Enums.Floodgate.BarrierStatueoftheDrought,
-                    (int)Enums.Floodgate.BarrierStatueoftheInferno, (int)Enums.Floodgate.BarrierStatueoftheStormwinds,
-                    (int)Enums.Floodgate.BarrierStatueoftheAbyss) && !DefaultCheckWhetherCardIsNegated(c))
-                || Enemy.HasInSpellZone(new[] { _CardId.SkillDrain, (int)Enums.Floodgate.Necrovalley,
-                    (int)Enums.Floodgate.VanitysEmptiness }, true, true)) return false;
+                || Enemy.MonsterZone.Any(BlocksNovaRevival) || Enemy.SpellZone.Any(BlocksNovaRevival)) return false;
             return Bot.Graveyard.Count(c => c.Id == CardId.Dragon && c.IsCanRevive()) == 1
                 && Util.GetXyzMaterials(Bot.GetFaceupMonsters(), 5, 2, false, IsLevelFive).Any();
         }

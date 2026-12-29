@@ -2201,6 +2201,66 @@ internal static class CyberDragonFusionChecks
         FinishChain();
     }
 
+    private static void HerzAfterNight(int blocker, bool disabled, bool material, bool recover,
+        bool defense = false, bool summoned = false, bool equipped = false)
+    {
+        Start(6, Id.Luminous, Id.Wurm, Id.Dragon, Id.Dragon, Id.Herz, Id.Night);
+        duel.Phase = DuelPhase.Main2;
+        ai.OnNewPhase();
+        ClientCard luminous = LeaveHand(Id.Luminous, CardLocation.MonsterZone, 3);
+        ClientCard wurm = LeaveHand(Id.Wurm, CardLocation.MonsterZone, 4);
+        if (summoned)
+        {
+            duel.LastSummonPlayer = 0;
+            duel.LastSummonedCards.Add(wurm);
+            ai.OnSpSummoned();
+            duel.LastSummonedCards.Clear();
+        }
+        ClientCard dragon = LeaveHand(Id.Dragon, CardLocation.Grave);
+        ClientCard night = LeaveHand(Id.Night, CardLocation.Grave);
+        var backRow = new[] { 23516703, 76218313, 26586849, 5255013, 15462014, 48716527, 24348804 };
+        CardLocation zone = backRow.Contains(blocker) ? CardLocation.SpellZone : CardLocation.MonsterZone;
+        duel.AddCard(zone, blocker, 1, 1, (int)(defense ? CardPosition.FaceUpDefence : CardPosition.FaceUpAttack));
+        ClientCard enemy = duel.GetCard(1, zone, 1);
+        if (defense) luminous.Position = wurm.Position = (int)CardPosition.FaceUpDefence;
+        UpdateStats(enemy);
+        if (material) enemy.RawOverlays.Add(79785958); // Evilswarm Castor
+        if (blocker == 76218313)
+        {
+            duel.AddCard(CardLocation.MonsterZone, 78193831, 1, 2, (int)CardPosition.FaceUpAttack); // Buster Blader
+            ClientCard wielder = duel.Fields[1].MonsterZone[2];
+            UpdateStats(wielder);
+            if (equipped) enemy.SetEquipTarget(wielder);
+        }
+        if (disabled) Disable(enemy);
+
+        // Night banishes itself and discards Herz before searching for an EARTH Machine.
+        duel.RemoveCard(CardLocation.Grave, night, 0, night.Sequence);
+        duel.AddCard(CardLocation.Removed, night, 0, 0, night.Position, night.RawId);
+        ai.OnMove(night, 0, (int)CardLocation.Grave, 0, (int)CardLocation.Removed);
+        ClientCard herz = LeaveHand(Id.Herz, CardLocation.Grave);
+        BeginLink(night);
+        duel.SolvingChainIndex = 1;
+        var offers = deck.Cards.Where(c => c.HasType(CardType.Monster) && c.Attribute == (int)CardAttribute.Earth
+            && c.Race == (int)CardRace.Machine).Select(c => Make(c.Id, CardLocation.Deck)).ToArray();
+        ClientCard reward = ai.OnSelectCard(offers, 1, 1, HintMsg.AddToHand, false).Single();
+        duel.AddCard(CardLocation.Hand, reward, 0, -1, reward.Position, reward.RawId);
+        ai.OnMove(reward, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
+        ai.OnChainSolved(1);
+        FinishChain();
+        Check(ai.OnSelectEffectYn(herz, -1) == recover && !ai.HaveSelectedCards(),
+            (recover ? "Recover Dragon" : "Reserve Dragon") + " after Night against "
+            + (disabled ? "disabled " : "") + enemy.Name + (material ? " with material" : "")
+            + (defense ? " in defense" : "") + (summoned ? " after one summon" : "") + (equipped ? " equipped" : ""));
+        if (!recover) return;
+        BeginLink(herz, Id.Herz * 16 + 2);
+        duel.SolvingChainIndex = 1;
+        Check(ai.OnSelectCard(new[] { dragon }, 1, 1, HintMsg.AddToHand, false).Single() == dragon,
+            "Retrieve the sole Dragon when " + enemy.Name + " prevents Nova's revival");
+        ai.OnChainSolved(1);
+        FinishChain();
+    }
+
     private enum AvariceReply
     {
         Native, Reversed, Ash, NoCalled, MovedTarget, IronWall, NegatedColumn, MissingTargets
@@ -2463,6 +2523,30 @@ internal static class CyberDragonFusionChecks
         HerzMain2(72634965, true, false);
         HerzMain2(82732705, true, false); // Skill Drain
         HerzMain2(0, false, false);
+        // Amorphage Sloth, Amorphage Goliath, Nekroz of Unicore, Evilswarm Ophion and Ally of Justice Quarantine.
+        foreach (int blocker in new[] { 32687071, 69072185, 89463537, 91279700, 72845813 })
+        {
+            HerzAfterNight(blocker, false, blocker == 91279700, true);
+            HerzAfterNight(blocker, true, blocker == 91279700, false);
+        }
+        HerzAfterNight(91279700, false, false, false);
+        HerzAfterNight(46145256, false, false, false); // Barrier Statue of the Heavens
+        HerzAfterNight(90590303, false, false, true, defense: true); // Number 41: Bagooska
+        HerzAfterNight(90590303, false, false, false);
+        HerzAfterNight(90590303, true, false, false, defense: true);
+        // Summon Limit must leave room for both Nova and the revived Dragon.
+        HerzAfterNight(23516703, false, false, true, summoned: true);
+        HerzAfterNight(23516703, false, false, false);
+        HerzAfterNight(23516703, true, false, false, summoned: true);
+        HerzAfterNight(76218313, false, false, true, equipped: true); // Dragon Buster Destruction Sword
+        HerzAfterNight(76218313, false, false, false);
+        HerzAfterNight(76218313, true, false, false, equipped: true);
+        // Royal Prison, Zefra Path, Hollow Giants, The Monarchs Erupt, Lose 1 Turn and Ursarctic Septentrion.
+        foreach (int blocker in new[] { 26586849, 5255013, 15462014, 48716527, 24348804, 53087962 })
+        {
+            HerzAfterNight(blocker, false, false, true);
+            HerzAfterNight(blocker, true, false, false);
+        }
         foreach (AvariceReply test in Enum.GetValues(typeof(AvariceReply)))
             CalledBeforeInfinity(test);
         BudgetChecks();
