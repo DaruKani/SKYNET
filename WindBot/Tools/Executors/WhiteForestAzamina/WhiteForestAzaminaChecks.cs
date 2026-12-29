@@ -1001,6 +1001,84 @@ internal static class WhiteForestAzaminaChecks
         Check(!ai.HaveSelectedCards(), "the interrupted Queen chain leaves no pending picks");
     }
 
+    private static ClientCard WantedOrImperm(ClientCard wanted, ClientCard imperm, bool reverse)
+    {
+        var main = Idle(true);
+        if (wanted != null && !reverse)
+            OfferActivation(main, wanted, Wanted * 16);
+        OfferActivation(main, imperm, 0);
+        if (wanted != null && reverse)
+            OfferActivation(main, wanted, Wanted * 16);
+        var action = ai.OnSelectIdleCmd(main);
+        return action.Action == MainPhaseAction.MainAction.Activate ? main.ActivableCards[action.Index] : null;
+    }
+
+    private static void ProtectWanted()
+    {
+        foreach (bool reverse in new[] { false, true })
+        {
+            Start();
+            duel.Turn = 2;
+            DrawHand(Wanted, InfiniteImpermanence, AshBlossomJoyousSpring, AshBlossomJoyousSpring,
+                AshBlossomJoyousSpring, InfiniteImpermanence);
+            var wanted = bot.Hand[0];
+            var imperm = bot.Hand[1];
+            var spare = bot.Hand[5];
+            var enemy = duel.Fields[1];
+            var abyss = enemy.MonsterZone[0] = Card(Abyss, CardLocation.MonsterZone, 1);
+            var pater = enemy.MonsterZone[1] = Card(DisPater, CardLocation.MonsterZone, 1);
+            pater.Sequence = 1;
+            enemy.Banished.Add(Card(0, CardLocation.Removed, 1));
+            Check(WantedOrImperm(wanted, imperm, reverse) == imperm,
+                "protect the sole WANTED starter before Abyss can negate its search");
+            bot.Hand.Remove(imperm);
+            imperm.Location = CardLocation.SpellZone;
+            imperm.Sequence = 0;
+            bot.SpellZone[0] = imperm;
+            ai.OnChaining(imperm, 0);
+            duel.CurrentChain.Add(imperm);
+            duel.CurrentChainInfo.Add(new ChainInfo(imperm, 0, 0));
+            duel.LastChainPlayer = 0;
+            var targets = reverse ? new[] { abyss, pater } : new[] { pater, abyss };
+            Check(Select(HintMsg.Disable, 1, 1, targets).Single() == abyss && !ai.HaveSelectedCards(),
+                "choose Abyss before Dis Pater and consume the Imperm selection");
+            duel.CurrentChainInfo.Last().Targets.Add(abyss);
+            if (reverse)
+            {
+                Chain(abyss, 0);
+                duel.CurrentChainInfo.Last().Targets.Add(imperm);
+                duel.SolvingChainIndex = 2;
+                ai.OnChainSolved(2);
+            }
+            else
+                enemy.MonsterZone[0] = Card(Abyss, CardLocation.MonsterZone, 1, true);
+            Finish(reverse);
+            bot.SpellZone[0] = null;
+            imperm.Location = CardLocation.Grave;
+            bot.Graveyard.Add(imperm);
+            Check(WantedOrImperm(wanted, spare, !reverse) == wanted && !ai.HaveSelectedCards(),
+                "keep the second Imperm once Abyss is disabled or has answered the first");
+            bot.Hand.Remove(wanted);
+            wanted.Location = CardLocation.SpellZone;
+            Chain(bot.SpellZone[0] = wanted, 0);
+            duel.SolvingChainIndex = 1;
+            Check(Select(HintMsg.AddToHand, 1, 1, Card(Vengeance, CardLocation.Deck),
+                Card(BlackWitch, CardLocation.Deck)).Single().Id == BlackWitch, "resolve the protected Black Witch search");
+            Finish();
+        }
+
+        Start();
+        duel.Turn = 2;
+        DrawHand(Wanted, InfiniteImpermanence, AshBlossomJoyousSpring, AshBlossomJoyousSpring,
+            AshBlossomJoyousSpring, CalledByTheGrave);
+        duel.Fields[1].MonsterZone[0] = Card(DisPater, CardLocation.MonsterZone, 1);
+        Check(WantedOrImperm(bot.Hand[0], bot.Hand[1], false) == bot.Hand[0],
+            "WANTED goes first against Dis Pater without banished cards");
+        duel.Fields[1].MonsterZone[0] = Card(Abyss, CardLocation.MonsterZone, 1);
+        Check(WantedOrImperm(null, bot.Hand[1], false) == null && !ai.HaveSelectedCards(),
+            "do not spend Imperm for an unoffered WANTED");
+    }
+
     private static void ClearInterruption(int target, bool fuel, bool used)
     {
         Start();
@@ -1063,6 +1141,7 @@ internal static class WhiteForestAzaminaChecks
             ResolveSearchLock();
             GraveWanted();
             ExpirePriorPrediction();
+            ProtectWanted();
             ClearInterruption(Abyss, false, false);
             ClearInterruption(Abyss, false, true);
             ClearInterruption(DisPater, false, false);

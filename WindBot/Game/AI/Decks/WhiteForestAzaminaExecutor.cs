@@ -1676,11 +1676,17 @@ namespace WindBot.Game.AI.Decks
         // Prioritize restrictions that make both Witch and Tales unavailable.
         private bool ClearBlocker()
         {
-            if (!IsIdleOffer() || !Ready() || Card.Location != CardLocation.Hand || Bot.GetFieldCount() != 0
-                || !Bot.Hand.Any(c => ForestNames.Contains(c.Id) || c.Id == CardId.Witch || c.Id == CardId.Filia))
+            if (!IsIdleOffer() || !Ready() || Card.Location != CardLocation.Hand || Bot.GetFieldCount() != 0)
+                return false;
+            bool forest = Bot.Hand.Any(c => ForestNames.Contains(c.Id) || c.Id == CardId.Witch || c.Id == CardId.Filia);
+            // Abyss can negate WANTED itself. Against Dis Pater alone the
+            // spell can resolve first, leaving the field empty for Imperm.
+            if (!forest && (_abyssSpent || !Duel.MainPhase.ActivableCards.Any(c => c.Controller == 0
+                && c.Location == CardLocation.Hand && c.Id == CardId.Wanted && !DefaultCheckWhetherCardIsNegated(c))
+                || !CanAddWanted() || ReserveWanted()))
                 return false;
             var targets = Enemy.GetFaceupMonsters().Where(c => !c.IsDisabled()
-                && !c.IsShouldNotBeTarget() && !c.IsShouldNotBeSpellTrapTarget()).ToList();
+                && (forest || c.Id == CardId.Abyss) && !c.IsShouldNotBeTarget() && !c.IsShouldNotBeSpellTrapTarget()).ToList();
             ClientCard target = targets.Where(c => c.IsCode(_CardId.ThunderDragonColossus, _CardId.ThunderKingRaiOh,
                 CardId.Phantasmal, CardId.Kristya, CardId.FossilDyna, CardId.VanityFiend))
                 .OrderBy(c => c.IsCode(CardId.Phantasmal) ? 1 : 0).FirstOrDefault();
