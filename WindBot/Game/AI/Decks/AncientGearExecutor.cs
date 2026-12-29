@@ -111,6 +111,7 @@ namespace WindBot.Game.AI.Decks
             public List<int> Hand, Field, Grave, Deck, Extra, Spells;
             public bool Normal, Statue, StatueSpecial, Catapult, Advance, FreeGolem, Dark, Wyvern, Tanker;
             public bool CanSearch, CanDraw, DeckToGrave, FieldToGrave, GearOnly, SetLocked, NoAdvance;
+            public bool TownToGrave, TownRevive;
             public bool Urgent, Pair, MachineAttacks, CanLink, Battle, Tax, Fuwalos, GolemName;
             public int Free, Slots, Enemies, Backrow, EnemyLP, Defense, Piercing, MinPower;
             public int Power, Summons, Exposure, Burn, Draws, Protected, Fusion, Hits, Pop;
@@ -233,6 +234,8 @@ namespace WindBot.Game.AI.Decks
                 CanDraw = DefaultCheckWhetherBotCanDraw(),
                 DeckToGrave = !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck),
                 FieldToGrave = !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone),
+                TownToGrave = !DefaultCheckWhetherBotWillBeBanished(CardType.Spell, CardLocation.SpellZone),
+                TownRevive = TownCanRevive(),
                 Tax = enemyResolvedEffectIdList.Contains(_CardId.MaxxC),
                 Fuwalos = enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos),
                 Free = Bot.MonsterZone.Take(5).Count(c => c == null),
@@ -551,9 +554,10 @@ namespace WindBot.Game.AI.Decks
                     link.Piercing += Math.Min(4500, link.Defense);
                     link.Pop++;
                     if (link.Enemies == 1) link.Cleared = link.ClearAtZero;
-                    if (link.Free > 0 && (link.Deck.Contains(CardId.Dark) || link.Hand.Contains(CardId.Dark)))
+                    if (link.Free > 0 && link.TownToGrave && (link.Deck.Contains(CardId.Dark)
+                        || link.Hand.Contains(CardId.Dark) || link.TownRevive && link.Grave.Contains(CardId.Dark)))
                     {
-                        bool fromDeck = !link.Hand.Remove(CardId.Dark);
+                        bool fromDeck = !(link.TownRevive && link.Grave.Remove(CardId.Dark)) && !link.Hand.Remove(CardId.Dark);
                         if (fromDeck) link.Deck.Remove(CardId.Dark);
                         Arrive(link, CardId.Dark, true, fromDeck);
                     }
@@ -1302,15 +1306,29 @@ namespace WindBot.Game.AI.Decks
             return Bot.GetFaceupMonsters().Any(c => c.Id == CardId.Dark && c.IsDisabled());
         }
 
+        private bool TownCanRevive()
+        {
+            return !Enemy.HasInSpellZone((int)Enums.Floodgate.Necrovalley, true, true);
+        }
+
         private bool ScheduleBallista()
         {
-            // Exceptional Schedule can use Clockwork Knight to recover Statue.
-            // With a live Geartown target, Urgent's negated pair can go straight to Ballista.
-            if (Grave(CardId.Exceptional) && !LiveBattle() || !TownTarget() || !Live(CardId.Dark)) return false;
-            ClientCard statue = Bot.GetFaceupMonsters().FirstOrDefault(c => c.IsCode(CardId.Statue) && c.IsDisabled());
-            ClientCard babel = Bot.GetFaceupMonsters().FirstOrDefault(c => c.IsCode(CardId.Babel, CardId.Dark) && c.IsDisabled());
-            if (statue == null || babel == null) return false;
-            AI.SelectMaterials(new[] { statue, babel });
+            if (!TownTarget() || DefaultCheckWhetherBotWillBeBanished(CardType.Spell, CardLocation.SpellZone)) return false;
+            var spent = Bot.GetFaceupMonsters().Where(c => c.IsDisabled() && c.HasRace(CardRace.Machine)
+                && c.HasAttribute(CardAttribute.Earth)).ToList();
+            var low = spent.Where(c => c.IsCode(CardId.Statue, CardId.Wyvern, CardId.Tanker, CardId.Box, CardId.Hound))
+                .OrderByDescending(c => c.Id == CardId.Statue).FirstOrDefault();
+            var high = spent.FirstOrDefault(c => c.IsCode(CardId.Babel, CardId.Dark));
+            if (low == null || high == null) return false;
+            // Knight can recover Statue, but Statue only recruits from hand or
+            // Deck. Geartown can also revive the Dark just used for Ballista.
+            if (Live(CardId.Dark))
+            {
+                if (low.Id == CardId.Statue && Grave(CardId.Exceptional) && !LiveBattle()) return false;
+            }
+            else if (!TownCanRevive() || !Grave(CardId.Dark)
+                && (high.Id != CardId.Dark || DefaultCheckWhetherBotWillBeBanished(high))) return false;
+            AI.SelectMaterials(new[] { low, high });
             return true;
         }
 
@@ -1452,6 +1470,11 @@ namespace WindBot.Game.AI.Decks
             if (source == CardId.Town && Field(CardId.Dark))
                 return Prefer(cards, min, max, !wyvernUsed && DefaultCheckWhetherBotCanSearch()
                     ? CardId.Wyvern : CardId.Tanker, CardId.Wyvern, CardId.Dark);
+            if (source == CardId.Town && hint == HintMsg.SpSummon && min == 1 && max == 1 && TownCanRevive())
+            {
+                var dark = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Grave && c.Id == CardId.Dark);
+                if (dark != null) return new List<ClientCard> { dark };
+            }
             // Wyvern and Tanker together cannot clear the field for Catapult
             // with one Advance tribute. Statue trades its own zone for Dark.
             if (source == CardId.Tanker && hint == HintMsg.SpSummon && min == 1 && max == 1

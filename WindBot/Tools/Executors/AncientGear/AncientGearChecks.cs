@@ -369,6 +369,63 @@ internal static class AncientGearChecks
         ai.CleanSelectMaterials();
     }
 
+    private static void ScheduleRevival(int lowId, string condition)
+    {
+        // Late-game snapshot after Urgent Schedule. One Dark is banished and
+        // the other is disabled. None is left in the hand or Deck for Statue.
+        Start(4, Id.Babel, Id.Dark);
+        LeaveHand(Id.Dark, CardLocation.Removed);
+        bot.SetInitialDeck(new[] { NamedCard.Get(Id.Town), NamedCard.Get(Id.Fusion), NamedCard.Get(Id.Wyvern) });
+        while (bot.Deck.Count > 3) bot.Deck.RemoveAt(bot.Deck.Count - 1);
+        if (condition == "hidden")
+            duel.AddCard(CardLocation.MonsterZone, 0, 1, 0, (int)CardPosition.FaceDownDefence);
+        else Opponent(69248256, 0);
+        if (condition == "Macro Cosmos" || condition == "Fissure" || condition == "Necrovalley")
+        {
+            int id = condition == "Macro Cosmos" ? 30241314 : condition == "Fissure" ? 81674782 : 47355498;
+            duel.AddCard(CardLocation.SpellZone, id, 1, condition == "Necrovalley" ? 5 : 0, (int)CardPosition.FaceUpAttack);
+        }
+        ClientCard low = Body(lowId, 0);
+        ClientCard dark = Body(Id.Dark, 1);
+        low.Position = dark.Position = (int)CardPosition.FaceUpDefence;
+        Disable(low);
+        Disable(dark);
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        if (low.BaseAttack <= 1000)
+            menu.SpecialSummonableCards.Add(bot.ExtraDeck.First(c => c.Id == Id.Knight));
+        ClientCard ballista = bot.ExtraDeck.First(c => c.Id == Id.Ballista);
+        ballista.ActionIndex[(int)Action.SpSummon] = menu.SpecialSummonableCards.Count;
+        menu.SpecialSummonableCards.Add(ballista);
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        bool link = move.Action == Action.SpSummon && menu.SpecialSummonableCards[move.Index] == ballista;
+        Check(link == (condition == "open"), "Test Ballista's Geartown revival with " + low.Name + " and " + condition);
+        if (!link) return;
+        var pair = ai.OnSelectCard(new[] { dark, low }, 2, 2, HintMsg.LinkMaterial, false);
+        Check(pair.Count == 2 && pair.Contains(low) && pair.Contains(dark), "Use both disabled Earth Machines");
+        ai.CleanSelectMaterials();
+        foreach (ClientCard material in pair)
+        {
+            bot.MonsterZone[material.Sequence] = null;
+            duel.AddCard(CardLocation.Grave, material, 0, bot.Graveyard.Count, (int)CardPosition.FaceUpAttack, material.RawId);
+            UpdateValue(material, Query.Status, 0);
+            ai.OnMove(material, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Grave);
+        }
+        bot.ExtraDeck.Remove(ballista);
+        duel.AddCard(CardLocation.MonsterZone, ballista, 0, 5, (int)CardPosition.FaceUpAttack, ballista.RawId);
+        BeginLink(ballista, Id.Ballista * 16);
+        duel.SolvingChainIndex = 1;
+        ClientCard town = DeckCard(Id.Town);
+        Check(ai.OnSelectCard(new[] { DeckCard(Id.Wyvern), town }, 1, 1, HintMsg.AddToHand, false).Single() == town,
+            "Search Geartown for the spent Dark Golem");
+        ai.OnChainSolved(1);
+        FinishChain();
+        duel.AddCard(CardLocation.Grave, town, 0, bot.Graveyard.Count, (int)CardPosition.FaceUpAttack, town.RawId);
+        BeginLink(town, Id.Town * 16);
+        duel.SolvingChainIndex = 1;
+        Check(ai.OnSelectCard(new[] { low, DeckCard(Id.Wyvern), dark }, 1, 1, HintMsg.SpSummon, false).Single() == dark,
+            "Geartown revives the same Dark Golem spent on Ballista");
+    }
+
     private static void CatapultWithDark(bool lastZone)
     {
         Start(1, Id.Dark, Id.Catapult);
@@ -1206,6 +1263,10 @@ internal static class AncientGearChecks
         ScheduleChecks(true);
         ScheduleLinks(false);
         ScheduleLinks(true);
+        foreach (string condition in new[] { "hidden", "Macro Cosmos", "Fissure", "Necrovalley" })
+            ScheduleRevival(Id.Statue, condition);
+        foreach (int id in new[] { Id.Statue, Id.Wyvern, Id.Tanker, Id.Box, Id.Hound })
+            ScheduleRevival(id, "open");
         SearchAlternatives();
         CatapultWithDark(false);
         CatapultWithDark(true);
