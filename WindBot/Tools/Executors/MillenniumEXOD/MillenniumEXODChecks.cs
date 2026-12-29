@@ -1925,6 +1925,66 @@ internal static class MillenniumEXODChecks
             "Keep the revived attacker after Spirit removes the trap");
     }
 
+    // With Fragrance active, a newly Set replacement cannot be activated
+    // this turn. Make the decision before the opponent reveals any answer.
+    private static void SpareSetAnkh(string scenario, bool reverse = false)
+    {
+        bool live = scenario == "Judgment" || scenario == "Macro";
+        var hand = new List<int> { Ankh, Ankh, Fires, Imperm, 24224830, Blaze };
+        if (scenario == "two Set") hand.Add(Ankh);
+        if (scenario == "missing piece") hand.Add(Arm);
+        Start(2, hand.ToArray());
+        if (scenario != "no Fragrance")
+            Update(Make(58921041, CardLocation.SpellZone, 0, 1), scenario == "disabled");
+        if (scenario != "no backrow")
+            duel.AddCard(CardLocation.SpellZone, 0, 1, 1, (int)CardPosition.FaceDownDefence);
+        if (scenario == "Macro") Make(30241314, CardLocation.SpellZone, 2, 1);
+        if (scenario == "missing piece") Move(InHand(Arm), CardLocation.Removed);
+        var first = Move(InHand(Ankh), CardLocation.SpellZone);
+        first.Position = (int)CardPosition.FaceDownDefence;
+        Move(InHand(Fires), CardLocation.SpellZone, 1).Position = (int)CardPosition.FaceDownDefence;
+        Move(InHand(24224830), CardLocation.SpellZone, 2).Position = (int)CardPosition.FaceDownDefence;
+        bool room = scenario == "two free";
+        if (!room)
+            Move(InHand(scenario == "two Set" ? Ankh : Imperm), CardLocation.SpellZone, 3).Position =
+                (int)CardPosition.FaceDownDefence;
+        var spare = InHand(Ankh);
+        var alternative = InHand(room ? Imperm : Blaze);
+        var choices = new[] { alternative, spare };
+        if (reverse) Array.Reverse(choices);
+        var action = ai.OnSelectIdleCmd(SetOffers(choices));
+        if (scenario == "disabled" || scenario == "no Fragrance")
+        {
+            Check(action.Action != Command.SetSpell, "Do not force a second Set without active Fragrance, " + scenario);
+            return;
+        }
+        Check(action.Action == Command.SetSpell && choices[action.Index] == (live ? spare : alternative),
+            "Use the final slot for a live spare Ankh against unknown backrow, " + scenario + ", reverse=" + reverse);
+        if (!live) return;
+        Move(spare, CardLocation.SpellZone, 4).Position = (int)CardPosition.FaceDownDefence;
+        NextOwnTurn();
+        Check(Picks(first, first, spare), "Activate the earlier Set before any interruption is public");
+        first.Position = (int)CardPosition.FaceUpAttack;
+        Link(first);
+        var judgment = duel.Fields[1].SpellZone[1];
+        judgment.SetId(41420027);
+        judgment.Position = (int)CardPosition.FaceUpAttack;
+        Update(judgment);
+        Link(judgment);
+        duel.Fields[1].LifePoints /= 2;
+        duel.SolvingChainIndex = 2;
+        duel.NegatedChainIndexList.Add(1);
+        var destination = scenario == "Macro" ? CardLocation.Removed : CardLocation.Grave;
+        Move(first, destination);
+        ai.OnChainSolved(2);
+        EndChain();
+        duel.RemoveCard(CardLocation.SpellZone, judgment, 1, 1);
+        duel.AddCard(destination, judgment, 1, 0, (int)CardPosition.FaceUpAttack, judgment.RawId);
+        ai.OnMove(judgment, 1, (int)CardLocation.SpellZone, 1, (int)destination);
+        Check(Picks(spare, spare) && first.Location == destination && !ai.HaveSelectedCards(),
+            "Use the prior Set spare after a negated activation sends the first to " + destination);
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -2105,6 +2165,11 @@ internal static class MillenniumEXODChecks
             MaidenControl(scenario);
         foreach (string scenario in new[] { "alone", "extra monster", "extra Set", "no Heart" })
             SpiritTargetsFires(scenario);
+        SpareSetAnkh("Judgment");
+        SpareSetAnkh("Judgment", true);
+        SpareSetAnkh("Macro");
+        foreach (string scenario in new[] { "no backrow", "no Fragrance", "disabled", "two Set", "two free", "missing piece" })
+            SpareSetAnkh(scenario);
         Console.WriteLine("Passed {0} MillenniumEXOD checks.", passed);
         return 0;
     }

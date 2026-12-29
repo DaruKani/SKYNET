@@ -86,6 +86,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpellSet, CardId.Fires, SetDefense);
             AddExecutor(ExecutorType.SpellSet, CardId.Imperm, SetDefense);
             AddExecutor(ExecutorType.SpellSet, CardId.CalledBy, SetDefense);
+            AddExecutor(ExecutorType.SpellSet, CardId.Ankh, SetBackupAnkh);
             AddExecutor(ExecutorType.SpellSet, SetUnderFragrance);
         }
 
@@ -495,6 +496,15 @@ namespace WindBot.Game.AI.Decks
             // Fragrance still permits revealing Ankh for free summons first.
             // Reserve a lane before other Sets so it can resolve next turn.
             return FragranceActive() && !Bot.HasInSpellZone(CardId.Ankh) && CanPayTowardAnkh(0);
+        }
+
+        private bool SetBackupAnkh()
+        {
+            // A face-down response can stop the first activation. Under
+            // Fragrance a fresh Set after that interruption would be too late.
+            return FragranceActive() && Bot.GetSpellCountWithoutField() == 4
+                && Bot.GetSpells().Count(c => c.IsFacedown() && c.IsCode(CardId.Ankh)) == 1
+                && Enemy.GetSpells().Any(c => c.IsFacedown()) && CanPayTowardAnkh(0);
         }
 
         private bool WouldBlockDelayedTemple()
